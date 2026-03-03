@@ -1,0 +1,7 @@
+{
+  "name": "Paradise Car Rental",
+  "description": "Premium self-drive car rental platform for the Indian market, featuring city-based bookings (Rajnandgaon, Durg, Bhilai), secure user dashboard, and admin management.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

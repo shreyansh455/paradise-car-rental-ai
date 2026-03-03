@@ -1,0 +1,207 @@
+
+import { CarType, FuelType, TransmissionType, City, Car } from './types';
+
+export const CITIES: City[] = ['RAJNANDGAON', 'DURG', 'BHILAI'];
+
+export const CAR_TYPES = Object.values(CarType);
+export const FUEL_TYPES = Object.values(FuelType);
+export const TRANSMISSION_TYPES = Object.values(TransmissionType);
+
+export const MOCK_CARS: Car[] = [
+  {
+    id: 'swift-01',
+    name: 'Swift VXI (Manual)',
+    brand: 'Maruti Suzuki',
+    type: CarType.HATCHBACK,
+    fuel: FuelType.PETROL,
+    transmission: TransmissionType.MANUAL,
+    seats: 5,
+    pricePerDay: 2200,
+    securityDeposit: 2000,
+    image: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhSfWJ-21aVfjIBi6JdkDALKmnxEjx9IM2IFxRSz1RzLKsRlJJfZ4ZCIfElKq3cVzxJkM53rdnvUyk3gNzaV8s_GWBN1uxY5Fv5i6iG9EF5Y1r6swXFdGseuX8iJctoiPWYk7ZXdzqoI6yActGjwnCZEHCb0rROw7WPWIUsyGQHR67ceXFzEYS609QL07ql/s600/suzuki-swift-super-black-pearl-noir.jpg',
+    available: true,
+    features: ['Sporty Looks', 'High Mileage', 'Clean Interior']
+  },
+  {
+    id: 'baleno-01',
+    name: 'Baleno Alpha (Manual)',
+    brand: 'Maruti Suzuki',
+    type: CarType.HATCHBACK,
+    fuel: FuelType.PETROL,
+    transmission: TransmissionType.MANUAL,
+    seats: 5,
+    pricePerDay: 2500,
+    securityDeposit: 2000,
+    image: 'https://tse2.mm.bing.net/th/id/OIP.ti8TwSx10P1bwiGlNvNaKAHaD7?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3',
+    available: true,
+    features: ['Premium Hatch', 'Touchscreen', 'Spacious']
+  },
+  {
+    id: 'dzire-01',
+    name: 'Dzire VXI (Manual)',
+    brand: 'Maruti Suzuki',
+    type: CarType.SEDAN,
+    fuel: FuelType.PETROL,
+    transmission: TransmissionType.MANUAL,
+    seats: 5,
+    pricePerDay: 2700,
+    securityDeposit: 2000,
+    image: 'https://imgd-ct.aeplcdn.com/664x415/n/p7uvk9b_1794597.jpg?q=80',
+    available: true,
+    features: ['Classic Sedan', 'Best Comfort', 'Large Boot']
+  },
+  {
+    id: 'i20-01',
+    name: 'i20 Asta (Manual) ',
+    brand: 'Hyundai',
+    type: CarType.HATCHBACK,
+    fuel: FuelType.PETROL,
+    transmission: TransmissionType.MANUAL,
+    seats: 5,
+    pricePerDay: 3200,
+    securityDeposit: 2000,
+    image: 'https://images.91wheels.com/assets/uploads/swatchs/i20_AtlasWhitewithAbyssBlack1694159581.jpg?w=900&q=60',
+    available: true,
+    features: ['Electric Sunroof', 'Smart Connectivity', 'Wireless Charging']
+  },
+  {
+    id: 'brezza-01',
+    name: 'Brezza ZXI (Manual)',
+    brand: 'Maruti Suzuki',
+    type: CarType.SUV,
+    fuel: FuelType.PETROL,
+    transmission: TransmissionType.MANUAL,
+    seats: 5,
+    pricePerDay: 3000,
+    securityDeposit: 3000,
+    image: 'https://tse1.mm.bing.net/th/id/OIP.6A7OqYkrzKNsRlDlSu-SjQHaFN?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3',
+    available: true,
+    features: ['Compact SUV', 'Solid Build', 'Smart Hybrid']
+  },
+  {
+    id: 'ertiga-01',
+    name: 'Ertiga (White) Manual',
+    brand: 'Maruti Suzuki',
+    type: CarType.SUV,
+    fuel: FuelType.PETROL,
+    transmission: TransmissionType.MANUAL,
+    seats: 7,
+    pricePerDay: 3500,
+    securityDeposit: 3000,
+    image: 'https://www.arubatopdrive.com/files/SUZUKI-ERTIGA-2019_white_.png',
+    available: true,
+    features: ['7-Seater', 'Family Favorite', 'Dual AC']
+  },
+  {
+    id: 'hyryder-01',
+    name: 'Hyryder (Manual)',
+    brand: 'Toyota',
+    type: CarType.SUV,
+    fuel: FuelType.PETROL,
+    transmission: TransmissionType.MANUAL,
+    seats: 5,
+    pricePerDay: 3500,
+    securityDeposit: 3000,
+    image: 'https://tse2.mm.bing.net/th/id/OIP.TJu60olFYi1QFOga1buB9gHaE6?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3',
+    available: true,
+    features: ['Hybrid Tech', 'Toyota Reliability', 'Premium Interior']
+  },
+  {
+    id: 'creta-01',
+    name: 'Creta  (Manual) Diesel',
+    brand: 'Hyundai',
+    type: CarType.SUV,
+    fuel: FuelType.DIESEL,
+    transmission: TransmissionType.MANUAL,
+    seats: 5,
+    pricePerDay: 4500,
+    securityDeposit: 5000,
+    image: 'https://imgd.aeplcdn.com/642x336/n/cw/ec/106815/creta-exterior-right-front-three-quarter-3.jpeg?isig=0&q=80',
+    available: true,
+    features: ['Panoramic Sunroof', 'Ventilated Seats', 'Premium Audio']
+  },
+  {
+    id: 'scorpio-s11-01',
+    name: 'Scorpio S11 (Manual) Diesel',
+    brand: 'Mahindra',
+    type: CarType.SUV,
+    fuel: FuelType.DIESEL,
+    transmission: TransmissionType.MANUAL,
+    seats: 7,
+    pricePerDay: 4500,
+    securityDeposit: 5000,
+    image: 'https://tse4.mm.bing.net/th/id/OIP.gyNEj69jU99Nz6tbgsL_CQHaEc?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3',
+    available: true,
+    features: ['Captain Seats', 'Classic Scorpio Power', 'Rugged Build']
+  },
+  {
+    id: 'innova-01',
+    name: 'Innova Crysta (White) Manual',
+    brand: 'Toyota',
+    type: CarType.LUXURY,
+    fuel: FuelType.DIESEL,
+    transmission: TransmissionType.MANUAL,
+    seats: 7,
+    pricePerDay: 4500,
+    securityDeposit: 5000,
+    image: 'https://tse2.mm.bing.net/th/id/OIP.FsMv2YuCNv1NrT0gBBPqSgHaEo?cb=defcachec2&w=1200&h=750&rs=1&pid=ImgDetMain&o=7&rm=3',
+    available: true,
+    features: ['Utmost Comfort', 'Highway King', 'Large Luggage Space']
+  },
+  {
+    id: 'alcazar-01',
+    name: 'Alcazar (Manual) Diesel',
+    brand: 'Hyundai',
+    type: CarType.SUV,
+    fuel: FuelType.DIESEL,
+    transmission: TransmissionType.MANUAL,
+    seats: 6,
+    pricePerDay: 5000,
+    securityDeposit: 5000,
+    image: 'https://stimg.cardekho.com/images/car-images/930x620/Hyundai/Alcazar/11021/Hyundai-Alcazar-Platinum-AE-7Str-Diesel/1721043439524/227_Polar-White_b2b5b9.jpg?tr=w-898',
+    available: true,
+    features: ['6-Seater Luxury', 'Table Trays', '360 Camera']
+  },
+  {
+    id: 'thar-roxx-01',
+    name: 'Thar Roxx (Manual) 4x2',
+    brand: 'Mahindra',
+    type: CarType.SUV,
+    fuel: FuelType.DIESEL,
+    transmission: TransmissionType.MANUAL,
+    seats: 5,
+    pricePerDay: 6000,
+    securityDeposit: 5000,
+    image: 'https://tse2.mm.bing.net/th/id/OIP._0pWzsVm-XIlLEd8LQpquAHaE0?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3',
+    available: true,
+    features: ['5-Door Thar', 'Premium AT Box', 'Road Presence', 'Skyroof']
+  },
+  {
+    id: 'scorpio-n-01',
+    name: 'Scorpio N (Manual) Diesel',
+    brand: 'Mahindra',
+    type: CarType.SUV,
+    fuel: FuelType.DIESEL,
+    transmission: TransmissionType.MANUAL,
+    seats: 7,
+    pricePerDay: 5500,
+    securityDeposit: 5000,
+    image: 'https://imgd.aeplcdn.com/1056x594/n/sqncbeb_1756907.jpg?q=80&wm=1',
+    available: true,
+    features: ['The Big Daddy', 'Commanding View', 'Adrenox Tech']
+  },
+  {
+    id: 'xuv700-01',
+    name: 'Xuv 700 AX7 (manual) Diesel',
+    brand: 'Mahindra',
+    type: CarType.SUV,
+    fuel: FuelType.DIESEL,
+    transmission: TransmissionType.MANUAL,
+    seats: 7,
+    pricePerDay: 7000,
+    securityDeposit: 5000,
+    image: 'https://tse3.mm.bing.net/th/id/OIP.hiDUvvX7a6KLT7o1drcFPgHaD5?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3',
+    available: true,
+    features: ['Smart ADAS', 'Memory Seats', 'Skyroof']
+  }
+];

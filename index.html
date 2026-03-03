@@ -1,0 +1,262 @@
+
+<!DOCTYPE html>
+<html lang="en" style="scroll-behavior: smooth;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#020205">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Paradise">
+    
+    <title>Paradise | Premium Car Rental</title>
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/3097/3097180.png">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syncopate:wght@700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            /* Default Dark Mode - High Contrast adjustments */
+            --bg-deep: #020205; 
+            --text-primary: #ffffff;
+            --text-secondary: #cbd5e1; /* Lightened from zinc-400 for better read on dark */
+            --text-tertiary: #94a3b8; /* Lightened from zinc-600 */
+            
+            --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
+            --glass-border: rgba(255, 255, 255, 0.15);
+            --glass-card-bg: rgba(20, 20, 25, 0.6);
+            --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.8);
+            
+            --surface-elevated: rgba(255, 255, 255, 0.08);
+            --surface-hover: rgba(255, 255, 255, 0.12);
+            --input-bg: rgba(0, 0, 0, 0.6);
+            --input-border: rgba(255, 255, 255, 0.2);
+            
+            --accent-amber: #fbbf24; /* Brighter amber */
+            --accent-violet: #a78bfa;
+            --accent-cyan: #22d3ee;
+            --spring: cubic-bezier(0.68, -0.6, 0.32, 1.6);
+            --fluid: cubic-bezier(0.23, 1, 0.32, 1);
+            --overlay-color: rgba(0, 0, 0, 0.7);
+        }
+
+        [data-theme="light"] {
+            /* Light Mode Overrides - High Contrast for Accessibility */
+            --bg-deep: #f1f5f9; /* Slate 100 - clear distinct background */
+            --text-primary: #020617; /* Slate 950 - Almost black */
+            --text-secondary: #334155; /* Slate 700 - Dark grey for readability */
+            --text-tertiary: #475569; /* Slate 600 */
+            
+            --glass-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.85));
+            --glass-border: rgba(0, 0, 0, 0.15); /* Stronger border */
+            --glass-card-bg: #ffffff;
+            --glass-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.1);
+            
+            --surface-elevated: #ffffff;
+            --surface-hover: #f8fafc;
+            --input-bg: #ffffff;
+            --input-border: #cbd5e1; /* Visible border */
+            
+            --overlay-color: rgba(255, 255, 255, 0.8);
+            --accent-amber: #d97706; /* Darker amber for visibility on light bg */
+        }
+        
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: var(--accent-amber) transparent;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-deep);
+            color: var(--text-primary);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            margin: 0;
+            overflow-x: hidden;
+            -webkit-font-smoothing: antialiased;
+            text-rendering: optimizeLegibility;
+            transition: background-color 0.5s ease, color 0.5s ease;
+            overscroll-behavior-y: none;
+            font-size: 16px; /* Base font size increase */
+        }
+
+        /* Improved Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: var(--text-tertiary);
+            border-radius: 10px;
+            border: 2px solid transparent;
+            background-clip: content-box;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--accent-amber);
+        }
+
+        /* Hardware acceleration and optimization classes */
+        .glass-slab {
+            backdrop-filter: blur(40px) saturate(180%);
+            -webkit-backdrop-filter: blur(40px) saturate(180%);
+            border: 1px solid var(--glass-border);
+            background: var(--glass-bg);
+            box-shadow: var(--glass-shadow);
+            transform: translateZ(0);
+            transition: background 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease;
+        }
+
+        .glass-card {
+            background: var(--glass-card-bg);
+            backdrop-filter: blur(25px);
+            border: 1px solid var(--glass-border);
+            transition: transform 0.4s var(--fluid), background-color 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease;
+            will-change: transform;
+            transform: translateZ(0);
+        }
+
+        .glass-card:hover {
+            background: var(--surface-hover); 
+            border-color: var(--accent-amber);
+            transform: translateY(-6px) translateZ(0);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+        }
+        
+        .neon-btn {
+            background: var(--text-primary);
+            color: var(--bg-deep);
+            padding: 1.25rem 3rem;
+            border-radius: 1.5rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.2em;
+            transition: all 0.3s var(--fluid);
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 4px 15px rgba(0,0,0, 0.1);
+            transform: translateZ(0);
+            cursor: pointer;
+        }
+
+        .neon-btn:hover {
+            transform: scale(1.02) translateY(-2px);
+            background: var(--accent-amber);
+            color: #000000;
+            box-shadow: 0 10px 30px rgba(245, 158, 11, 0.3);
+        }
+
+        .text-glow-amber {
+            text-shadow: 0 0 20px rgba(245, 158, 11, 0.4);
+        }
+
+        .text-glow-white {
+            text-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+        }
+        
+        [data-theme="light"] .text-glow-white {
+            text-shadow: none;
+            color: #0f172a;
+        }
+        
+        [data-theme="light"] .text-glow-amber {
+            text-shadow: none;
+            color: #b45309; 
+        }
+
+        .tactical-grid {
+            mask-image: linear-gradient(to bottom, transparent, black 20%, black 80%, transparent);
+            background-size: 60px 60px;
+            background-image: 
+                linear-gradient(to right, rgba(125, 125, 125, 0.05) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(125, 125, 125, 0.05) 1px, transparent 1px);
+            pointer-events: none;
+            transform: translateZ(0);
+        }
+        
+        [data-theme="light"] .tactical-grid {
+             background-image: 
+                linear-gradient(to right, rgba(0, 0, 0, 0.05) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(0, 0, 0, 0.05) 1px, transparent 1px);
+        }
+
+        .noise-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9998;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+            opacity: 0.02;
+            pointer-events: none;
+            transform: translateZ(0);
+        }
+
+        /* Animation utilities */
+        .page-transition-enter {
+            animation: pageFadeIn 0.6s var(--fluid) forwards;
+        }
+
+        @keyframes pageFadeIn {
+            from { opacity: 0; transform: translateY(15px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .reveal-on-scroll {
+            opacity: 0;
+            transform: translateY(20px);
+            transition: opacity 0.8s var(--fluid), transform 0.8s var(--fluid);
+        }
+
+        .reveal-on-scroll.active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .stagger-item {
+            opacity: 0;
+            animation: staggerIn 0.6s var(--fluid) forwards;
+        }
+
+        @keyframes staggerIn {
+            from { opacity: 0; transform: translateY(15px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        /* Utility for input focus rings */
+        input:focus, select:focus, textarea:focus {
+            outline: none;
+            border-color: var(--accent-amber) !important;
+            box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.15);
+        }
+    </style>
+<script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@^19.2.4",
+    "react/": "https://esm.sh/react@^19.2.4/",
+    "lucide-react": "https://esm.sh/lucide-react@^0.564.0",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
+    "@google/genai": "https://esm.sh/@google/genai@^1.41.0",
+    "jsonwebtoken": "https://esm.sh/jsonwebtoken@^9.0.3",
+    "express": "https://esm.sh/express@^5.2.1",
+    "bcryptjs": "https://esm.sh/bcryptjs@^3.0.3",
+    "multer": "https://esm.sh/multer@^2.0.2",
+    "mongoose": "https://esm.sh/mongoose@^9.2.1",
+    "socket.io-client": "https://esm.sh/socket.io-client@4.7.4",
+    "http": "https://esm.sh/http@^0.0.1-security",
+    "socket.io": "https://esm.sh/socket.io@^4.8.3",
+    "crypto": "https://esm.sh/crypto@^1.0.1"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body>
+    <div class="noise-overlay"></div>
+    <div id="root"></div>
+<script type="module" src="/src/index.tsx"></script>
+</body>
+</html>
