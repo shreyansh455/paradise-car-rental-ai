@@ -9,7 +9,7 @@
 | **Active project** | **ANDROID** (`PARADISE-ANDROID/`) |
 | **Task in progress** | None running. **AND-02 finished**: release APK built at 21:39 IST (`PARADISE-ANDROID/android/app/build/outputs/apk/release/app-release.apk`, 57 MB, points at `http://192.168.29.153:4000`) |
 | **Last modification** | Repository restructure (DOC-01): website → `PARADISE-WEB/`, app → `PARADISE-ANDROID/`, prototype → `legacy/`, docs → `PROJECT-DOCUMENTATION/`, logs → `DEVELOPMENT-LOGS/`. **Committed and merged into local `main`** (`a6f615a`). **Not on GitHub yet**: the push needs the owner to sign in to GitHub on this Mac (DOC-04) |
-| **Next task** | **AND-03**: when the build finishes, install the APK on the emulator and smoke-test sign-in → browse → book against the local API. Record as T-12 in `DEVELOPMENT-LOGS/TESTING_LOG.md` |
+| **Next task** | **AND-03**: start the API and the emulator (the one case where two things run together), install the APK on the emulator and smoke-test sign-in → browse → book against the local API. Record as T-12 in `DEVELOPMENT-LOGS/TESTING_LOG.md` |
 | **Waiting on the owner** | DOC-04 (sign in to GitHub so `main` can be pushed) · credentials (Razorpay, MSG91 + DLT, Resend, Firebase, new Gemini key) · legal/tax answers (OPS-01, OPS-02) |
 
 ## Done and verified
