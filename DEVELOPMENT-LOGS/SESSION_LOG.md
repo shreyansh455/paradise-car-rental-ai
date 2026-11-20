@@ -113,3 +113,11 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 1. Add `@tailwindcss/vite` to `PARADISE-WEB`.
 2. Move the CDN Tailwind config and the `index.html` CSS variables into a stylesheet with the DESIGN_SYSTEM tokens.
 3. Build, then run the browser test at 390, 820 and 1440 px.
+
+**S-06 continued (22:30–23:10 IST).**
+- The owner rejected the v1 preview ("very bad and very basic"). Rebuilt it as v2 in `PROJECT-DOCUMENTATION/design-preview/index.html`.
+- The 14 fleet photos were checked: 12 load, while Scorpio S11 and Thar Roxx return 404. Ertiga could not be decoded and Hyryder is a showroom photo, so 10 studio shots are used.
+- Free-licence Unsplash photos are used for the hero (night drive) and the app onboarding (open road). Luxury-brand car photos were rejected as misleading.
+- Verified in headless Chrome in both themes. Fixes made: the dark-background XUV photo now uses cover, the spec line wrapped, the FAQ boxes stretched, the spotlight scale was adjusted, and the apostrophe was fixed.
+
+**Exact next task:** unchanged. Wait for U-01 approval of v2, then U-02.

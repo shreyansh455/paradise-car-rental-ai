@@ -1,580 +1,608 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Paradise design direction (draft v1)</title>
+<title>Paradise — design direction v2</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syncopate:wght@700&display=swap" rel="stylesheet">
 <style>
-body{margin:0;background:#050506;color:#F5F5F7;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
-a{color:#F2B544;text-decoration:none}
-.wrap{padding:48px 24px;display:flex;flex-direction:column;gap:28px;align-items:center}
-.label{width:100%;max-width:1440px;font-size:28px;font-weight:700;letter-spacing:-0.02em;margin-top:40px}
-.note{width:100%;max-width:1440px;font-size:15px;color:#A1A1A9;margin:-16px 0 0}
-.board{width:100%;max-width:1440px;overflow-x:auto;border-radius:20px;box-shadow:0 0 0 1px rgba(255,255,255,0.08)}
-.board>div{min-width:1100px}
-.phones{display:flex;flex-wrap:wrap;gap:32px;justify-content:center}
-.phone{display:flex;flex-direction:column;align-items:center;gap:12px}
-.phone .frame{width:390px;height:844px;border-radius:44px;overflow:hidden;box-shadow:0 0 0 10px #1A1A1D,0 0 0 11px #2A2A2E,0 30px 80px rgba(0,0,0,0.6)}
-.phone span{font-size:14px;color:#A1A1A9}
+:root{
+  --bg:#08080A; --bg2:#0E0E11; --surface:#141417; --raised:#1D1D21; --raised2:#26262B;
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14);
+  --text:#F5F5F7; --text2:#A1A1A9; --text3:#8A8A93;
+  --accent:#F2B544; --accent2:#FFD27A; --accent-text:#F2B544; --on-accent:#1A1206; --accent-soft:rgba(242,181,68,.14);
+  --ok:#30D158; --ok-soft:rgba(48,209,88,.14); --bad:#FF6961;
+  --glass:rgba(22,22,26,.62); --glass-line:rgba(255,255,255,.10);
+  --stage:radial-gradient(130% 100% at 50% 0%,#FFFFFF 0%,#EFEFF2 45%,#DADADF 100%);
+  --shadow:0 24px 60px rgba(0,0,0,.55); --shadow-sm:0 8px 24px rgba(0,0,0,.35);
+  --ease:cubic-bezier(.2,.8,.2,1);
+  color-scheme:dark;
+}
+[data-theme=light]{
+  --bg:#F5F5F7; --bg2:#ECECEF; --surface:#FFFFFF; --raised:#F2F2F5; --raised2:#E7E7EB;
+  --line:rgba(0,0,0,.07); --line2:rgba(0,0,0,.12);
+  --text:#111114; --text2:#5B5B63; --text3:#6E6E76;
+  --accent:#E9A332; --accent2:#F2B544; --accent-text:#9A6100; --on-accent:#1A1206; --accent-soft:rgba(233,163,50,.16);
+  --ok:#1E8E3E; --ok-soft:rgba(30,142,62,.12); --bad:#D93025;
+  --glass:rgba(255,255,255,.70); --glass-line:rgba(0,0,0,.06);
+  --stage:radial-gradient(130% 100% at 50% 0%,#FFFFFF 0%,#F3F3F5 50%,#E4E4E8 100%);
+  --shadow:0 24px 60px rgba(20,20,30,.12); --shadow-sm:0 6px 18px rgba(20,20,30,.08);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'Plus Jakarta Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased;transition:background .4s var(--ease),color .4s var(--ease)}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;cursor:pointer}
+img{display:block;max-width:100%}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:1240px;margin:0 auto;padding:0 28px}
+.wordmark{font-family:'Syncopate',sans-serif;font-weight:700;letter-spacing:.34em}
+
+/* preview chrome */
+.pv{position:fixed;z-index:50;right:20px;bottom:20px;display:flex;gap:6px;padding:6px;border-radius:999px;background:var(--glass);backdrop-filter:blur(20px) saturate(180%);-webkit-backdrop-filter:blur(20px) saturate(180%);box-shadow:inset 0 0 0 1px var(--glass-line),var(--shadow-sm)}
+.pv a,.pv button{height:36px;padding:0 14px;border:0;border-radius:999px;background:transparent;color:var(--text);font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px}
+.pv button{background:var(--raised2)}
+
+/* buttons */
+.btn{height:52px;padding:0 24px;border:0;border-radius:16px;font-size:15px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:10px;transition:transform .12s var(--ease),filter .2s,background .2s}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:linear-gradient(180deg,var(--accent2),var(--accent));color:var(--on-accent);box-shadow:0 8px 24px rgba(242,181,68,.28),inset 0 1px 0 rgba(255,255,255,.45)}
+.btn-primary:hover{filter:brightness(1.05)}
+.btn-glass{background:rgba(255,255,255,.10);color:#fff;backdrop-filter:blur(16px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)}
+.btn-glass:hover{background:rgba(255,255,255,.16)}
+.btn-soft{background:var(--raised);color:var(--text)}
+
+/* nav */
+.nav{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:40;width:min(1180px,calc(100% - 32px));height:62px;padding:0 10px 0 22px;border-radius:20px;display:flex;align-items:center;justify-content:space-between;background:rgba(14,14,17,.55);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.10),0 12px 40px rgba(0,0,0,.35);color:#fff}
+.nav .links{display:flex;gap:30px;font-size:14px;font-weight:500;color:rgba(255,255,255,.78)}
+.nav .links a:hover{color:#fff}
+.nav .right{display:flex;gap:8px;align-items:center}
+.nav .signin{height:42px;padding:0 18px;border-radius:14px;background:#fff;color:#111;font-size:14px;font-weight:700;display:flex;align-items:center}
+@media (max-width:860px){.nav .links{display:none}}
+
+/* hero */
+.hero{position:relative;min-height:880px;overflow:hidden;color:#fff;display:flex;flex-direction:column;justify-content:flex-end}
+.hero .bg{position:absolute;inset:0;background:url('https://images.unsplash.com/photo-1449965408869-eaa3f722e40d?w=2400&q=80&auto=format&fit=crop') center 35%/cover;transform:scale(1.04);animation:heroIn 1.6s var(--ease) both}
+.hero .shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,8,10,.92) 0%,rgba(8,8,10,.70) 38%,rgba(8,8,10,.15) 70%,rgba(8,8,10,.35) 100%),linear-gradient(0deg,var(--bg) 0%,rgba(8,8,10,0) 34%)}
+[data-theme=light] .hero .shade{background:linear-gradient(90deg,rgba(8,8,10,.90) 0%,rgba(8,8,10,.66) 38%,rgba(8,8,10,.12) 70%,rgba(8,8,10,.3) 100%),linear-gradient(0deg,var(--bg) 0%,rgba(245,245,247,0) 30%)}
+@keyframes heroIn{from{transform:scale(1.12);opacity:.4}to{transform:scale(1.04);opacity:1}}
+.hero .content{position:relative;padding-top:180px;padding-bottom:40px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:48px;align-items:end}
+@media (max-width:980px){.hero .content{grid-template-columns:1fr}}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;height:34px;padding:0 14px 0 8px;border-radius:999px;background:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14);backdrop-filter:blur(12px);font-size:13px;font-weight:600;color:rgba(255,255,255,.9)}
+.eyebrow i{width:20px;height:20px;border-radius:999px;background:var(--accent);display:grid;place-items:center}
+.hero h1{margin:22px 0 0;font-size:clamp(48px,7vw,92px);line-height:.98;font-weight:800;letter-spacing:-.045em}
+.hero h1 em{font-style:normal;background:linear-gradient(100deg,#FFE3A3 0%,#F2B544 45%,#D9892B 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p.lead{margin:24px 0 0;max-width:520px;font-size:18px;line-height:1.6;color:rgba(255,255,255,.74)}
+.hero .ctas{margin-top:34px;display:flex;gap:12px;flex-wrap:wrap}
+.feature{justify-self:end;width:min(380px,100%);padding:10px;border-radius:30px;background:rgba(20,20,24,.5);backdrop-filter:blur(28px) saturate(180%);-webkit-backdrop-filter:blur(28px) saturate(180%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 30px 80px rgba(0,0,0,.5);animation:rise 1s .35s var(--ease) both}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.feature .stage{height:200px;border-radius:22px;background:var(--stage);display:grid;place-items:center;overflow:hidden}
+.feature .stage img{width:92%;mix-blend-mode:multiply}
+.feature .meta{padding:16px 12px 8px;display:flex;justify-content:space-between;align-items:flex-end}
+.pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.ok::before{content:"";width:6px;height:6px;border-radius:9px;background:currentColor}
+
+/* search */
+.search{position:relative;margin-top:8px;display:grid;grid-template-columns:1.1fr 1fr 1fr auto;gap:6px;padding:8px;border-radius:24px;background:rgba(20,20,24,.62);backdrop-filter:blur(28px) saturate(180%);-webkit-backdrop-filter:blur(28px) saturate(180%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 30px 80px rgba(0,0,0,.45)}
+@media (max-width:860px){.search{grid-template-columns:1fr 1fr}.search .btn{grid-column:1/-1}}
+.field{padding:12px 18px;border-radius:18px;transition:background .2s;display:flex;flex-direction:column;gap:4px}
+.field:hover{background:rgba(255,255,255,.06)}
+.field small{font-size:12px;font-weight:600;color:rgba(255,255,255,.55)}
+.field b{font-size:16px;font-weight:700;color:#fff}
+.seg{display:flex;gap:4px}
+.seg button{height:30px;padding:0 10px;border:0;border-radius:9px;background:transparent;color:rgba(255,255,255,.6);font-size:14px;font-weight:600}
+.seg button.on{background:rgba(255,255,255,.14);color:#fff}
+
+/* trust strip */
+.trust{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:44px;border-top:1px solid var(--line)}
+@media (max-width:860px){.trust{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.trust div{padding:26px 4px;display:flex;flex-direction:column;gap:6px}
+.trust b{font-size:30px;font-weight:800;letter-spacing:-.03em}
+.trust span{font-size:14px;color:var(--text2)}
+
+/* sections */
+section.block{padding:110px 0 0}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap;margin-bottom:34px}
+.kicker{font-size:13px;font-weight:700;color:var(--accent-text);letter-spacing:.02em}
+h2.title{margin:10px 0 0;font-size:clamp(34px,4vw,52px);line-height:1.04;font-weight:800;letter-spacing:-.035em}
+.sub{margin:14px 0 0;font-size:17px;line-height:1.6;color:var(--text2);max-width:560px}
+
+/* categories */
+.cats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+@media (max-width:860px){.cats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cat{position:relative;height:220px;border-radius:26px;overflow:hidden;background:var(--stage);display:flex;flex-direction:column;justify-content:space-between;padding:20px;color:#111114;transition:transform .4s var(--ease),box-shadow .4s var(--ease)}
+.cat:hover{transform:translateY(-6px);box-shadow:var(--shadow)}
+.cat img{position:absolute;left:8%;right:8%;bottom:10px;width:84%;mix-blend-mode:multiply;transition:transform .6s var(--ease)}
+.cat:hover img{transform:scale(1.06) translateX(6px)}
+.cat b{position:relative;font-size:20px;font-weight:800;letter-spacing:-.02em}
+.cat span{position:relative;font-size:13px;font-weight:600;color:#5B5B63}
+
+/* fleet */
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{height:40px;padding:0 16px;border:0;border-radius:999px;background:var(--raised);color:var(--text);font-size:14px;font-weight:600;transition:background .2s,color .2s,transform .12s}
+.chip:active{transform:scale(.96)}
+.chip.on{background:var(--text);color:var(--bg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:20px}
+.card{border-radius:28px;background:var(--surface);overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);transition:transform .45s var(--ease),box-shadow .45s var(--ease),opacity .35s}
+.card:hover{transform:translateY(-8px);box-shadow:inset 0 0 0 1px var(--line2),var(--shadow)}
+.card .stage{position:relative;height:200px;margin:8px;border-radius:22px;background:var(--stage);display:grid;place-items:center;overflow:hidden}
+.card .stage img{width:86%;mix-blend-mode:multiply;transition:transform .7s var(--ease)}
+.stage img.cover{width:100%!important;height:100%;object-fit:cover;mix-blend-mode:normal!important}
+.card:hover .stage img{transform:scale(1.07)}
+.card .stage .pill{position:absolute;top:14px;left:14px;background:rgba(255,255,255,.75);color:#1E8E3E;backdrop-filter:blur(8px)}
+.card .fav{position:absolute;top:10px;right:10px;width:38px;height:38px;border:0;border-radius:999px;background:rgba(255,255,255,.75);display:grid;place-items:center;color:#111114}
+.card .body{padding:14px 20px 20px}
+.card .row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.card .brand{font-size:13px;color:var(--text2)}
+.card h3{margin:4px 0 0;font-size:20px;font-weight:700;letter-spacing:-.02em}
+.card .price{text-align:right}
+.card .price b{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.card .price small{display:block;font-size:12px;color:var(--text2)}
+.specs{display:flex;gap:14px;margin-top:12px;flex-wrap:wrap;font-size:13px;font-weight:600;color:var(--text2)}
+.spec{display:inline-flex;align-items:center;gap:6px}
+.card .go{margin-top:16px;display:flex;justify-content:space-between;align-items:center;padding-top:16px;border-top:1px solid var(--line);font-size:14px;font-weight:700}
+.card .go i{width:36px;height:36px;border-radius:12px;background:var(--raised);display:grid;place-items:center;transition:background .25s,color .25s,transform .25s var(--ease)}
+.card:hover .go i{background:var(--accent);color:var(--on-accent);transform:translateX(3px)}
+.card.hide{display:none}
+
+/* spotlight */
+.spot{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}
+@media (max-width:980px){.spot{grid-template-columns:1fr}}
+.spot .visual{position:relative;min-height:480px;border-radius:32px;background:var(--stage);overflow:hidden;display:grid;place-items:center}
+.spot .visual img{width:88%;mix-blend-mode:multiply;transform:scale(1.12);transition:transform 1s var(--ease)}
+.spot .visual:hover img{transform:scale(1.17)}
+.spot .visual .tag{position:absolute;left:24px;top:24px;font-size:13px;font-weight:700;color:#5B5B63}
+.spot .info{border-radius:32px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);padding:36px;display:flex;flex-direction:column;gap:22px}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kv div{padding:16px;border-radius:18px;background:var(--raised);display:flex;flex-direction:column;gap:4px}
+.kv small{font-size:12px;color:var(--text2);font-weight:600}
+.kv b{font-size:17px;font-weight:700}
+.breakdown{display:flex;flex-direction:column;gap:10px;font-size:15px}
+.breakdown div{display:flex;justify-content:space-between}
+.breakdown span{color:var(--text2)}
+.breakdown .total{padding-top:12px;border-top:1px solid var(--line);font-size:18px;font-weight:800}
+.breakdown .total span{color:var(--text)}
+
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;counter-reset:s}
+@media (max-width:860px){.steps{grid-template-columns:1fr}}
+.step{position:relative;padding:32px;border-radius:28px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
+.step .n{font-size:84px;line-height:1;font-weight:800;letter-spacing:-.06em;background:linear-gradient(180deg,var(--accent) 0%,rgba(242,181,68,0) 95%);-webkit-background-clip:text;background-clip:text;color:transparent;opacity:.9}
+.step h3{margin:18px 0 8px;font-size:21px;font-weight:700;letter-spacing:-.02em}
+.step p{margin:0;font-size:15px;line-height:1.6;color:var(--text2)}
+
+/* app promo */
+.promo{position:relative;border-radius:40px;overflow:hidden;background:radial-gradient(80% 120% at 85% 20%,rgba(242,181,68,.22) 0%,rgba(242,181,68,0) 60%),var(--surface);box-shadow:inset 0 0 0 1px var(--line);display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:24px;padding:64px}
+@media (max-width:980px){.promo{grid-template-columns:1fr;padding:36px}}
+.promo ul{list-style:none;margin:28px 0 0;padding:0;display:flex;flex-direction:column;gap:14px;font-size:16px}
+.promo li{display:flex;gap:12px;align-items:center}
+.promo li i{width:32px;height:32px;border-radius:10px;background:var(--accent-soft);color:var(--accent-text);display:grid;place-items:center}
+
+/* faq */
+.faq{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+@media (max-width:860px){.faq{grid-template-columns:1fr}}
+details{border-radius:22px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);padding:0 22px}
+summary{list-style:none;cursor:pointer;padding:22px 0;font-size:16px;font-weight:700;display:flex;justify-content:space-between;gap:12px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:22px;font-weight:500;color:var(--text2);transition:transform .25s var(--ease)}
+details[open] summary::after{transform:rotate(45deg)}
+details p{margin:0 0 22px;font-size:15px;line-height:1.65;color:var(--text2)}
+footer{margin-top:120px;padding:48px 0 60px;border-top:1px solid var(--line);color:var(--text3);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap}
+
+/* reveal */
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .8s var(--ease),transform .8s var(--ease)}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+
+/* ===== phones ===== */
+.apps{padding:140px 0 40px;background:linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%)}
+.phones{display:flex;flex-wrap:wrap;gap:44px 36px;justify-content:center;margin-top:20px}
+.ph{display:flex;flex-direction:column;align-items:center;gap:16px}
+.ph>span{font-size:14px;font-weight:600;color:var(--text2)}
+.frame{position:relative;width:390px;height:844px;border-radius:54px;overflow:hidden;background:var(--bg);box-shadow:0 0 0 11px #121214,0 0 0 12px #2C2C30,0 40px 100px rgba(0,0,0,.55);isolation:isolate}
+[data-theme=light] .frame{box-shadow:0 0 0 11px #1A1A1C,0 0 0 12px #3A3A3E,0 40px 100px rgba(0,0,0,.25)}
+.frame .scroll{position:absolute;inset:0;overflow:hidden;padding:56px 20px 120px}
+.a-h1{font-size:30px;line-height:1.08;font-weight:800;letter-spacing:-.035em;margin:0}
+.a-h2{font-size:19px;font-weight:800;letter-spacing:-.02em;margin:0}
+.a-sub{font-size:14px;color:var(--text2)}
+.a-row{display:flex;justify-content:space-between;align-items:center}
+.ib{width:44px;height:44px;border:0;border-radius:999px;display:grid;place-items:center;background:var(--raised);color:var(--text)}
+.ib.glass{background:rgba(20,20,24,.45);color:#fff;backdrop-filter:blur(16px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.tabbar{position:absolute;left:14px;right:14px;bottom:18px;height:70px;border-radius:28px;background:var(--glass);backdrop-filter:blur(26px) saturate(180%);-webkit-backdrop-filter:blur(26px) saturate(180%);box-shadow:inset 0 0 0 1px var(--glass-line),0 18px 44px rgba(0,0,0,.4);display:flex;justify-content:space-around;align-items:center}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:600;color:var(--text3)}
+.tab i{height:30px;width:54px;border-radius:999px;display:grid;place-items:center}
+.tab.on{color:var(--accent-text)}
+.tab.on i{background:var(--accent-soft)}
+.bar{position:absolute;left:0;right:0;bottom:0;padding:14px 20px 34px;background:var(--glass);backdrop-filter:blur(26px) saturate(180%);-webkit-backdrop-filter:blur(26px) saturate(180%);box-shadow:inset 0 1px 0 var(--glass-line)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:6px;text-align:center}
+.cal .dow{font-size:11.5px;font-weight:600;color:var(--text3);padding-bottom:4px}
+.cal button{height:42px;border:0;background:transparent;color:var(--text);font-size:15px;font-weight:600;position:relative;font-variant-numeric:tabular-nums}
+.cal button:disabled{color:var(--text3);text-decoration:line-through;cursor:not-allowed}
+.cal button.mid{background:var(--accent-soft)}
+.cal button.start,.cal button.end{background:var(--accent-soft)}
+.cal button.start{border-radius:14px 0 0 14px}.cal button.end{border-radius:0 14px 14px 0}
+.cal button.start.end{border-radius:14px}
+.cal button.start span,.cal button.end span{position:absolute;inset:3px;border-radius:12px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-weight:800}
+.toast{position:absolute;left:20px;right:20px;top:60px;padding:14px 16px;border-radius:18px;background:var(--glass);backdrop-filter:blur(26px);box-shadow:inset 0 0 0 1px var(--glass-line),var(--shadow-sm);font-size:14px;font-weight:600;display:flex;gap:10px;align-items:center;opacity:0;transform:translateY(-10px);transition:all .3s var(--ease);pointer-events:none}
+.toast.show{opacity:1;transform:none}
+.pass{border-radius:30px;overflow:hidden;background:linear-gradient(160deg,#2A2116 0%,#16130F 55%,#0E0D0B 100%);color:#F5F5F7;box-shadow:inset 0 0 0 1px rgba(242,181,68,.25),0 30px 70px rgba(0,0,0,.45)}
+.pass .top{padding:20px 22px;display:flex;justify-content:space-between;align-items:center}
+.pass .stage{margin:0 12px;height:150px;border-radius:20px;background:var(--stage);display:grid;place-items:center;overflow:hidden}
+.pass .stage img{width:86%;mix-blend-mode:multiply}
+.pass .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px;padding:20px 22px}
+.pass small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.5)}
+.pass b{font-size:16px;font-weight:700}
+.pass .tear{position:relative;height:1px;margin:0 22px;border-top:1.5px dashed rgba(255,255,255,.16)}
+.pass .tear::before,.pass .tear::after{content:"";position:absolute;top:-12px;width:24px;height:24px;border-radius:99px;background:var(--bg)}
+.pass .tear::before{left:-34px}.pass .tear::after{right:-34px}
 </style>
 </head>
 <body>
-<div class="wrap">
-<div class="label">Paradise design direction · draft v1</div>
-<p class="note">For approval (task U-01). Car drawings are stand-ins for real photos. Prices are the real ones.</p>
-<div class="label">Design system</div>
-<div class="board">
-<div style="width: 1440px; height: 1900px; box-sizing: border-box; padding: 72px 80px; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; display: flex; flex-direction: column; gap: 56px">
 
-  <header style="display: flex; justify-content: space-between; align-items: flex-end; gap: 48px">
-    <div style="display: flex; flex-direction: column; gap: 14px">
-      <div style="font-family: 'Syncopate', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 0.32em">PARADISE</div>
-      <h1 style="margin: 0; font-size: 56px; line-height: 60px; font-weight: 700; letter-spacing: -0.03em">Quiet luxury, built for the road.</h1>
-    </div>
-    <p style="margin: 0; max-width: 460px; font-size: 16px; line-height: 24px; color: #A1A1A9">One accent, one typeface, real photography and generous space. Depth comes from layered surfaces, not borders. Every screen shows real prices and real availability from the Paradise API.</p>
-  </header>
-
-  <section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px">
-    <div style="background: #151518; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 20px">
-      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 20px; font-weight: 600">Night (default)</h2><span style="font-size: 13px; color: #8A8A93">Colour</span></div>
-      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
-        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #0B0B0D; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08)"></div><span style="font-size: 13px; font-weight: 600">Ground</span><span style="font-size: 12px; color: #8A8A93">#0B0B0D</span></div>
-        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #1E1E22"></div><span style="font-size: 13px; font-weight: 600">Surface</span><span style="font-size: 12px; color: #8A8A93">#151518 · #1E1E22</span></div>
-        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #F5F5F7"></div><span style="font-size: 13px; font-weight: 600">Text</span><span style="font-size: 12px; color: #8A8A93">#F5F5F7 · #A1A1A9</span></div>
-        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #F2B544"></div><span style="font-size: 13px; font-weight: 600">Paradise amber</span><span style="font-size: 12px; color: #8A8A93">#F2B544</span></div>
-      </div>
-      <div style="display: flex; gap: 10px; flex-wrap: wrap">
-        <span style="font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(48,209,88,0.14); color: #30D158">Confirmed</span>
-        <span style="font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(242,181,68,0.14); color: #F2B544">Awaiting approval</span>
-        <span style="font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(255,105,97,0.14); color: #FF6961">Payment failed</span>
-        <span style="font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #A1A1A9">Completed</span>
-      </div>
-    </div>
-    <div style="background: #F5F5F7; color: #111114; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 20px">
-      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 20px; font-weight: 600">Day</h2><span style="font-size: 13px; color: #6E6E76">Colour</span></div>
-      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
-        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #F5F5F7; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08)"></div><span style="font-size: 13px; font-weight: 600">Ground</span><span style="font-size: 12px; color: #5B5B63">#F5F5F7</span></div>
-        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 8px 24px rgba(0,0,0,0.06)"></div><span style="font-size: 13px; font-weight: 600">Surface</span><span style="font-size: 12px; color: #5B5B63">#FFFFFF + shadow</span></div>
-        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #111114"></div><span style="font-size: 13px; font-weight: 600">Text</span><span style="font-size: 12px; color: #5B5B63">#111114 · #5B5B63</span></div>
-        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #E9A332"></div><span style="font-size: 13px; font-weight: 600">Amber</span><span style="font-size: 12px; color: #5B5B63">fill #E9A332 · text #9A6100</span></div>
-      </div>
-      <p style="margin: 0; font-size: 14px; line-height: 21px; color: #5B5B63">Amber is the only brand colour. Green, red and grey appear only for booking status. Text never sits on amber except dark #1A1206 on buttons.</p>
-    </div>
-  </section>
-
-  <section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px">
-    <div style="background: #151518; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 14px">
-      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 20px; font-weight: 600">Type · Plus Jakarta Sans</h2><span style="font-size: 13px; color: #8A8A93">Sentence case everywhere</span></div>
-      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Display 56/60</span><span style="font-size: 44px; line-height: 48px; font-weight: 700; letter-spacing: -0.03em">Drive the weekend</span></div>
-      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Title 1 · 34/40</span><span style="font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em">Scorpio N</span></div>
-      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Title 2 · 24/30</span><span style="font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.01em">Popular in Bhilai</span></div>
-      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Headline · 17/24</span><span style="font-size: 17px; line-height: 24px; font-weight: 600">Pickup and return</span></div>
-      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Body · 16/24</span><span style="font-size: 16px; line-height: 24px; color: #A1A1A9">Free cancellation up to 24 hours before pickup.</span></div>
-      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Footnote · 13/18</span><span style="font-size: 13px; line-height: 18px; font-weight: 500; color: #A1A1A9">Prices include 18% GST</span></div>
-      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Overline · 11/14</span><span style="font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #F2B544">At most one per section</span></div>
-      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Numbers</span><span style="font-size: 28px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums">₹5,500<span style="font-size: 15px; font-weight: 500; color: #A1A1A9"> /day</span></span></div>
-    </div>
-    <div style="display: grid; grid-template-rows: auto auto; gap: 32px">
-      <div style="background: #151518; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 18px">
-        <h2 style="margin: 0; font-size: 20px; font-weight: 600">Space, shape, depth</h2>
-        <div style="display: flex; align-items: flex-end; gap: 10px">
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 4px; height: 4px; background: #F2B544; border-radius: 1px"></div><span style="font-size: 11px; color: #8A8A93">4</span></div>
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 8px; height: 8px; background: #F2B544; border-radius: 2px"></div><span style="font-size: 11px; color: #8A8A93">8</span></div>
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 12px; height: 12px; background: #F2B544; border-radius: 3px"></div><span style="font-size: 11px; color: #8A8A93">12</span></div>
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 16px; height: 16px; background: #F2B544; border-radius: 4px"></div><span style="font-size: 11px; color: #8A8A93">16</span></div>
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 24px; height: 24px; background: #F2B544; border-radius: 5px"></div><span style="font-size: 11px; color: #8A8A93">24</span></div>
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 32px; height: 32px; background: #F2B544; border-radius: 6px"></div><span style="font-size: 11px; color: #8A8A93">32</span></div>
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 48px; height: 48px; background: #F2B544; border-radius: 8px"></div><span style="font-size: 11px; color: #8A8A93">48</span></div>
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 80px; height: 80px; background: #F2B544; border-radius: 10px"></div><span style="font-size: 11px; color: #8A8A93">80</span></div>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
-          <div style="height: 64px; background: #1E1E22; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">10 · chip</div>
-          <div style="height: 64px; background: #1E1E22; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">14 · control</div>
-          <div style="height: 64px; background: #1E1E22; border-radius: 20px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">20 · card</div>
-          <div style="height: 64px; background: #1E1E22; border-radius: 28px 28px 0 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">28 · sheet</div>
-        </div>
-        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
-          <div style="height: 56px; background: #151518; border-radius: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">Level 0 · in page</div>
-          <div style="height: 56px; background: #1E1E22; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">Level 1 · raised</div>
-          <div style="height: 56px; background: rgba(30,30,34,0.72); border-radius: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10), 0 16px 40px rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">Level 2 · glass bars</div>
-        </div>
-      </div>
-      <div style="background: #151518; border-radius: 24px; padding: 32px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <h2 style="margin: 0; font-size: 20px; font-weight: 600">Motion</h2>
-          <p style="margin: 0; font-size: 14px; line-height: 21px; color: #A1A1A9">Press: scale 0.97, 120 ms. Screens and sheets: 280 ms, ease-out (0.2, 0.8, 0.2, 1) or a soft spring. Content fades up 8 px once. Nothing loops. Reduced-motion turns all of it off.</p>
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <h2 style="margin: 0; font-size: 20px; font-weight: 600">Icons</h2>
-          <div style="display: flex; gap: 14px; color: #F5F5F7">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"></path><circle cx="12" cy="9.5" r="2.5"></circle></svg>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"></path><path d="M8.8 12l2.2 2.2 4.2-4.4"></path></svg>
-          </div>
-          <p style="margin: 0; font-size: 14px; line-height: 21px; color: #A1A1A9">Outline icons, 1.75 stroke, 24 px, rounded joins. An icon always sits beside a word, except universal ones (search, back, close).</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section style="background: #151518; border-radius: 24px; padding: 32px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px">
-    <div style="display: flex; flex-direction: column; gap: 14px">
-      <h2 style="margin: 0 0 4px; font-size: 20px; font-weight: 600">Buttons</h2>
-      <button type="button" style="height: 52px; border: 0; border-radius: 14px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Request booking</button>
-      <button type="button" style="height: 52px; border: 0; border-radius: 14px; background: #26262B; color: #F5F5F7; font-family: inherit; font-size: 16px; font-weight: 600">Change dates</button>
-      <button type="button" style="height: 44px; border: 0; border-radius: 14px; background: transparent; color: #F2B544; font-family: inherit; font-size: 16px; font-weight: 600">View price details</button>
-      <button type="button" style="height: 44px; border: 0; border-radius: 14px; background: transparent; color: #FF6961; font-family: inherit; font-size: 16px; font-weight: 600">Cancel booking</button>
-    </div>
-    <div style="display: flex; flex-direction: column; gap: 14px">
-      <h2 style="margin: 0 0 4px; font-size: 20px; font-weight: 600">Fields and choices</h2>
-      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; color: #A1A1A9">Mobile number
-        <input value="+91 98765 43210" style="height: 52px; box-sizing: border-box; padding: 0 16px; border-radius: 14px; border: 0; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 16px; box-shadow: inset 0 0 0 1.5px #F2B544">
-      </label>
-      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; color: #A1A1A9">Email
-        <input value="name@" style="height: 52px; box-sizing: border-box; padding: 0 16px; border-radius: 14px; border: 0; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 16px; box-shadow: inset 0 0 0 1.5px #FF6961">
-        <span style="font-weight: 500; color: #FF6961">Enter a full email address</span>
-      </label>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap">
-        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #F5F5F7; color: #111114; font-family: inherit; font-size: 14px; font-weight: 600">All</button>
-        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 14px; font-weight: 500">SUV</button>
-        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 14px; font-weight: 500">Automatic</button>
-        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 14px; font-weight: 500">7 seats</button>
-      </div>
-      <div style="display: flex; padding: 3px; border-radius: 12px; background: #1E1E22">
-        <button type="button" style="flex: 1; height: 34px; border: 0; border-radius: 9px; background: #3A3A40; color: #F5F5F7; font-family: inherit; font-size: 14px; font-weight: 600">Bhilai</button>
-        <button type="button" style="flex: 1; height: 34px; border: 0; border-radius: 9px; background: transparent; color: #A1A1A9; font-family: inherit; font-size: 14px; font-weight: 500">Durg</button>
-        <button type="button" style="flex: 1; height: 34px; border: 0; border-radius: 9px; background: transparent; color: #A1A1A9; font-family: inherit; font-size: 14px; font-weight: 500">Rajnandgaon</button>
-      </div>
-    </div>
-    <div style="display: flex; flex-direction: column; gap: 14px">
-      <h2 style="margin: 0 0 4px; font-size: 20px; font-weight: 600">Feedback</h2>
-      <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: #1E1E22">
-        <div style="height: 120px; border-radius: 14px; background: linear-gradient(90deg, #232328 0%, #2C2C32 50%, #232328 100%)"></div>
-        <div style="height: 14px; width: 60%; border-radius: 7px; background: #2A2A30"></div>
-        <div style="height: 12px; width: 35%; border-radius: 6px; background: #2A2A30"></div>
-      </div>
-      <div style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: rgba(30,30,34,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 12px 32px rgba(0,0,0,0.5)">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#30D158" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
-        <span style="font-size: 14px; font-weight: 600">Documents uploaded</span>
-      </div>
-      <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px; border-radius: 20px; background: #1E1E22; text-align: center">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#A1A1A9" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg>
-        <span style="font-size: 15px; font-weight: 600">No trips yet</span>
-        <span style="font-size: 13px; color: #A1A1A9">Your bookings will appear here.</span>
-      </div>
-    </div>
-  </section>
+<div class="pv" aria-label="Preview controls">
+  <a href="#website">Website</a>
+  <a href="#app">App</a>
+  <button type="button" id="themeBtn" aria-label="Switch theme">☾ Night</button>
 </div>
-</div>
-<div class="label">Website · Home</div>
-<div class="board">
-<div style="min-height: 1560px; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
 
-  <nav style="position: sticky; top: 0; z-index: 2; background: rgba(11,11,13,0.72); backdrop-filter: blur(20px) saturate(180%); box-shadow: inset 0 -1px 0 rgba(255,255,255,0.06)">
-    <div style="max-width: 1200px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap">
-      <a href="#top" style="font-family: 'Syncopate', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 0.32em">PARADISE</a>
-      <div style="display: flex; align-items: center; gap: 28px; font-size: 15px; font-weight: 500">
-        <a href="#fleet">Fleet</a>
-        <a href="#how">How it works</a>
-        <a href="#app">Get the app</a>
-        <a href="#signin" style="height: 36px; padding: 0 16px; border-radius: 999px; background: #F5F5F7; color: #111114; display: flex; align-items: center; font-weight: 600">Sign in</a>
+<!-- ================= WEBSITE ================= -->
+<div id="website"></div>
+<nav class="nav" aria-label="Main">
+  <a href="#website" class="wordmark" style="font-size:15px">PARADISE</a>
+  <div class="links"><a href="#fleet">Fleet</a><a href="#how">How it works</a><a href="#app">App</a><a href="#faq">Help</a></div>
+  <div class="right"><a class="signin" href="#signin">Sign in</a></div>
+</nav>
+
+<header class="hero">
+  <div class="bg" role="img" aria-label="Night drive through the city"></div>
+  <div class="shade"></div>
+  <div class="wrap content">
+    <div>
+      <span class="eyebrow"><i><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#1A1206" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/></svg></i>Bhilai · Durg · Rajnandgaon</span>
+      <h1>Drive the city<br>like it’s <em>yours.</em></h1>
+      <p class="lead">Self-drive cars, kept spotless and checked before every trip. Clear prices with GST shown upfront, and a real person approves every booking.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="#fleet">Browse the fleet <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a class="btn btn-glass" href="#how">How booking works</a>
       </div>
     </div>
-  </nav>
-
-  <header id="top" style="max-width: 1200px; margin: 0 auto; padding: 72px 24px 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 48px">
-    <div style="flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
-      <span style="font-size: 13px; font-weight: 600; color: #F2B544">Self-drive in Bhilai, Durg and Rajnandgaon</span>
-      <h1 style="margin: 0; font-size: 64px; line-height: 68px; font-weight: 700; letter-spacing: -0.035em">Your car is ready<br>when you are.</h1>
-      <p style="margin: 0; max-width: 460px; font-size: 18px; line-height: 28px; color: #A1A1A9">Fourteen well-kept cars, clear prices with GST shown upfront, and a team that checks every booking personally.</p>
-    </div>
-    <div style="flex: 1 1 520px; min-width: 0; height: 360px; border-radius: 32px; background: radial-gradient(120% 90% at 50% 100%, #2A2620 0%, #151518 55%, #111114 100%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 36px; box-sizing: border-box">
-      <svg viewBox="0 0 320 120" width="88%" role="img" aria-label="Mahindra Scorpio N, side view"><defs><linearGradient id="hb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#hb)" stroke="rgba(255,255,255,0.22)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><path d="M30 70 L300 70" stroke="rgba(255,255,255,0.10)" stroke-width="0.8"></path><path d="M291 60 L304 62" stroke="#F2B544" stroke-width="2.5" stroke-linecap="round"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="78" cy="90" r="7" fill="#45454D"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="7" fill="#45454D"></circle></svg>
-    </div>
-  </header>
-
-  <section style="max-width: 1200px; margin: 0 auto; padding: 0 24px">
-    <form style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; padding: 8px; border-radius: 22px; background: #151518; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 24px 60px rgba(0,0,0,0.45)">
-      <label style="flex: 1 1 200px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 18px; border-radius: 16px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">City
-        <select style="border: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 16px; font-weight: 600; padding: 0"><option>Bhilai</option><option>Durg</option><option>Rajnandgaon</option></select>
-      </label>
-      <label style="flex: 1 1 200px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 18px; border-radius: 16px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">Pickup
-        <input value="Tue 1 Dec, 10:00" style="border: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 16px; font-weight: 600; padding: 0">
-      </label>
-      <label style="flex: 1 1 200px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 18px; border-radius: 16px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">Return
-        <input value="Thu 3 Dec, 10:00" style="border: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 16px; font-weight: 600; padding: 0">
-      </label>
-      <button type="submit" style="flex: 0 1 200px; min-height: 64px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Find a car</button>
+    <article class="feature" aria-label="Featured car">
+      <div class="stage"><img src="https://imgd.aeplcdn.com/1056x594/n/sqncbeb_1756907.jpg?q=80&wm=1" alt="Mahindra Scorpio N"></div>
+      <div class="meta">
+        <div><div style="font-size:13px;color:rgba(255,255,255,.6)">Featured · Mahindra</div><div style="font-size:22px;font-weight:800;letter-spacing:-.02em">Scorpio N</div><div style="margin-top:8px" class="pill ok">Available this week</div></div>
+        <div style="text-align:right"><div class="num" style="font-size:24px;font-weight:800">₹5,500</div><div style="font-size:12px;color:rgba(255,255,255,.6)">per day</div></div>
+      </div>
+    </article>
+  </div>
+  <div class="wrap" style="position:relative;padding-bottom:10px">
+    <form class="search" onsubmit="return false">
+      <div class="field"><small>City</small><div class="seg" role="group" aria-label="City"><button type="button" class="on">Bhilai</button><button type="button">Durg</button><button type="button">Rajnandgaon</button></div></div>
+      <label class="field"><small>Pickup</small><b>Tue 1 Dec · 10:00</b></label>
+      <label class="field"><small>Return</small><b>Thu 3 Dec · 10:00</b></label>
+      <button class="btn btn-primary" style="height:auto;min-height:62px;border-radius:18px;padding:0 30px">Find a car</button>
     </form>
-  </section>
+  </div>
+</header>
 
-  <section id="fleet" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 0; display: flex; flex-direction: column; gap: 28px">
-    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap">
-      <div style="display: flex; flex-direction: column; gap: 8px">
-        <h2 style="margin: 0; font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em">Popular in Bhilai</h2>
-        <p style="margin: 0; font-size: 16px; color: #A1A1A9">Available for your dates. Prices per day, before GST.</p>
-      </div>
-      <a href="#fleet" style="font-size: 15px; font-weight: 600; color: #F2B544">See all 14 cars</a>
-    </div>
-    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px">
+<div class="wrap">
+  <div class="trust reveal">
+    <div><b class="num">14</b><span>cars, hatchbacks to 7-seaters</span></div>
+    <div><b class="num">3</b><span>cities: Bhilai, Durg, Rajnandgaon</span></div>
+    <div><b>GST upfront</b><span>the price you see is the price you pay</span></div>
+    <div><b>Free cancel</b><span>until 24 hours before pickup</span></div>
+  </div>
 
-      <article style="border-radius: 24px; background: #151518; overflow: hidden; display: flex; flex-direction: column">
-        <div style="height: 200px; background: radial-gradient(100% 80% at 50% 100%, #26231E 0%, #18181B 70%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 22px; box-sizing: border-box">
-          <svg viewBox="0 0 320 120" width="82%" role="img" aria-label="Scorpio N"><defs><linearGradient id="c1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#c1)" stroke="rgba(255,255,255,0.2)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle></svg>
-        </div>
-        <div style="padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px">
-          <div style="display: flex; justify-content: space-between; gap: 12px">
-            <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Mahindra</span><h3 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Scorpio N</h3></div>
-            <div style="text-align: right"><div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums">₹5,500</div><div style="font-size: 13px; color: #A1A1A9">per day</div></div>
-          </div>
-          <div style="display: flex; gap: 16px; font-size: 13px; font-weight: 500; color: #A1A1A9"><span>7 seats</span><span>Manual</span><span>Diesel</span></div>
-        </div>
-      </article>
-
-      <article style="border-radius: 24px; background: #151518; overflow: hidden; display: flex; flex-direction: column">
-        <div style="height: 200px; background: radial-gradient(100% 80% at 50% 100%, #26231E 0%, #18181B 70%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 22px; box-sizing: border-box">
-          <svg viewBox="0 0 320 120" width="82%" role="img" aria-label="XUV 700"><defs><linearGradient id="c2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5A5A62"></stop><stop offset="1" stop-color="#202024"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M16 86 L20 68 Q24 58 38 55 L96 49 L124 30 Q132 24 146 24 L226 24 Q240 24 250 32 L270 49 L296 54 Q308 57 308 68 L308 86 Q308 92 301 92 L24 92 Q16 92 16 86Z" fill="url(#c2)" stroke="rgba(255,255,255,0.2)" stroke-width="0.8"></path><path d="M112 49 L134 32 L180 32 L180 49Z" fill="#0D0D10"></path><path d="M188 32 L230 32 Q238 32 244 38 L256 49 L188 49Z" fill="#0D0D10"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="252" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle></svg>
-        </div>
-        <div style="padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px">
-          <div style="display: flex; justify-content: space-between; gap: 12px">
-            <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Mahindra</span><h3 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">XUV 700 AX7</h3></div>
-            <div style="text-align: right"><div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums">₹7,000</div><div style="font-size: 13px; color: #A1A1A9">per day</div></div>
-          </div>
-          <div style="display: flex; gap: 16px; font-size: 13px; font-weight: 500; color: #A1A1A9"><span>7 seats</span><span>Manual</span><span>Diesel</span></div>
-        </div>
-      </article>
-
-      <article style="border-radius: 24px; background: #151518; overflow: hidden; display: flex; flex-direction: column">
-        <div style="height: 200px; background: radial-gradient(100% 80% at 50% 100%, #26231E 0%, #18181B 70%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 22px; box-sizing: border-box">
-          <svg viewBox="0 0 320 120" width="78%" role="img" aria-label="Creta"><defs><linearGradient id="c3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A6A72"></stop><stop offset="1" stop-color="#26262B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="135" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M22 86 L26 68 Q30 59 44 56 L100 50 L130 33 Q138 28 152 28 L218 28 Q232 28 242 35 L264 50 L292 55 Q304 58 304 68 L304 86 Q304 92 297 92 L29 92 Q22 92 22 86Z" fill="url(#c3)" stroke="rgba(255,255,255,0.2)" stroke-width="0.8"></path><path d="M118 50 L138 35 L180 35 L180 50Z" fill="#0D0D10"></path><path d="M188 35 L224 35 Q232 35 238 40 L250 50 L188 50Z" fill="#0D0D10"></path><circle cx="82" cy="90" r="16" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="248" cy="90" r="16" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle></svg>
-        </div>
-        <div style="padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px">
-          <div style="display: flex; justify-content: space-between; gap: 12px">
-            <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Hyundai</span><h3 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Creta</h3></div>
-            <div style="text-align: right"><div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums">₹4,500</div><div style="font-size: 13px; color: #A1A1A9">per day</div></div>
-          </div>
-          <div style="display: flex; gap: 16px; font-size: 13px; font-weight: 500; color: #A1A1A9"><span>5 seats</span><span>Manual</span><span>Diesel</span></div>
-        </div>
-      </article>
+  <section class="block reveal">
+    <div class="head"><div><div class="kicker">Find your fit</div><h2 class="title">Every kind of trip.</h2></div><p class="sub" style="margin:0">From a quick city errand to a family weekend in a seven-seater.</p></div>
+    <div class="cats">
+      <a class="cat" href="#fleet" data-go="SUV"><div><b>SUVs</b><br><span>From ₹3,000/day</span></div><img src="https://imgd.aeplcdn.com/642x336/n/cw/ec/106815/creta-exterior-right-front-three-quarter-3.jpeg?isig=0&q=80" alt=""></a>
+      <a class="cat" href="#fleet" data-go="Sedan"><div><b>Sedans</b><br><span>From ₹2,700/day</span></div><img src="https://imgd-ct.aeplcdn.com/664x415/n/p7uvk9b_1794597.jpg?q=80" alt=""></a>
+      <a class="cat" href="#fleet" data-go="Hatchback"><div><b>Hatchbacks</b><br><span>From ₹2,200/day</span></div><img src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhSfWJ-21aVfjIBi6JdkDALKmnxEjx9IM2IFxRSz1RzLKsRlJJfZ4ZCIfElKq3cVzxJkM53rdnvUyk3gNzaV8s_GWBN1uxY5Fv5i6iG9EF5Y1r6swXFdGseuX8iJctoiPWYk7ZXdzqoI6yActGjwnCZEHCb0rROw7WPWIUsyGQHR67ceXFzEYS609QL07ql/s600/suzuki-swift-super-black-pearl-noir.jpg" alt=""></a>
+      <a class="cat" href="#fleet" data-go="7"><div><b>7-seaters</b><br><span>From ₹3,500/day</span></div><img src="https://tse2.mm.bing.net/th/id/OIP.FsMv2YuCNv1NrT0gBBPqSgHaEo?cb=defcachec2&w=1200&h=750&rs=1&pid=ImgDetMain&o=7&rm=3" alt=""></a>
     </div>
   </section>
 
-  <section id="how" style="max-width: 1200px; margin: 0 auto; padding: 96px 24px 0; display: flex; flex-direction: column; gap: 28px">
-    <h2 style="margin: 0; font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em">Booked in three steps</h2>
-    <ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px">
-      <li style="padding: 28px; border-radius: 24px; background: #151518; display: flex; flex-direction: column; gap: 10px"><span style="font-size: 15px; font-weight: 700; color: #F2B544">1</span><h3 style="margin: 0; font-size: 20px; font-weight: 600">Choose dates and upload your licence</h3><p style="margin: 0; font-size: 15px; line-height: 23px; color: #A1A1A9">The car is held for you while we review. Nothing is charged yet.</p></li>
-      <li style="padding: 28px; border-radius: 24px; background: #151518; display: flex; flex-direction: column; gap: 10px"><span style="font-size: 15px; font-weight: 700; color: #F2B544">2</span><h3 style="margin: 0; font-size: 20px; font-weight: 600">We approve, usually within two hours</h3><p style="margin: 0; font-size: 15px; line-height: 23px; color: #A1A1A9">You get a notification the moment your booking is approved.</p></li>
-      <li style="padding: 28px; border-radius: 24px; background: #151518; display: flex; flex-direction: column; gap: 10px"><span style="font-size: 15px; font-weight: 700; color: #F2B544">3</span><h3 style="margin: 0; font-size: 20px; font-weight: 600">Pay by UPI, card or net banking</h3><p style="margin: 0; font-size: 15px; line-height: 23px; color: #A1A1A9">Your car is confirmed. The deposit comes back after the trip.</p></li>
-    </ol>
+  <section class="block" id="fleet">
+    <div class="head reveal">
+      <div><div class="kicker">The fleet</div><h2 class="title">Choose your car.</h2><p class="sub">Prices per day before 18% GST. Every car is cleaned and inspected before it reaches you.</p></div>
+      <div class="chips" role="group" aria-label="Filter cars">
+        <button class="chip on" data-f="all">All</button><button class="chip" data-f="SUV">SUV</button><button class="chip" data-f="Sedan">Sedan</button><button class="chip" data-f="Hatchback">Hatchback</button><button class="chip" data-f="7">7-seater</button>
+      </div>
+    </div>
+    <div class="grid" id="fleetGrid"></div>
   </section>
 
-  <footer style="max-width: 1200px; margin: 0 auto; padding: 96px 24px 48px; display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; font-size: 14px; color: #8A8A93">
-    <span style="font-family: 'Syncopate', sans-serif; font-weight: 700; letter-spacing: 0.32em; color: #F5F5F7">PARADISE</span>
-    <span>Bhilai · Durg · Rajnandgaon</span>
-    <span>Terms · Privacy · Support</span>
-  </footer>
-</div>
-</div>
-<div class="label">Website · Car detail</div>
-<div class="board">
-<div style="min-height: 1120px; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
-
-  <nav style="background: rgba(11,11,13,0.72); backdrop-filter: blur(20px) saturate(180%); box-shadow: inset 0 -1px 0 rgba(255,255,255,0.06)">
-    <div style="max-width: 1200px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap">
-      <a href="#top" style="font-family: 'Syncopate', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 0.32em">PARADISE</a>
-      <div style="display: flex; align-items: center; gap: 28px; font-size: 15px; font-weight: 500">
-        <a href="#fleet" style="color: #F2B544">Fleet</a>
-        <a href="#trips">My trips</a>
-        <a href="#account" aria-label="Account" style="width: 36px; height: 36px; border-radius: 999px; background: #26262B; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700">R</a>
-      </div>
-    </div>
-  </nav>
-
-  <main style="max-width: 1200px; margin: 0 auto; padding: 28px 24px 64px; display: flex; flex-direction: column; gap: 24px">
-    <a href="#fleet" style="display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500; color: #A1A1A9"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>All cars</a>
-
-    <div style="display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start">
-      <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 32px">
-        <div style="display: flex; flex-direction: column; gap: 12px">
-          <div style="height: 420px; border-radius: 28px; background: radial-gradient(110% 80% at 50% 100%, #2A2620 0%, #161619 60%, #111114 100%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 44px; box-sizing: border-box">
-            <svg viewBox="0 0 320 120" width="80%" role="img" aria-label="Mahindra Scorpio N, side view"><defs><linearGradient id="d1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#d1)" stroke="rgba(255,255,255,0.22)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><path d="M30 70 L300 70" stroke="rgba(255,255,255,0.10)" stroke-width="0.8"></path><path d="M291 60 L304 62" stroke="#F2B544" stroke-width="2.5" stroke-linecap="round"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="78" cy="90" r="7" fill="#45454D"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="7" fill="#45454D"></circle></svg>
-          </div>
-          <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
-            <button type="button" aria-label="Photo 1, side" style="height: 84px; border: 0; border-radius: 16px; background: #1E1E22; box-shadow: inset 0 0 0 2px #F2B544"></button>
-            <button type="button" aria-label="Photo 2, front" style="height: 84px; border: 0; border-radius: 16px; background: #18181B"></button>
-            <button type="button" aria-label="Photo 3, interior" style="height: 84px; border: 0; border-radius: 16px; background: #18181B"></button>
-            <button type="button" aria-label="Photo 4, boot" style="height: 84px; border: 0; border-radius: 16px; background: #18181B"></button>
-          </div>
+  <section class="block reveal">
+    <div class="spot">
+      <div class="visual"><span class="tag">Most booked for family trips</span><img src="https://imgd.aeplcdn.com/1056x594/n/sqncbeb_1756907.jpg?q=80&wm=1" alt="Mahindra Scorpio N"></div>
+      <div class="info">
+        <div><div class="kicker">Mahindra · SUV</div><h2 class="title" style="font-size:44px">Scorpio N</h2><p class="sub" style="font-size:16px">A tall, confident seven-seater with a commanding view of the road. Built for long highway days.</p></div>
+        <div class="kv"><div><small>Seats</small><b>7</b></div><div><small>Gearbox</small><b>Manual</b></div><div><small>Fuel</small><b>Diesel</b></div><div><small>Deposit</small><b class="num">₹5,000</b></div></div>
+        <div class="breakdown num">
+          <div><span>₹5,500 × 2 days</span>₹11,000</div>
+          <div><span>GST 18%</span>₹1,980</div>
+          <div><span>Refundable deposit</span>₹5,000</div>
+          <div class="total"><span>Total for Tue 1 – Thu 3 Dec</span>₹17,980</div>
         </div>
-
-        <div style="display: flex; flex-direction: column; gap: 10px">
-          <span style="font-size: 15px; color: #A1A1A9">Mahindra · SUV</span>
-          <h1 style="margin: 0; font-size: 48px; line-height: 52px; font-weight: 700; letter-spacing: -0.03em">Scorpio N</h1>
-          <p style="margin: 0; max-width: 560px; font-size: 17px; line-height: 26px; color: #A1A1A9">A tall, confident seven-seater with a commanding driving position, built for family trips and long highway days.</p>
-        </div>
-
-        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
-          <div style="padding: 18px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Seats</span><span style="font-size: 18px; font-weight: 600">7</span></div>
-          <div style="padding: 18px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Gearbox</span><span style="font-size: 18px; font-weight: 600">Manual</span></div>
-          <div style="padding: 18px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Fuel</span><span style="font-size: 18px; font-weight: 600">Diesel</span></div>
-          <div style="padding: 18px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Deposit</span><span style="font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums">₹5,000</span></div>
-        </div>
-
-        <div style="display: flex; flex-direction: column; gap: 14px">
-          <h2 style="margin: 0; font-size: 22px; font-weight: 600">Included</h2>
-          <ul style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; font-size: 16px; color: #D4D4DA">
-            <li style="display: flex; gap: 10px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Commanding driving view</li>
-            <li style="display: flex; gap: 10px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>AdrenoX connected car tech</li>
-            <li style="display: flex; gap: 10px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Cleaned and inspected before every trip</li>
-            <li style="display: flex; gap: 10px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Free cancellation until 24 h before</li>
-          </ul>
-        </div>
-      </div>
-
-      <aside style="flex: 1 1 340px; min-width: 0; padding: 24px; border-radius: 28px; background: #151518; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 24px 60px rgba(0,0,0,0.45); display: flex; flex-direction: column; gap: 18px">
-        <div style="display: flex; align-items: baseline; gap: 6px"><span style="font-size: 32px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums">₹5,500</span><span style="font-size: 15px; color: #A1A1A9">per day</span></div>
-        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
-          <label style="display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">Pickup<input value="Tue 1 Dec, 10:00" style="border: 0; padding: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 15px; font-weight: 600"></label>
-          <label style="display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">Return<input value="Thu 3 Dec, 10:00" style="border: 0; padding: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 15px; font-weight: 600"></label>
-        </div>
-        <div style="display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #30D158"><span style="width: 8px; height: 8px; border-radius: 999px; background: #30D158"></span>Available for these dates</div>
-        <dl style="margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 15px">
-          <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">₹5,500 × 2 days</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹11,000</dd></div>
-          <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">GST 18%</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹1,980</dd></div>
-          <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">Refundable deposit</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹5,000</dd></div>
-          <div style="height: 1px; background: rgba(255,255,255,0.08)"></div>
-          <div style="display: flex; justify-content: space-between; font-size: 17px; font-weight: 700"><dt>Total</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹17,980</dd></div>
-        </dl>
-        <button type="button" style="height: 54px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Request booking</button>
-        <p style="margin: 0; font-size: 13px; line-height: 19px; color: #A1A1A9; text-align: center">No payment now. We check your licence first, then you pay to confirm.</p>
-      </aside>
-    </div>
-  </main>
-</div>
-</div>
-<div class="label">Android app</div>
-<div class="phones">
-<div class="phone"><div class="frame">
-<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
-  <div style="padding: 52px 20px 0; display: flex; flex-direction: column; gap: 20px">
-    <div style="display: flex; justify-content: space-between; align-items: center">
-      <div style="display: flex; flex-direction: column; gap: 2px">
-        <span style="font-size: 14px; color: #A1A1A9">Good evening</span>
-        <button type="button" style="display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 24px; font-weight: 700; letter-spacing: -0.02em">Bhilai<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#A1A1A9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
-      </div>
-      <button type="button" aria-label="Notifications" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: #1E1E22; color: #F5F5F7; display: flex; align-items: center; justify-content: center; position: relative"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg><span style="position: absolute; top: 10px; right: 11px; width: 8px; height: 8px; border-radius: 999px; background: #F2B544; box-shadow: 0 0 0 2px #1E1E22"></span></button>
-    </div>
-
-    <button type="button" style="display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; border: 0; border-radius: 18px; background: #1E1E22; color: #F5F5F7; font-family: inherit; text-align: left">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A1A1A9" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg>
-      <span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">Tue 1 Dec – Thu 3 Dec</span><span style="font-size: 13px; color: #A1A1A9">10:00 · 2 days</span></span>
-      <span style="font-size: 14px; font-weight: 600; color: #F2B544">Change</span>
-    </button>
-
-    <div style="display: flex; gap: 8px">
-      <span style="height: 34px; padding: 0 14px; border-radius: 999px; background: #F5F5F7; color: #111114; display: flex; align-items: center; font-size: 14px; font-weight: 600">All</span>
-      <span style="height: 34px; padding: 0 14px; border-radius: 999px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500">SUV</span>
-      <span style="height: 34px; padding: 0 14px; border-radius: 999px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500">Hatchback</span>
-      <span style="height: 34px; padding: 0 14px; border-radius: 999px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500">Sedan</span>
-    </div>
-
-    <div style="display: flex; flex-direction: column; gap: 12px">
-      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em">Featured</h2><a href="#all" style="font-size: 14px; font-weight: 600">See all</a></div>
-      <div style="border-radius: 24px; background: #151518; overflow: hidden">
-        <div style="height: 168px; background: radial-gradient(100% 85% at 50% 100%, #2A2620 0%, #18181B 70%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 18px; box-sizing: border-box; position: relative">
-          <span style="position: absolute; top: 14px; left: 14px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(48,209,88,0.16); color: #30D158; display: flex; align-items: center; font-size: 12px; font-weight: 600">Available</span>
-          <svg viewBox="0 0 320 120" width="86%" role="img" aria-label="Scorpio N"><defs><linearGradient id="ah1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#ah1)" stroke="rgba(255,255,255,0.22)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><path d="M291 60 L304 62" stroke="#F2B544" stroke-width="2.5" stroke-linecap="round"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle></svg>
-        </div>
-        <div style="padding: 16px 18px 18px; display: flex; justify-content: space-between; align-items: flex-end">
-          <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 18px; font-weight: 700; letter-spacing: -0.01em">Scorpio N</span><span style="font-size: 13px; color: #A1A1A9">7 seats · Manual · Diesel</span></div>
-          <div style="text-align: right"><div style="font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums">₹5,500</div><div style="font-size: 12px; color: #A1A1A9">per day</div></div>
-        </div>
+        <a class="btn btn-primary" href="#app">Request booking</a>
+        <p style="margin:-8px 0 0;font-size:13px;color:var(--text2);text-align:center">No payment now — we check your licence, then you pay to confirm.</p>
       </div>
     </div>
+  </section>
 
-    <div style="display: flex; flex-direction: column; gap: 4px">
-      <h2 style="margin: 0 0 8px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em">Popular in Bhilai</h2>
-      <div style="display: flex; align-items: center; gap: 14px; padding: 10px 0">
-        <div style="width: 76px; height: 56px; border-radius: 14px; background: #1E1E22; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 320 120" width="64" aria-hidden="true"><path d="M22 86 L26 68 Q30 59 44 56 L100 50 L130 33 Q138 28 152 28 L218 28 Q232 28 242 35 L264 50 L292 55 Q304 58 304 68 L304 86 Q304 92 297 92 L29 92 Q22 92 22 86Z" fill="#4A4A52"></path><circle cx="82" cy="90" r="16" fill="#0B0B0D"></circle><circle cx="248" cy="90" r="16" fill="#0B0B0D"></circle></svg></div>
-        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">Creta</span><span style="font-size: 13px; color: #A1A1A9">5 seats · Diesel</span></div>
-        <span style="font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums">₹4,500</span>
+  <section class="block" id="how">
+    <div class="head reveal"><div><div class="kicker">How it works</div><h2 class="title">Booked in three calm steps.</h2></div></div>
+    <div class="steps">
+      <div class="step reveal"><div class="n">01</div><h3>Pick dates, add your licence</h3><p>Upload your driving licence and Aadhaar once. The car is held for you while we review — nothing is charged.</p></div>
+      <div class="step reveal"><div class="n">02</div><h3>We approve, usually within two hours</h3><p>A real person checks every booking. You get a notification the moment it's approved.</p></div>
+      <div class="step reveal"><div class="n">03</div><h3>Pay and drive</h3><p>UPI, card or net banking. Your deposit comes back after the trip.</p></div>
+    </div>
+  </section>
+
+  <section class="block reveal">
+    <div class="promo">
+      <div>
+        <div class="kicker">The Paradise app</div>
+        <h2 class="title">Your trips,<br>in your pocket.</h2>
+        <ul>
+          <li><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/></svg></i>Instant notification when your booking is approved</li>
+          <li><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/></svg></i>Pay by UPI in two taps</li>
+          <li><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/></svg></i>Documents stored encrypted, uploaded once</li>
+          <li><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5"/></svg></i>Assistant in English, Hindi and Hinglish</li>
+        </ul>
+        <div style="margin-top:32px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn btn-primary" href="#app">See the app screens</a><span class="btn btn-soft" style="cursor:default">Android · iPhone coming</span></div>
       </div>
-      <div style="height: 1px; margin-left: 90px; background: rgba(255,255,255,0.06)"></div>
-      <div style="display: flex; align-items: center; gap: 14px; padding: 10px 0">
-        <div style="width: 76px; height: 56px; border-radius: 14px; background: #1E1E22; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 320 120" width="64" aria-hidden="true"><path d="M16 86 L20 68 Q24 58 38 55 L96 49 L124 30 Q132 24 146 24 L226 24 Q240 24 250 32 L270 49 L296 54 Q308 57 308 68 L308 86 Q308 92 301 92 L24 92 Q16 92 16 86Z" fill="#5A5A62"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D"></circle><circle cx="252" cy="90" r="17" fill="#0B0B0D"></circle></svg></div>
-        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">Innova Crysta</span><span style="font-size: 13px; color: #A1A1A9">7 seats · Diesel</span></div>
-        <span style="font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums">₹4,500</span>
-      </div>
+      <div style="display:grid;place-items:center"><img src="https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=900&q=80&auto=format&fit=crop" alt="Open road at sunrise" style="width:100%;height:440px;object-fit:cover;border-radius:28px"></div>
     </div>
-  </div>
+  </section>
 
-  <nav aria-label="Main" style="position: absolute; left: 12px; right: 12px; bottom: 16px; height: 68px; border-radius: 26px; background: rgba(30,30,34,0.78); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 16px 40px rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: space-around">
-    <a href="#home" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: #F2B544"><span style="width: 52px; height: 30px; border-radius: 999px; background: rgba(242,181,68,0.16); display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5h-6v5H5.5A1.5 1.5 0 0 1 4 19z"></path></svg></span>Home</a>
-    <a href="#explore" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: #A1A1A9"><span style="height: 30px; display: flex; align-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></span>Explore</a>
-    <a href="#trips" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: #A1A1A9"><span style="height: 30px; display: flex; align-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg></span>Trips</a>
-    <a href="#assistant" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: #A1A1A9"><span style="height: 30px; display: flex; align-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"></path></svg></span>Assistant</a>
-    <a href="#profile" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: #A1A1A9"><span style="height: 30px; display: flex; align-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"></path></svg></span>Profile</a>
-  </nav>
-</div>
-</div><span>Home</span></div>
-<div class="phone"><div class="frame">
-<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
-  <div style="height: 330px; background: radial-gradient(110% 80% at 50% 100%, #2A2620 0%, #161619 62%, #111114 100%); position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 44px; box-sizing: border-box">
-    <button type="button" aria-label="Back" style="position: absolute; top: 48px; left: 16px; width: 44px; height: 44px; border: 0; border-radius: 999px; background: rgba(30,30,34,0.72); backdrop-filter: blur(16px); color: #F5F5F7; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></button>
-    <button type="button" aria-label="Save to favourites" style="position: absolute; top: 48px; right: 16px; width: 44px; height: 44px; border: 0; border-radius: 999px; background: rgba(30,30,34,0.72); backdrop-filter: blur(16px); color: #F5F5F7; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"></path></svg></button>
-    <svg viewBox="0 0 320 120" width="90%" role="img" aria-label="Mahindra Scorpio N, side view"><defs><linearGradient id="ac1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#ac1)" stroke="rgba(255,255,255,0.22)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><path d="M291 60 L304 62" stroke="#F2B544" stroke-width="2.5" stroke-linecap="round"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="78" cy="90" r="7" fill="#45454D"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="7" fill="#45454D"></circle></svg>
-    <div style="position: absolute; bottom: 16px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px" aria-label="Photo 1 of 4">
-      <span style="width: 18px; height: 6px; border-radius: 999px; background: #F5F5F7"></span><span style="width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.3)"></span><span style="width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.3)"></span><span style="width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.3)"></span>
-    </div>
-  </div>
-
-  <div style="padding: 22px 20px 0; display: flex; flex-direction: column; gap: 20px">
-    <div style="display: flex; flex-direction: column; gap: 6px">
-      <span style="font-size: 14px; color: #A1A1A9">Mahindra · SUV</span>
-      <h1 style="margin: 0; font-size: 32px; line-height: 36px; font-weight: 700; letter-spacing: -0.03em">Scorpio N</h1>
-    </div>
-    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
-      <div style="padding: 14px; border-radius: 18px; background: #151518; display: flex; flex-direction: column; gap: 8px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><path d="M3.5 19c.9-3 3-4.5 5.5-4.5s4.6 1.5 5.5 4.5M16 5.5a3 3 0 0 1 0 5.5M18 14.8c1.3.6 2.1 1.9 2.5 4.2"></path></svg><span style="font-size: 15px; font-weight: 600">7 seats</span></div>
-      <div style="padding: 14px; border-radius: 18px; background: #151518; display: flex; flex-direction: column; gap: 8px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2"></circle><circle cx="12" cy="6" r="2"></circle><circle cx="18" cy="6" r="2"></circle><circle cx="6" cy="18" r="2"></circle><circle cx="12" cy="18" r="2"></circle><path d="M6 8v8M12 8v8M18 8v4H6"></path></svg><span style="font-size: 15px; font-weight: 600">Manual</span></div>
-      <div style="padding: 14px; border-radius: 18px; background: #151518; display: flex; flex-direction: column; gap: 8px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20M4 20h12M7 8h6M15 10h2a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 0 3 0V8l-2.5-2.5"></path></svg><span style="font-size: 15px; font-weight: 600">Diesel</span></div>
-    </div>
-    <div style="display: flex; flex-direction: column; gap: 10px">
-      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 18px; font-weight: 700">Availability</h2><span style="font-size: 13px; color: #A1A1A9">December</span></div>
-      <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; text-align: center; font-size: 12px; color: #8A8A93">
-        <span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span>
-      </div>
-      <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums">
-        <span style="height: 36px; display: flex; align-items: center; justify-content: center; color: #8A8A93; text-decoration: line-through">30</span>
-        <span style="height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 12px 0 0 12px; background: #F2B544; color: #1A1206">1</span>
-        <span style="height: 36px; display: flex; align-items: center; justify-content: center; background: rgba(242,181,68,0.18)">2</span>
-        <span style="height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 0 12px 12px 0; background: #F2B544; color: #1A1206">3</span>
-        <span style="height: 36px; display: flex; align-items: center; justify-content: center">4</span>
-        <span style="height: 36px; display: flex; align-items: center; justify-content: center; color: #8A8A93; text-decoration: line-through">5</span>
-        <span style="height: 36px; display: flex; align-items: center; justify-content: center; color: #8A8A93; text-decoration: line-through">6</span>
-      </div>
-      <span style="font-size: 12px; color: #8A8A93">Crossed-out days are already booked.</span>
-    </div>
-  </div>
-
-  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 20px 30px; background: rgba(21,21,24,0.86); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: space-between; gap: 16px">
-    <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums">₹5,500<span style="font-size: 14px; font-weight: 500; color: #A1A1A9"> /day</span></span><span style="font-size: 13px; color: #A1A1A9">₹12,980 for 2 days incl. GST</span></div>
-    <button type="button" style="height: 52px; padding: 0 26px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Choose dates</button>
-  </div>
-</div>
-</div><span>Car detail</span></div>
-<div class="phone"><div class="frame">
-<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
-  <div style="height: 300px; background: radial-gradient(110% 80% at 50% 100%, #2A2620 0%, #161619 62%, #111114 100%); opacity: 0.35"></div>
-  <div style="position: absolute; inset: 0; background: rgba(0,0,0,0.5)"></div>
-
-  <section aria-label="Your trip" style="position: absolute; left: 0; right: 0; bottom: 0; height: 724px; border-radius: 28px 28px 0 0; background: #151518; box-shadow: 0 -12px 40px rgba(0,0,0,0.5); padding: 10px 20px 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px">
-    <div style="align-self: center; width: 40px; height: 5px; border-radius: 999px; background: rgba(255,255,255,0.22)"></div>
-    <div style="display: flex; justify-content: space-between; align-items: center">
-      <h2 style="margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em">Your trip</h2>
-      <span style="font-size: 14px; color: #A1A1A9">Scorpio N</span>
-    </div>
-
-    <div style="border-radius: 20px; background: #1E1E22; overflow: hidden">
-      <button type="button" style="width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 0; background: transparent; color: #F5F5F7; font-family: inherit; text-align: left">
-        <span style="width: 10px; height: 10px; border-radius: 999px; background: #F2B544"></span>
-        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; font-weight: 600; color: #A1A1A9">Pickup</span><span style="font-size: 16px; font-weight: 600">Tue 1 Dec · 10:00</span></span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8A8A93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
-      </button>
-      <div style="height: 1px; margin-left: 40px; background: rgba(255,255,255,0.06)"></div>
-      <button type="button" style="width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 0; background: transparent; color: #F5F5F7; font-family: inherit; text-align: left">
-        <span style="width: 10px; height: 10px; border-radius: 999px; box-shadow: inset 0 0 0 2px #F2B544"></span>
-        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; font-weight: 600; color: #A1A1A9">Return</span><span style="font-size: 16px; font-weight: 600">Thu 3 Dec · 10:00</span></span>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8A8A93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
-      </button>
-    </div>
-
-    <div style="display: flex; gap: 8px; overflow: hidden">
-      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500; color: #A1A1A9">09:00</span>
-      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #F5F5F7; color: #111114; display: flex; align-items: center; font-size: 14px; font-weight: 700">10:00</span>
-      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500; color: #A1A1A9">11:00</span>
-      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500; color: #A1A1A9">12:00</span>
-      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500; color: #A1A1A9">13:00</span>
-    </div>
-
-    <dl style="margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 15px">
-      <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">₹5,500 × 2 days</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹11,000</dd></div>
-      <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">GST 18%</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹1,980</dd></div>
-      <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">Refundable deposit</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹5,000</dd></div>
-      <div style="height: 1px; background: rgba(255,255,255,0.08)"></div>
-      <div style="display: flex; justify-content: space-between; font-size: 18px; font-weight: 700"><dt>Total</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹17,980</dd></div>
-    </dl>
-
-    <a href="#documents" style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; background: rgba(48,209,88,0.10); color: #F5F5F7">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#30D158" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"></path><path d="M8.8 12l2.2 2.2 4.2-4.4"></path></svg>
-      <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Documents ready</span><span style="font-size: 13px; color: #A1A1A9">Driving licence · Aadhaar</span></span>
-    </a>
-
-    <label style="display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 20px; color: #A1A1A9">
-      <input type="checkbox" checked style="width: 20px; height: 20px; margin: 0; accent-color: #F2B544">
-      I agree to the rental terms and the cancellation policy.
-    </label>
-
-    <div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px">
-      <button type="button" style="height: 54px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Request booking</button>
-      <span style="font-size: 13px; color: #A1A1A9; text-align: center">No payment now. We review within 2 hours.</span>
+  <section class="block" id="faq">
+    <div class="head reveal"><div><div class="kicker">Good to know</div><h2 class="title">Questions, answered.</h2></div></div>
+    <div class="faq reveal">
+      <details open><summary>What do I need to book?</summary><p>A valid driving licence (front and back) and your Aadhaar. Upload them once in the app or on the website; we check them before approving your booking.</p></details>
+      <details><summary>When do I pay?</summary><p>Only after we approve your booking. You then have a payment window to pay by UPI, card or net banking through Razorpay.</p></details>
+      <details><summary>Can I cancel?</summary><p>Yes. Cancel free until 24 hours before pickup. Later cancellations refund half the rental and GST. The deposit is always refunded.</p></details>
+      <details><summary>When does my deposit come back?</summary><p>After you return the car and it's checked. Any deduction is explained in writing.</p></details>
     </div>
   </section>
 </div>
-</div><span>Dates & price</span></div>
-<div class="phone"><div class="frame">
-<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
-  <div style="padding: 48px 20px 0; display: flex; flex-direction: column; gap: 18px">
-    <div style="display: flex; align-items: center; gap: 8px">
-      <button type="button" aria-label="Back" style="width: 44px; height: 44px; margin-left: -10px; border: 0; border-radius: 999px; background: transparent; color: #F5F5F7; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></button>
-      <span style="font-size: 15px; color: #A1A1A9">Booking PCR100001</span>
-    </div>
 
-    <div style="display: flex; flex-direction: column; gap: 8px">
-      <span style="align-self: flex-start; height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(242,181,68,0.16); color: #F2B544; display: flex; align-items: center; font-size: 13px; font-weight: 600">Approved · pay to confirm</span>
-      <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.02em">Your Scorpio N is approved</h1>
-      <p style="margin: 0; font-size: 15px; line-height: 22px; color: #A1A1A9">Pay within <span style="color: #F5F5F7; font-weight: 600; font-variant-numeric: tabular-nums">1 h 42 min</span> to keep the car. After that it is released.</p>
-    </div>
+<footer><div class="wrap"><span class="wordmark" style="color:var(--text)">PARADISE</span><span>Bhilai · Durg · Rajnandgaon</span><span>Terms · Privacy · Support</span></div></footer>
 
-    <ol aria-label="Booking progress" style="margin: 0; padding: 16px; list-style: none; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 0">
-      <li style="display: flex; gap: 14px; align-items: stretch">
-        <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 22px; height: 22px; border-radius: 999px; background: #30D158; display: flex; align-items: center; justify-content: center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#0B0B0D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><span style="flex: 1; width: 2px; min-height: 14px; background: #30D158"></span></div>
-        <div style="padding-bottom: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Requested</span><span style="font-size: 13px; color: #A1A1A9">Fri 20 Nov, 19:05</span></div>
-      </li>
-      <li style="display: flex; gap: 14px; align-items: stretch">
-        <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 22px; height: 22px; border-radius: 999px; background: #30D158; display: flex; align-items: center; justify-content: center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#0B0B0D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><span style="flex: 1; width: 2px; min-height: 14px; background: rgba(255,255,255,0.12)"></span></div>
-        <div style="padding-bottom: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Approved by Paradise</span><span style="font-size: 13px; color: #A1A1A9">Fri 20 Nov, 19:32 · documents checked</span></div>
-      </li>
-      <li style="display: flex; gap: 14px; align-items: stretch">
-        <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 22px; height: 22px; border-radius: 999px; box-shadow: inset 0 0 0 2px #F2B544"></span><span style="flex: 1; width: 2px; min-height: 14px; background: rgba(255,255,255,0.12)"></span></div>
-        <div style="padding-bottom: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600; color: #F2B544">Payment</span><span style="font-size: 13px; color: #A1A1A9">Waiting for you</span></div>
-      </li>
-      <li style="display: flex; gap: 14px; align-items: stretch">
-        <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 22px; height: 22px; border-radius: 999px; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.18)"></span></div>
-        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600; color: #A1A1A9">Pickup</span><span style="font-size: 13px; color: #8A8A93">Tue 1 Dec, 10:00 · Bhilai</span></div>
-      </li>
-    </ol>
+<!-- ================= ANDROID APP ================= -->
+<section class="apps" id="app">
+  <div class="wrap">
+    <div class="head reveal"><div><div class="kicker">Android app · iOS-ready</div><h2 class="title">Made for the hand.</h2><p class="sub">Floating glass tab bar, photo-first cards, sheets that slide up, haptics on every important tap. Try the calendar — it recalculates the price.</p></div></div>
+  </div>
+  <div class="phones">
 
-    <div style="padding: 16px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 12px">
-      <span style="font-size: 15px; font-weight: 600">Pay with</span>
-      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
-        <span style="height: 48px; border-radius: 14px; background: #1E1E22; box-shadow: inset 0 0 0 1.5px #F2B544; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600">UPI</span>
-        <span style="height: 48px; border-radius: 14px; background: #1E1E22; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #A1A1A9">Card</span>
-        <span style="height: 48px; border-radius: 14px; background: #1E1E22; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #A1A1A9">Net banking</span>
+    <!-- Onboarding -->
+    <div class="ph reveal"><div class="frame">
+      <div style="position:absolute;inset:0;background:url('https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=900&q=80&auto=format&fit=crop') center/cover"></div>
+      <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,8,10,.25) 0%,rgba(8,8,10,0) 30%,rgba(8,8,10,.85) 62%,#08080A 100%)"></div>
+      <div style="position:absolute;left:0;right:0;top:64px;text-align:center;color:#fff" class="wordmark">PARADISE</div>
+      <div style="position:absolute;left:24px;right:24px;bottom:40px;color:#fff;display:flex;flex-direction:column;gap:18px">
+        <div style="display:flex;gap:6px"><span style="width:22px;height:6px;border-radius:9px;background:var(--accent)"></span><span style="width:6px;height:6px;border-radius:9px;background:rgba(255,255,255,.35)"></span><span style="width:6px;height:6px;border-radius:9px;background:rgba(255,255,255,.35)"></span></div>
+        <h2 class="a-h1" style="font-size:38px">Every road,<br>your way.</h2>
+        <p style="margin:0;font-size:16px;line-height:1.55;color:rgba(255,255,255,.72)">Self-drive cars in Bhilai, Durg and Rajnandgaon. Book in minutes, approved by a real person.</p>
+        <button class="btn btn-primary" style="height:56px">Get started</button>
+        <button class="btn" style="height:44px;background:transparent;color:#fff">I already have an account</button>
       </div>
-      <span style="font-size: 12px; color: #8A8A93">Secured by Razorpay. ₹5,000 deposit is refunded after the trip.</span>
-    </div>
-  </div>
+    </div><span>Onboarding</span></div>
 
-  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 20px 30px; background: rgba(21,21,24,0.86); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 8px">
-    <button type="button" style="height: 54px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums">Pay ₹17,980</button>
-    <button type="button" style="height: 36px; border: 0; background: transparent; color: #FF6961; font-family: inherit; font-size: 14px; font-weight: 600">Cancel booking</button>
+    <!-- Home -->
+    <div class="ph reveal"><div class="frame"><div class="scroll" style="display:flex;flex-direction:column;gap:18px">
+      <div class="a-row">
+        <div><div class="a-sub">Good evening, Riya</div><button style="border:0;background:none;padding:0;color:var(--text);display:flex;align-items:center;gap:4px;font-size:26px;font-weight:800;letter-spacing:-.03em">Bhilai<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
+        <div style="display:flex;gap:8px"><button class="ib" aria-label="Notifications" style="position:relative"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span style="position:absolute;top:11px;right:12px;width:8px;height:8px;border-radius:9px;background:var(--accent);box-shadow:0 0 0 2px var(--raised)"></span></button><div style="width:44px;height:44px;border-radius:999px;background:linear-gradient(135deg,#F2B544,#C77D1E);display:grid;place-items:center;font-weight:800;color:#1A1206">R</div></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;height:58px;padding:0 8px 0 16px;border-radius:20px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text2)" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>
+        <div style="flex:1"><div style="font-size:15px;font-weight:700">Tue 1 Dec – Thu 3 Dec</div><div class="a-sub" style="font-size:12.5px">10:00 · 2 days</div></div>
+        <span style="height:42px;padding:0 14px;border-radius:14px;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;font-weight:800;font-size:14px">Search</span>
+      </div>
+      <div style="display:flex;gap:8px">
+        <span class="chip on" style="height:36px;display:flex;align-items:center">All</span><span class="chip" style="height:36px;display:flex;align-items:center">SUV</span><span class="chip" style="height:36px;display:flex;align-items:center">Sedan</span><span class="chip" style="height:36px;display:flex;align-items:center">7-seater</span>
+      </div>
+      <div class="a-row"><h3 class="a-h2">Featured</h3><a href="#app" style="font-size:14px;font-weight:700;color:var(--accent-text)">See all</a></div>
+      <div style="border-radius:28px;overflow:hidden;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)">
+        <div style="position:relative;height:178px;margin:8px;border-radius:22px;background:var(--stage);display:grid;place-items:center;overflow:hidden"><span class="pill ok" style="position:absolute;top:12px;left:12px;background:rgba(255,255,255,.8);color:#1E8E3E">Available</span><img src="https://tse3.mm.bing.net/th/id/OIP.hiDUvvX7a6KLT7o1drcFPgHaD5?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3" alt="XUV 700" class="cover"></div>
+        <div style="padding:6px 18px 18px" class="a-row"><div><div class="a-sub" style="font-size:12.5px">Mahindra · 7 seats · Diesel</div><div style="font-size:19px;font-weight:800;letter-spacing:-.02em">XUV 700 AX7</div></div><div style="text-align:right"><div class="num" style="font-size:19px;font-weight:800">₹7,000</div><div class="a-sub" style="font-size:12px">per day</div></div></div>
+      </div>
+      <div style="display:flex;gap:12px">
+        <div style="flex:1;border-radius:22px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);padding:6px"><div style="height:86px;border-radius:17px;background:var(--stage);display:grid;place-items:center;overflow:hidden"><img src="https://imgd.aeplcdn.com/642x336/n/cw/ec/106815/creta-exterior-right-front-three-quarter-3.jpeg?isig=0&q=80" alt="Creta" style="width:88%;mix-blend-mode:multiply"></div><div style="padding:8px 8px 6px"><div style="font-weight:700;font-size:15px">Creta</div><div class="num a-sub" style="font-size:13px">₹4,500/day</div></div></div>
+        <div style="flex:1;border-radius:22px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);padding:6px"><div style="height:86px;border-radius:17px;background:var(--stage);display:grid;place-items:center;overflow:hidden"><img src="https://tse2.mm.bing.net/th/id/OIP.FsMv2YuCNv1NrT0gBBPqSgHaEo?cb=defcachec2&w=1200&h=750&rs=1&pid=ImgDetMain&o=7&rm=3" alt="Innova Crysta" style="width:88%;mix-blend-mode:multiply"></div><div style="padding:8px 8px 6px"><div style="font-weight:700;font-size:15px">Innova Crysta</div><div class="num a-sub" style="font-size:13px">₹4,500/day</div></div></div>
+      </div>
+    </div>
+      <nav class="tabbar" aria-label="App tabs">
+        <span class="tab on"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5h-6v5H5.5A1.5 1.5 0 0 1 4 19z"/></svg></i>Home</span>
+        <span class="tab"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></i>Explore</span>
+        <span class="tab"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></i>Trips</span>
+        <span class="tab"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></i>Assistant</span>
+        <span class="tab"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/></svg></i>Profile</span>
+      </nav>
+    </div><span>Home</span></div>
+
+    <!-- Car detail -->
+    <div class="ph reveal"><div class="frame">
+      <div style="position:relative;height:360px;background:var(--stage);display:grid;place-items:center;overflow:hidden">
+        <img src="https://imgd.aeplcdn.com/1056x594/n/sqncbeb_1756907.jpg?q=80&wm=1" alt="Mahindra Scorpio N" style="width:96%;mix-blend-mode:multiply;margin-top:40px">
+        <button class="ib glass" aria-label="Back" style="position:absolute;top:52px;left:16px;background:rgba(17,17,20,.55)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <button class="ib glass" aria-label="Save" style="position:absolute;top:52px;right:16px;background:rgba(17,17,20,.55)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button>
+        <div style="position:absolute;bottom:16px;display:flex;gap:6px"><span style="width:20px;height:6px;border-radius:9px;background:#111114"></span><span style="width:6px;height:6px;border-radius:9px;background:rgba(0,0,0,.25)"></span><span style="width:6px;height:6px;border-radius:9px;background:rgba(0,0,0,.25)"></span><span style="width:6px;height:6px;border-radius:9px;background:rgba(0,0,0,.25)"></span></div>
+      </div>
+      <div style="margin-top:-24px;position:relative;border-radius:28px 28px 0 0;background:var(--bg);padding:24px 20px 0;display:flex;flex-direction:column;gap:18px">
+        <div class="a-row"><div><div class="a-sub">Mahindra · SUV</div><h2 class="a-h1" style="font-size:32px">Scorpio N</h2></div><span class="pill ok">Available</span></div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+          <div style="padding:14px;border-radius:18px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent-text)" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.9-3 3-4.5 5.5-4.5s4.6 1.5 5.5 4.5M16 5.5a3 3 0 0 1 0 5.5M18 14.8c1.3.6 2.1 1.9 2.5 4.2"/></svg><div style="margin-top:10px;font-weight:700">7 seats</div></div>
+          <div style="padding:14px;border-radius:18px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent-text)" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="6" r="2"/><circle cx="12" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="12" cy="18" r="2"/><path d="M6 8v8M12 8v8M18 8v4H6"/></svg><div style="margin-top:10px;font-weight:700">Manual</div></div>
+          <div style="padding:14px;border-radius:18px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent-text)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20M4 20h12M7 8h6M15 10h2a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 0 3 0V8l-2.5-2.5"/></svg><div style="margin-top:10px;font-weight:700">Diesel</div></div>
+        </div>
+        <p style="margin:0;font-size:15px;line-height:1.6;color:var(--text2)">A tall, confident seven-seater with a commanding view. Cleaned and inspected before every trip.</p>
+        <div style="display:flex;flex-direction:column;gap:12px;font-size:15px">
+          <div style="display:flex;gap:10px;align-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent-text)" stroke-width="2.4" stroke-linecap="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free cancellation until 24 h before</div>
+          <div style="display:flex;gap:10px;align-items:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent-text)" stroke-width="2.4" stroke-linecap="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>₹5,000 deposit, refunded after the trip</div>
+        </div>
+      </div>
+      <div class="bar a-row"><div><div class="num" style="font-size:22px;font-weight:800">₹5,500<span style="font-size:14px;font-weight:600;color:var(--text2)"> /day</span></div><div class="a-sub" style="font-size:12.5px">+ 18% GST</div></div><button class="btn btn-primary" style="height:54px">Choose dates</button></div>
+    </div><span>Car detail</span></div>
+
+    <!-- Dates sheet (interactive) -->
+    <div class="ph reveal"><div class="frame">
+      <div style="position:absolute;inset:0;background:var(--stage);opacity:.5"></div>
+      <div style="position:absolute;inset:0;background:rgba(0,0,0,.45)"></div>
+      <div class="toast" id="toast"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--bad)" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg><span>Those dates include a day that's already booked.</span></div>
+      <section style="position:absolute;left:0;right:0;bottom:0;top:96px;border-radius:30px 30px 0 0;background:var(--surface);padding:10px 20px 0;display:flex;flex-direction:column;gap:14px;box-shadow:0 -20px 50px rgba(0,0,0,.35)">
+        <div style="align-self:center;width:42px;height:5px;border-radius:9px;background:var(--line2)"></div>
+        <div class="a-row"><h3 class="a-h2" style="font-size:22px">Select dates</h3><span class="a-sub">Scorpio N</span></div>
+        <div class="a-row"><b style="font-size:16px">December 2026</b><div style="display:flex;gap:6px"><button class="ib" style="width:34px;height:34px" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button><button class="ib" style="width:34px;height:34px" aria-label="Next month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button></div></div>
+        <div class="cal" id="cal"></div>
+        <div class="a-sub" style="font-size:12.5px;margin-top:-4px">Crossed-out days are booked. Tap a start and an end day.</div>
+        <div class="breakdown num" style="font-size:14.5px;gap:8px">
+          <div><span id="lnRent">₹5,500 × 2 days</span><b id="vRent" style="font-weight:600">₹11,000</b></div>
+          <div><span>GST 18%</span><b id="vGst" style="font-weight:600">₹1,980</b></div>
+          <div><span>Refundable deposit</span><b style="font-weight:600">₹5,000</b></div>
+        </div>
+        <button class="btn btn-primary num" id="cta" style="height:56px;margin-top:auto;margin-bottom:34px">Continue · ₹17,980</button>
+      </section>
+    </div><span>Dates sheet · try it</span></div>
+
+    <!-- Payment -->
+    <div class="ph reveal"><div class="frame"><div class="scroll" style="display:flex;flex-direction:column;gap:18px">
+      <div class="a-row"><button class="ib" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button><span class="a-sub">PCR100001</span><span style="width:44px"></span></div>
+      <div style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 0 4px">
+        <span class="pill" style="background:var(--accent-soft);color:var(--accent-text)">Approved · pay within 1 h 42 min</span>
+        <div class="num" style="font-size:52px;font-weight:800;letter-spacing:-.045em">₹17,980</div>
+        <div class="a-sub">Scorpio N · Tue 1 – Thu 3 Dec</div>
+      </div>
+      <div style="border-radius:22px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden">
+        <label style="display:flex;align-items:center;gap:14px;padding:16px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:var(--raised);display:grid;place-items:center;font-weight:800;font-size:12px">UPI</span><span style="flex:1"><b style="display:block;font-size:15px">UPI</b><span class="a-sub" style="font-size:12.5px">GPay, PhonePe, Paytm, BHIM</span></span><span style="width:22px;height:22px;border-radius:99px;box-shadow:inset 0 0 0 7px var(--accent)"></span></label>
+        <div style="height:1px;margin-left:70px;background:var(--line)"></div>
+        <label style="display:flex;align-items:center;gap:14px;padding:16px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:var(--raised);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/></svg></span><span style="flex:1"><b style="display:block;font-size:15px">Card</b><span class="a-sub" style="font-size:12.5px">Visa, Mastercard, RuPay</span></span><span style="width:22px;height:22px;border-radius:99px;box-shadow:inset 0 0 0 2px var(--line2)"></span></label>
+        <div style="height:1px;margin-left:70px;background:var(--line)"></div>
+        <label style="display:flex;align-items:center;gap:14px;padding:16px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:var(--raised);display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 10l9-6 9 6M5 10v8M19 10v8M9.5 10v8M14.5 10v8M3 20h18"/></svg></span><span style="flex:1"><b style="display:block;font-size:15px">Net banking</b><span class="a-sub" style="font-size:12.5px">All major Indian banks</span></span><span style="width:22px;height:22px;border-radius:99px;box-shadow:inset 0 0 0 2px var(--line2)"></span></label>
+      </div>
+      <div class="breakdown num" style="font-size:14px;padding:0 4px"><div><span>Rental, 2 days</span>₹11,000</div><div><span>GST 18%</span>₹1,980</div><div><span>Deposit (refundable)</span>₹5,000</div></div>
+      <div style="display:flex;gap:8px;align-items:center;justify-content:center;font-size:12.5px;color:var(--text2)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Secured by Razorpay</div>
+    </div>
+      <div class="bar"><button class="btn btn-primary num" style="width:100%;height:56px">Pay ₹17,980</button></div>
+    </div><span>Payment</span></div>
+
+    <!-- Booking pass -->
+    <div class="ph reveal"><div class="frame"><div class="scroll" style="display:flex;flex-direction:column;gap:18px">
+      <div style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:4px">
+        <span style="width:58px;height:58px;border-radius:99px;background:var(--ok-soft);display:grid;place-items:center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+        <h2 class="a-h1" style="font-size:28px">You're all set</h2>
+        <div class="a-sub">Your Scorpio N is confirmed.</div>
+      </div>
+      <div class="pass">
+        <div class="top"><span class="wordmark" style="font-size:12px">PARADISE</span><span style="font-size:12px;font-weight:700;color:#F2B544">PCR100001</span></div>
+        <div class="stage"><img src="https://imgd.aeplcdn.com/1056x594/n/sqncbeb_1756907.jpg?q=80&wm=1" alt="Mahindra Scorpio N"></div>
+        <div class="grid2">
+          <div><small>Pickup</small><b>Tue 1 Dec</b><div style="font-size:13px;color:rgba(255,255,255,.6)">10:00</div></div>
+          <div><small>Return</small><b>Thu 3 Dec</b><div style="font-size:13px;color:rgba(255,255,255,.6)">10:00</div></div>
+          <div><small>Car</small><b>Scorpio N</b></div>
+          <div><small>City</small><b>Bhilai</b></div>
+        </div>
+        <div class="tear"></div>
+        <div class="grid2" style="padding-top:16px"><div><small>Paid</small><b class="num">₹17,980</b></div><div><small>Deposit back</small><b class="num">₹5,000</b></div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><button class="btn btn-soft" style="height:50px">Add to calendar</button><button class="btn btn-soft" style="height:50px">Receipt</button></div>
+    </div></div><span>Booking pass</span></div>
+
   </div>
-</div>
-</div><span>Trip status & pay</span></div>
-</div>
-</div>
+</section>
+
+<script>
+// Real fleet (from backend/src/db/seed.ts). Cars whose photos are broken or not studio shots are left out of the preview.
+const FLEET = [
+  ['Mahindra','Scorpio N','SUV','Diesel',7,5500,'https://imgd.aeplcdn.com/1056x594/n/sqncbeb_1756907.jpg?q=80&wm=1'],
+  ['Mahindra','XUV 700 AX7','SUV','Diesel',7,7000,'https://tse3.mm.bing.net/th/id/OIP.hiDUvvX7a6KLT7o1drcFPgHaD5?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3',true],
+  ['Hyundai','Creta','SUV','Diesel',5,4500,'https://imgd.aeplcdn.com/642x336/n/cw/ec/106815/creta-exterior-right-front-three-quarter-3.jpeg?isig=0&q=80'],
+  ['Hyundai','Alcazar','SUV','Diesel',6,5000,'https://stimg.cardekho.com/images/car-images/930x620/Hyundai/Alcazar/11021/Hyundai-Alcazar-Platinum-AE-7Str-Diesel/1721043439524/227_Polar-White_b2b5b9.jpg?tr=w-898'],
+  ['Toyota','Innova Crysta','Luxury','Diesel',7,4500,'https://tse2.mm.bing.net/th/id/OIP.FsMv2YuCNv1NrT0gBBPqSgHaEo?cb=defcachec2&w=1200&h=750&rs=1&pid=ImgDetMain&o=7&rm=3'],
+  ['Maruti Suzuki','Brezza ZXI','SUV','Petrol',5,3000,'https://tse1.mm.bing.net/th/id/OIP.6A7OqYkrzKNsRlDlSu-SjQHaFN?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3'],
+  ['Maruti Suzuki','Dzire VXI','Sedan','Petrol',5,2700,'https://imgd-ct.aeplcdn.com/664x415/n/p7uvk9b_1794597.jpg?q=80'],
+  ['Hyundai','i20 Asta','Hatchback','Petrol',5,3200,'https://images.91wheels.com/assets/uploads/swatchs/i20_AtlasWhitewithAbyssBlack1694159581.jpg?w=900&q=60'],
+  ['Maruti Suzuki','Baleno Alpha','Hatchback','Petrol',5,2500,'https://tse2.mm.bing.net/th/id/OIP.ti8TwSx10P1bwiGlNvNaKAHaD7?cb=defcachec2&rs=1&pid=ImgDetMain&o=7&rm=3'],
+  ['Maruti Suzuki','Swift VXI','Hatchback','Petrol',5,2200,'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEhSfWJ-21aVfjIBi6JdkDALKmnxEjx9IM2IFxRSz1RzLKsRlJJfZ4ZCIfElKq3cVzxJkM53rdnvUyk3gNzaV8s_GWBN1uxY5Fv5i6iG9EF5Y1r6swXFdGseuX8iJctoiPWYk7ZXdzqoI6yActGjwnCZEHCb0rROw7WPWIUsyGQHR67ceXFzEYS609QL07ql/s600/suzuki-swift-super-black-pearl-noir.jpg'],
+];
+const inr = (n) => '₹' + n.toLocaleString('en-IN');
+const icon = {
+  seat:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3"/><path d="M3.5 19c.9-3 3-4.5 5.5-4.5s4.6 1.5 5.5 4.5"/></svg>',
+  fuel:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20M4 20h12"/></svg>',
+  gear:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><path d="M6 8v8M18 8v4H6"/></svg>',
+};
+const grid = document.getElementById('fleetGrid');
+grid.innerHTML = FLEET.map(([brand,name,cat,fuel,seats,price,img,cover]) => `
+  <article class="card reveal" data-cat="${cat}" data-seats="${seats}">
+    <div class="stage"><span class="pill">● Available</span><button class="fav" aria-label="Save ${name}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg></button><img src="${img}" alt="${brand} ${name}" loading="lazy"${cover ? ' class="cover"' : ''}></div>
+    <div class="body">
+      <div class="row"><div><div class="brand">${brand}</div><h3>${name}</h3></div><div class="price"><b class="num">${inr(price)}</b><small>per day</small></div></div>
+      <div class="specs"><span class="spec">${icon.seat}${seats} seats</span><span class="spec">${icon.gear}Manual</span><span class="spec">${icon.fuel}${fuel}</span></div>
+      <a class="go" href="#app">View details<i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></i></a>
+    </div>
+  </article>`).join('');
+
+function filter(f){
+  document.querySelectorAll('.chip[data-f]').forEach(c => c.classList.toggle('on', c.dataset.f === f));
+  grid.querySelectorAll('.card').forEach(card => {
+    const show = f === 'all' || (f === '7' ? +card.dataset.seats >= 6 : card.dataset.cat === f);
+    card.classList.toggle('hide', !show);
+  });
+}
+document.querySelectorAll('.chip[data-f]').forEach(c => c.addEventListener('click', () => filter(c.dataset.f)));
+document.querySelectorAll('.cat[data-go]').forEach(c => c.addEventListener('click', () => filter(c.dataset.go)));
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => { b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }));
+
+// Theme
+const themeBtn = document.getElementById('themeBtn');
+themeBtn.addEventListener('click', () => {
+  const light = document.documentElement.dataset.theme !== 'light';
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  themeBtn.textContent = light ? '☀ Day' : '☾ Night';
+});
+
+if (location.hash === '#day') themeBtn.click();
+
+// Reveal on scroll
+const io = new IntersectionObserver((es) => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+// Calendar: December 2026 starts on Tuesday; 5, 6 and 12 Dec are booked.
+const BOOKED = new Set([5, 6, 12]);
+let start = 1, end = 3;
+const cal = document.getElementById('cal');
+function drawCal(){
+  let h = ['M','T','W','T','F','S','S'].map(d => `<span class="dow">${d}</span>`).join('') + '<span></span>';
+  for (let d = 1; d <= 31; d++) {
+    const cls = d === start && d === end ? 'start end' : d === start ? 'start' : d === end ? 'end' : (d > start && d < end ? 'mid' : '');
+    h += `<button type="button" class="${cls}" data-d="${d}" ${BOOKED.has(d) ? 'disabled' : ''}>${cls.includes('start') || cls.includes('end') ? `<span>${d}</span>` : d}</button>`;
+  }
+  cal.innerHTML = h;
+  const days = Math.max(1, end - start), rent = days * 5500, gst = Math.round(rent * 0.18);
+  document.getElementById('lnRent').textContent = `₹5,500 × ${days} day${days > 1 ? 's' : ''}`;
+  document.getElementById('vRent').textContent = inr(rent);
+  document.getElementById('vGst').textContent = inr(gst);
+  document.getElementById('cta').textContent = `Continue · ${inr(rent + gst + 5000)}`;
+}
+let picking = false;
+cal.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-d]'); if (!b || b.disabled) return;
+  const d = +b.dataset.d;
+  if (!picking || d <= start) { start = d; end = d + 1 <= 31 && !BOOKED.has(d + 1) ? d + 1 : d; picking = true; }
+  else {
+    for (let x = start + 1; x < d; x++) if (BOOKED.has(x)) { const t = document.getElementById('toast'); t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2200); return; }
+    end = d; picking = false;
+  }
+  drawCal();
+});
+drawCal();
+</script>
 </body>
 </html>

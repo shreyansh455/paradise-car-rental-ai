@@ -2,7 +2,7 @@
 
 Started 20 Nov 2026 (session S-06). Visual direction preview: open `PROJECT-DOCUMENTATION/design-preview/index.html` in a browser. The design rules are in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
-**Status: plan ready, waiting for the owner to approve the direction.** No app or website code has changed yet.
+**Status: v2 preview ready, waiting for the owner.** v1 was rejected as "very bad and very basic" (drawn cars, flat boxes). v2 adds real photos on a studio stage, a cinematic photo hero, floating glass, a wallet-style booking pass, hover and scroll motion, a working day/night switch and an interactive date picker. No app or website code has changed yet.
 
 ## 1. What the current UI looks like
 

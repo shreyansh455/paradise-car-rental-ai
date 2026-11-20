@@ -75,6 +75,14 @@ Sentence case for everything. Prices use tabular figures and Indian grouping (â‚
 - **Labels:** icons sit beside words, except search, back and close.
 - No emoji in the interface.
 
+## Signature elements (v2, after owner feedback "too basic")
+
+- **Studio stage:** car photos sit on a light grey radial "stage" (`#FFFFFF â†’ #DADADF`) with `mix-blend-mode: multiply`, so white studio backgrounds disappear. This is a product-showcase look, used in both themes. Photos with dark backgrounds fill the stage instead (`object-fit: cover`).
+- **Cinematic hero:** a full-width night-drive photo with a dark gradient, 92 px display type, and an amber gradient on the key word ("yours.").
+- **Floating glass:** the website nav, the hero's featured-car card, the search bar, the app tab bar and the sticky action bars.
+- **Booking pass:** the confirmed booking is shown as a wallet-style pass with a perforated edge (original design, not a copy of any wallet app).
+- **Motion:** the hero settles in with a slow zoom. Cards lift 8 px with a slow photo zoom on hover. Sections fade up once on scroll. All of it is off with reduced motion.
+
 ## Photography
 
 - All 14 cars shot the same way: three-quarter front, same height, plain background, soft floor shadow.
