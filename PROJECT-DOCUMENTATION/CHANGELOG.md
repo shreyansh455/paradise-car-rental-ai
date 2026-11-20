@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to the repository, newest first. Nothing below has been committed to git yet (DOC-02).
+Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
 ## 2026-11-20 · S-05: repository restructure
 

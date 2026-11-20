@@ -67,7 +67,8 @@ Last updated: 20 Nov 2026, session S-05.
 | ID | Task | Status | Evidence / blocker |
 |---|---|---|---|
 | DOC-01 | Split repository into WEB / ANDROID / shared backend; documentation and development logs | ✅ | This session; MIGRATION_PLAN.md |
-| DOC-02 | Commit the restructure and the new code to git | ⛔ | Waiting for the owner's go-ahead (nothing committed yet) |
+| DOC-02 | Commit the restructure and the new code to git | ✅ | Owner approved 20 Nov 2026. Commit `a6f615a` on branch `restructure-web-android-backend` (199 files; history kept through the renames). **Not yet merged into `main` or pushed to GitHub** (DOC-04) |
+| DOC-04 | Merge the branch into `main` and push to GitHub | ⬜ | Waiting for the owner's go-ahead |
 | DOC-03 | Browser testing through the Claude-in-Chrome MCP tools | ⛔ | Not connected in this session. Headless Chrome via the DevTools protocol used instead (TESTING_LOG) |
 | OPS-01 | Confirm GST rate, SAC code and GSTIN for invoices | ⛔ | Chartered accountant |
 | OPS-02 | Decide the Aadhaar approach (masked upload vs DigiLocker KYC) | ⛔ | Legal advice |

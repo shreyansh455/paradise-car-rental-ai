@@ -1,6 +1,6 @@
 # Repository restructure: plan, file mapping and risks
 
-Carried out on 20 Nov 2026 (session S-05). Status: **done and verified**, except committing to git, which waits for the owner (see TASK_TRACKER `DOC-02`).
+Carried out on 20 Nov 2026 (session S-05). Status: **done and verified**; committed on branch `restructure-web-android-backend` (merging into `main` waits for the owner, TASK_TRACKER `DOC-04`).
 
 ## Safety measures used
 
@@ -12,7 +12,7 @@ Carried out on 20 Nov 2026 (session S-05). Status: **done and verified**, except
 3. **Before/after proof.**
    - The website was tested in a real browser before the move and again after it.
    - The production build was compared before and after. It produced the same bundle file (`index-ChGn6Jfe.js`, same content hash), which shows the move did not change the shipped code.
-4. **Nothing committed.** All changes are in the working tree. Undo with `git restore --staged . && git checkout .`, then move the untracked folders back, or unpack the backup.
+4. **Committed on a separate branch.** With the owner's approval, everything was committed as `a6f615a` on branch `restructure-web-android-backend`. `main` is unchanged until the owner decides to merge; to go back, switch to `main`.
 
 ## New layout
 
