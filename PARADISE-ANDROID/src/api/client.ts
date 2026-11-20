@@ -1,0 +1,120 @@
+import Constants from 'expo-constants';
+import type { ApiErrorBody } from '@shared/api-types';
+
+export const API_URL: string = (Constants.expoConfig?.extra?.apiUrl as string | undefined) ?? 'http://10.0.2.2:4000';
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly fields: Record<string, string>;
+  readonly requestId?: string;
+
+  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}, requestId?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+    this.requestId = requestId;
+  }
+
+  get isNetwork() {
+    return this.code === 'NETWORK' || this.code === 'TIMEOUT';
+  }
+}
+
+/** Implemented by the session store; kept as an interface so the client has no circular import. */
+export interface TokenProvider {
+  getAccessToken(): string | null;
+  /** Returns a fresh access token, or null if the session has ended. */
+  refreshAccessToken(): Promise<string | null>;
+  /** True when signed in but no access token is held yet (e.g. the app started offline). */
+  needsToken(): boolean;
+}
+
+let tokenProvider: TokenProvider | null = null;
+export function setTokenProvider(p: TokenProvider) {
+  tokenProvider = p;
+}
+
+export interface RequestOptions {
+  body?: unknown;
+  form?: FormData;
+  /** Send the access token if signed in (default true). */
+  auth?: boolean;
+  timeoutMs?: number;
+  /** Return response text instead of JSON. */
+  text?: boolean;
+  headers?: Record<string, string>;
+}
+
+async function send(method: string, path: string, opts: RequestOptions, token: string | null): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 20_000);
+  const headers: Record<string, string> = { Accept: opts.text ? 'text/html' : 'application/json', ...opts.headers };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let body: string | FormData | undefined;
+  if (opts.form) body = opts.form;
+  else if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(opts.body);
+  }
+  try {
+    return await fetch(`${API_URL}${path}`, { method, headers, body, signal: controller.signal });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw new ApiError(0, 'TIMEOUT', 'The server took too long to respond. Check your connection and try again.');
+    throw new ApiError(0, 'NETWORK', 'You appear to be offline. Check your connection and try again.');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function toError(res: Response): Promise<ApiError> {
+  let parsed: ApiErrorBody | null = null;
+  try {
+    parsed = (await res.json()) as ApiErrorBody;
+  } catch {
+    /* non-JSON error */
+  }
+  const e = parsed?.error;
+  if (e) return new ApiError(res.status, e.code, e.message, e.fields ?? {}, e.requestId);
+  if (res.status >= 500) return new ApiError(res.status, 'SERVER', 'Our servers are having trouble. Please try again shortly.');
+  return new ApiError(res.status, 'HTTP_' + res.status, 'Something went wrong. Please try again.');
+}
+
+export async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+  const useAuth = opts.auth !== false;
+  let token = useAuth ? (tokenProvider?.getAccessToken() ?? null) : null;
+  if (useAuth && !token && tokenProvider?.needsToken()) token = await tokenProvider.refreshAccessToken();
+  let res = await send(method, path, opts, token);
+
+  // Expired access token: refresh once (shared by concurrent requests) and retry.
+  if (res.status === 401 && useAuth && token && tokenProvider) {
+    const err = await toError(res);
+    if (err.code === 'TOKEN_EXPIRED' || err.code === 'TOKEN_INVALID' || err.code === 'SESSION_INVALID') {
+      token = await tokenProvider.refreshAccessToken();
+      if (!token) throw new ApiError(401, 'SESSION_ENDED', 'Your session has ended. Please sign in again.');
+      res = await send(method, path, opts, token);
+    } else {
+      throw err;
+    }
+  }
+  if (!res.ok) throw await toError(res);
+  if (res.status === 204) return undefined as T;
+  if (opts.text) return (await res.text()) as T;
+  return (await res.json()) as T;
+}
+
+export const api = {
+  get: <T>(path: string, opts?: RequestOptions) => request<T>('GET', path, opts),
+  post: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('POST', path, { ...opts, body }),
+  patch: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('PATCH', path, { ...opts, body }),
+  put: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('PUT', path, { ...opts, body }),
+  del: <T>(path: string, body?: unknown, opts?: RequestOptions) => request<T>('DELETE', path, { ...opts, body }),
+  upload: <T>(path: string, form: FormData, opts?: RequestOptions) => request<T>('POST', path, { ...opts, form, timeoutMs: 60_000 }),
+};
+
+/** Human message for any thrown value. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return 'Something went wrong. Please try again.';
+}

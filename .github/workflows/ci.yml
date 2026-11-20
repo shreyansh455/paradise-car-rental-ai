@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: paradise
+          POSTGRES_PASSWORD: paradise
+          POSTGRES_DB: paradise_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U paradise" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://paradise:paradise@localhost:5432/paradise_test
+      JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else-0123456789
+      OTP_PEPPER: ci-only-otp-pepper-not-used-anywhere-else-0123456789
+      DOCUMENT_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000001
+      DOCUMENT_STORAGE_DIR: ./storage/test-documents
+      SMS_PROVIDER: console
+      EMAIL_PROVIDER: console
+      JOBS_ENABLED: 'false'
+      RATE_LIMIT_BURST: '100000'
+      RATE_LIMIT_PER_SECOND: '10000'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --test --test-concurrency=1 test/*.test.ts
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: PARADISE-WEB
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: PARADISE-WEB/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: PARADISE-ANDROID
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: PARADISE-ANDROID/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo lint
+      - run: npx jest --ci
+        env:
+          TZ: America/Los_Angeles
+      - run: npx expo-doctor
+
+  pricing:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/pricing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q

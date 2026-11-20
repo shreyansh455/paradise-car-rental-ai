@@ -1,5 +1,5 @@
 
-import express, { Response as ExpressResponse, NextFunction } from 'express';
+import express, { type Response as ExpressResponse, type NextFunction } from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import mongoose, { Schema } from 'mongoose';

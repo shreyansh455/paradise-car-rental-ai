@@ -1,0 +1,20 @@
+{
+  "name": "paradise-legacy-prototype-server",
+  "private": true,
+  "description": "Earlier MongoDB + Socket.IO prototype server, moved here unchanged from the repository root. Superseded by ../../backend. Kept so the website's live socket link (port 5000) still has a server while the website is migrated to the new API.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "axios": "1.13.6",
+    "bcryptjs": "3.0.3",
+    "express": "5.2.1",
+    "jsonwebtoken": "9.0.3",
+    "mongoose": "9.2.3",
+    "socket.io": "4.8.3"
+  }
+}

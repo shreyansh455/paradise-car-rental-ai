@@ -1,0 +1,107 @@
+import { z } from 'zod';
+
+const optional = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim() !== '' ? v.trim() : undefined));
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  DATABASE_SSL: z.enum(['true', 'false']).default('false'),
+
+  /** HMAC secret for access tokens. Generate with: openssl rand -base64 48 */
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+
+  /** Secret mixed into OTP hashes so a database leak does not reveal codes. */
+  OTP_PEPPER: z.string().min(32, 'OTP_PEPPER must be at least 32 characters'),
+
+  /** 32-byte key (64 hex chars) for AES-256-GCM document encryption. openssl rand -hex 32 */
+  DOCUMENT_ENCRYPTION_KEY: z.string().regex(/^[0-9a-fA-F]{64}$/, 'DOCUMENT_ENCRYPTION_KEY must be 64 hex characters'),
+  DOCUMENT_STORAGE_DIR: z.string().default('./storage/documents'),
+
+  /** Comma-separated list of browser origins allowed to call the API. Mobile apps do not need CORS. */
+  CORS_ORIGINS: z.string().default(''),
+  TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+
+  SMS_PROVIDER: z.enum(['msg91', 'console']).default('console'),
+  MSG91_AUTH_KEY: optional,
+  MSG91_OTP_TEMPLATE_ID: optional,
+  MSG91_OTP_VARIABLE: z.string().default('otp'),
+
+  EMAIL_PROVIDER: z.enum(['resend', 'console']).default('console'),
+  RESEND_API_KEY: optional,
+  EMAIL_FROM: optional,
+
+  RAZORPAY_KEY_ID: optional,
+  RAZORPAY_KEY_SECRET: optional,
+  RAZORPAY_WEBHOOK_SECRET: optional,
+  /** Only overridden by automated tests. */
+  RAZORPAY_API_BASE: z.string().default('https://api.razorpay.com'),
+
+  /** Firebase service account JSON, either inline JSON or base64 of it. */
+  FCM_SERVICE_ACCOUNT_JSON: optional,
+
+  GEMINI_API_KEY: optional,
+  GEMINI_MODEL: z.string().default('gemini-3-flash-preview'),
+
+  /** Optional Python pricing service that supplies a demand factor. */
+  PRICING_SERVICE_URL: optional,
+
+  SUPPORT_PHONE: optional,
+  SUPPORT_EMAIL: optional,
+  SUPPORT_WHATSAPP: optional,
+
+  JOBS_ENABLED: z.enum(['true', 'false']).default('true'),
+
+  /** General per-IP request budget (token bucket). Sensitive actions have their own stricter limits. */
+  RATE_LIMIT_BURST: z.coerce.number().int().min(10).default(120),
+  RATE_LIMIT_PER_SECOND: z.coerce.number().min(0.5).default(4),
+});
+
+export type Config = z.infer<typeof schema> & {
+  corsOrigins: string[];
+  isProduction: boolean;
+  isTest: boolean;
+  paymentsEnabled: boolean;
+  assistantEnabled: boolean;
+};
+
+function load(): Config {
+  const parsed = schema.safeParse(process.env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Invalid configuration:\n${problems}\nSee backend/.env.example.`);
+  }
+  const env = parsed.data;
+  const corsOrigins = env.CORS_ORIGINS.split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const config: Config = {
+    ...env,
+    corsOrigins,
+    isProduction: env.NODE_ENV === 'production',
+    isTest: env.NODE_ENV === 'test',
+    paymentsEnabled: Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
+    assistantEnabled: Boolean(env.GEMINI_API_KEY),
+  };
+
+  if (config.isProduction) {
+    const fatal: string[] = [];
+    if (env.SMS_PROVIDER === 'console') fatal.push('SMS_PROVIDER=console prints OTPs to the log and is not allowed in production.');
+    if (env.EMAIL_PROVIDER === 'console') fatal.push('EMAIL_PROVIDER=console is not allowed in production.');
+    if (env.SMS_PROVIDER === 'msg91' && !(env.MSG91_AUTH_KEY && env.MSG91_OTP_TEMPLATE_ID)) fatal.push('MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID are required.');
+    if (env.EMAIL_PROVIDER === 'resend' && !(env.RESEND_API_KEY && env.EMAIL_FROM)) fatal.push('RESEND_API_KEY and EMAIL_FROM are required.');
+    if (config.paymentsEnabled && !env.RAZORPAY_WEBHOOK_SECRET) fatal.push('RAZORPAY_WEBHOOK_SECRET is required when Razorpay is enabled.');
+    if (env.RAZORPAY_API_BASE !== 'https://api.razorpay.com') fatal.push('RAZORPAY_API_BASE must not be overridden in production.');
+    if (corsOrigins.includes('*')) fatal.push('CORS_ORIGINS must list exact origins, not *.');
+    if (fatal.length) throw new Error(`Refusing to start in production:\n  - ${fatal.join('\n  - ')}`);
+  }
+  return config;
+}
+
+export const config = load();

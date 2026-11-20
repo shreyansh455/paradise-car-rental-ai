@@ -1,0 +1,86 @@
+import { query, type Db } from '../../db/pool.ts';
+import { config } from '../../config.ts';
+import type { Settings } from '../../lib/settings.ts';
+import { toSummary, VEHICLE_COLUMNS, type VehicleRow } from '../vehicles/repo.ts';
+import { cancellationPreview, type BookingRow } from './service.ts';
+import type { Booking, BookingStatus, Payment, Refund } from '../../../../shared/api-types.ts';
+
+interface PaymentRow {
+  id: string;
+  booking_id: string;
+  amount_paise: number;
+  status: Payment['status'];
+  method: string | null;
+  provider: string;
+  provider_payment_id: string | null;
+  created_at: Date;
+  captured_at: Date | null;
+}
+
+interface RefundRow {
+  id: string;
+  booking_id: string;
+  amount_paise: number;
+  status: Refund['status'];
+  reason: string;
+  created_at: Date;
+}
+
+export function toPayment(p: PaymentRow, reference: string): Payment {
+  return {
+    id: p.id,
+    bookingId: p.booking_id,
+    bookingReference: reference,
+    amountPaise: p.amount_paise,
+    status: p.status,
+    method: p.provider === 'OFFLINE' ? `Paid at counter (${p.method ?? 'offline'})` : p.method,
+    providerPaymentId: p.provider_payment_id,
+    createdAt: p.created_at.toISOString(),
+    capturedAt: p.captured_at?.toISOString() ?? null,
+  };
+}
+
+/** Builds full Booking objects for a set of rows with four queries in total, whatever the list size. */
+export async function toBookings(db: Db, rows: BookingRow[], settings: Settings, now = new Date()): Promise<Booking[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const vehicleIds = [...new Set(rows.map((r) => r.vehicle_id))];
+  const [vehicles, payments, refunds, events] = await Promise.all([
+    query<VehicleRow>(db, `SELECT ${VEHICLE_COLUMNS} FROM vehicles v WHERE v.id = ANY($1)`, [vehicleIds]),
+    query<PaymentRow>(db, `SELECT * FROM payments WHERE booking_id = ANY($1) AND status <> 'CREATED' ORDER BY created_at`, [ids]),
+    query<RefundRow>(db, `SELECT * FROM refunds WHERE booking_id = ANY($1) ORDER BY created_at`, [ids]),
+    query<{ booking_id: string; to_status: BookingStatus; note: string | null; created_at: Date }>(db, `SELECT booking_id, to_status, note, created_at FROM booking_events WHERE booking_id = ANY($1) ORDER BY id`, [ids]),
+  ]);
+  const vById = new Map(vehicles.map((v) => [v.id, toSummary(v)]));
+
+  return rows.map((r) => {
+    const myPayments = payments.filter((p) => p.booking_id === r.id);
+    const myRefunds = refunds.filter((x) => x.booking_id === r.id);
+    const paid = myPayments.filter((p) => p.status === 'CAPTURED').reduce((s, p) => s + p.amount_paise, 0) - myRefunds.filter((x) => x.status !== 'FAILED').reduce((s, x) => s + x.amount_paise, 0);
+    const preview = cancellationPreview(r, paid, settings, now);
+    const canPay = r.status === 'APPROVED' && config.paymentsEnabled && Boolean(r.payment_expires_at && r.payment_expires_at.getTime() > now.getTime());
+    return {
+      id: r.id,
+      reference: r.reference,
+      status: r.status,
+      channel: r.channel,
+      vehicle: vById.get(r.vehicle_id)!,
+      pickupCity: r.pickup_city,
+      pickupAt: r.pickup_at.toISOString(),
+      dropAt: r.drop_at.toISOString(),
+      breakdown: r.breakdown,
+      customer: { name: r.customer_name, phone: r.customer_phone, email: r.customer_email, address: r.customer_address, emergencyContact: r.emergency_contact },
+      reviewExpiresAt: r.status === 'IN_REVIEW' ? (r.review_expires_at?.toISOString() ?? null) : null,
+      paymentExpiresAt: r.status === 'APPROVED' ? (r.payment_expires_at?.toISOString() ?? null) : null,
+      rejectionReason: r.rejection_reason,
+      cancellationReason: r.cancellation_reason,
+      canCancel: preview !== null,
+      canPay,
+      cancellationPreview: preview,
+      payments: myPayments.map((p) => toPayment(p, r.reference)),
+      refunds: myRefunds.map((x) => ({ id: x.id, amountPaise: x.amount_paise, status: x.status, reason: x.reason, createdAt: x.created_at.toISOString() })),
+      timeline: events.filter((e) => e.booking_id === r.id).map((e) => ({ status: e.to_status, at: e.created_at.toISOString(), note: e.note })),
+      createdAt: r.created_at.toISOString(),
+    } satisfies Booking;
+  });
+}

@@ -1,0 +1,74 @@
+# Task tracker
+
+**Status meanings** (a task is only ✅ when it has been tested):
+
+| Mark | Meaning |
+|---|---|
+| ✅ Done | Built **and** verified by the tests named in the Evidence column |
+| 🟡 Built, not verified | Code written, but not yet tested where it matters (device, real provider) |
+| 🔵 In progress | Being worked on now |
+| ⛔ Blocked | Needs something from outside the code (credentials, approval, data) |
+| ⬜ Not started | — |
+
+Last updated: 20 Nov 2026, session S-05.
+
+## WEB: `PARADISE-WEB/`
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| WEB-01 | Move website into `PARADISE-WEB/` without changing it | ✅ | Same bundle hash before and after; browser test 9/10, the failure being BUG-013, which already existed (TESTING_LOG T-05/T-06) |
+| WEB-02 | Connect website to the central API. Today it stores accounts and bookings in each visitor's browser (IndexedDB) and lists cars from `constants.tsx` | ⬜ | Biggest website gap. API endpoints already exist |
+| WEB-03 | Remove the Gemini key from the browser bundle. `vite.config.ts` injects `GEMINI_API_KEY` into client code, and the old key must be revoked | ⬜ | **Security, high priority.** Do before the site is next deployed |
+| WEB-04 | Fix 39 px horizontal overflow at tablet width | ⬜ | BUG-013 |
+| WEB-05 | Fix mobile menu panel overlapping the header | ⬜ | BUG-014 |
+| WEB-06 | Replace hot-linked car photos; one returns 403 | ⬜ | BUG-015 |
+| WEB-07 | Replace Tailwind CDN script with build-time Tailwind | ⬜ | Console warning; the CDN is not meant for production |
+| WEB-08 | Remove server-only packages (express, mongoose, socket.io, multer, jsonwebtoken, bcryptjs, `crypto`, `http`) from `PARADISE-WEB/package.json` | ⬜ | Left untouched during the move on purpose |
+| WEB-09 | Staff/admin web panel on the central API | ⬜ | API staff endpoints exist and are tested |
+| WEB-10 | Code-split the 698 kB bundle | ⬜ | Vite size warning |
+
+## ANDROID: `PARADISE-ANDROID/`
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| AND-01 | All app screens and flows: sign-in (OTP, email/password, forgot), biometrics, home, search and filters, vehicle, calendar, booking, documents, payment, trips, notifications, support, assistant, profile, settings, staff tools | 🟡 | `tsc`, lint, 12/12 unit tests, expo-doctor 20/20, JS bundle builds. **Not yet run on a device or emulator** |
+| AND-02 | Build release APK (`arm64-v8a`, `x86_64`) | 🔵 | First build failed on a network drop (T-11, BUG-020); re-run in progress (T-11b) |
+| AND-03 | Install APK on emulator; smoke test sign-in → browse → book → status against the local API | ⬜ | Waits for AND-02 |
+| AND-04 | End-to-end UI tests (Maestro): sign-in → book → pay | ⬜ | |
+| AND-05 | Real push notifications | ⛔ | Needs Firebase `google-services.json` + service account |
+| AND-06 | Razorpay checkout on a real device | ⛔ | Needs Razorpay test/live keys |
+| AND-07 | Release signing, App Bundle, Play Console listing | ⛔ | Needs upload key / EAS account and Play Console account |
+| AND-08 | iOS build | ⬜ | Plan in `guides/IOS.md`; needs a Mac with Xcode and an Apple Developer account |
+| AND-09 | Fix test files that failed type-checking | ✅ | BUG-012; `tsc` clean, 12/12 tests (TESTING_LOG T-08) |
+
+## BACKEND: `backend/`
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| BE-01 | Central API: auth, sessions, catalogue, availability, pricing, bookings with DB-level overlap protection, documents, payments, refunds, notifications, staff tools, audit | ✅ | 50/50 integration tests on real PostgreSQL (T-09) |
+| BE-02 | Real OTP SMS (MSG91) | ⛔ | Code written, not tested with the real service. Needs MSG91 key + DLT-registered template |
+| BE-03 | Real email (Resend) | ⛔ | Same; needs API key + verified domain |
+| BE-04 | Razorpay live: orders, capture, webhooks, refunds | ⛔ | Tested only against a local stand-in for Razorpay's API. Needs keys + webhook secret |
+| BE-05 | FCM push sending | ⛔ | Needs service account |
+| BE-06 | Production hosting: HTTPS domain, managed PostgreSQL, backups, monitoring | ⬜ | |
+| BE-07 | Move ID-document storage from encrypted local disk to encrypted cloud storage | ⬜ | Needed before running more than one server |
+| BE-08 | Load test and external security review | ⬜ | Before launch |
+
+## AI: `services/pricing/`, assistant in `backend/`
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| AI-01 | Demand-pricing pipeline with an evaluation gate (must beat the seasonal baseline) | ✅ | 5/5 tests; correctly stays **off** on the real DB, which has no history yet |
+| AI-02 | Customer assistant (English/Hindi/Hinglish) with live tools: search, quote, my bookings, policies | 🟡 | Code and rate limits written. **Never run against real Gemini.** Needs a new `GEMINI_API_KEY` |
+| AI-03 | Train the pricing model on real bookings | ⛔ | Needs 180+ days and 300+ bookings of real history |
+
+## Documentation, process, operations
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| DOC-01 | Split repository into WEB / ANDROID / shared backend; documentation and development logs | ✅ | This session; MIGRATION_PLAN.md |
+| DOC-02 | Commit the restructure and the new code to git | ⛔ | Waiting for the owner's go-ahead (nothing committed yet) |
+| DOC-03 | Browser testing through the Claude-in-Chrome MCP tools | ⛔ | Not connected in this session. Headless Chrome via the DevTools protocol used instead (TESTING_LOG) |
+| OPS-01 | Confirm GST rate, SAC code and GSTIN for invoices | ⛔ | Chartered accountant |
+| OPS-02 | Decide the Aadhaar approach (masked upload vs DigiLocker KYC) | ⛔ | Legal advice |
+| OPS-03 | Privacy policy and terms under the DPDP Act; Play Data safety form | ⬜ | |

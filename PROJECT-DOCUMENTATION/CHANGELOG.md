@@ -1,0 +1,37 @@
+# Changelog
+
+Notable changes to the repository, newest first. Nothing below has been committed to git yet (DOC-02).
+
+## 2026-11-20 · S-05: repository restructure
+
+### Changed
+- Website moved from the repository root to `PARADISE-WEB/` (git renames; code unchanged, same build output).
+- Expo app moved from `mobile/` to `PARADISE-ANDROID/`.
+- Prototype server (`server.ts`, `aiRoutes.ts`, `db.ts`, `Booking.ts`), `ai_service/` and the `ML` sub-module pointer moved to `legacy/`. The server now has its own `package.json`.
+- `docs/` moved to `PROJECT-DOCUMENTATION/guides/`, with paths updated.
+- CI: new `web` build job; Android job uses `PARADISE-ANDROID/`; Jest runs with a non-Indian time zone to prove IST handling.
+- Root README rewritten for the new layout.
+
+### Added
+- `PROJECT-DOCUMENTATION/`: README, PROJECT_STRUCTURE, WEB_STATUS, ANDROID_STATUS, ARCHITECTURE, TASK_TRACKER, CURRENT_STATUS, DECISION_LOG, CHANGELOG, MIGRATION_PLAN.
+- `DEVELOPMENT-LOGS/`: SESSION_LOG, DEVELOPMENT_HISTORY, BUG_LOG, TESTING_LOG.
+- Root `CLAUDE.md` with the work-continuity routine (read status first, update logs after).
+
+### Fixed
+- Android unit-test files now pass TypeScript checks (BUG-012).
+
+### Removed
+- `"server"` script from the website's `package.json`. It pointed at `server.ts`, which now lives in `legacy/prototype-server` (`npm start` there).
+
+## 2026-11-20 · S-04: platform build
+
+### Added
+- `backend/`: central API. Covers auth, catalogue, availability, pricing, bookings, documents, payments, notifications, staff tools, assistant and audit. PostgreSQL schema with an overlap-proof constraint; 50 tests.
+- `mobile/` (now `PARADISE-ANDROID/`): Expo app with 28 screens; 12 unit tests.
+- `services/pricing/`: demand model with an evaluation gate; 5 tests.
+- `shared/api-types.ts`, `docs/` guides, `.github/workflows/ci.yml`.
+
+## 2026-11-20 · S-01 to S-03
+
+- Prototype server import fixed so it starts on Node 24 (BUG-011). `"server"` script added to the root `package.json`, then removed again in S-05.
+- Capacitor wrapper added (S-02) and removed (S-03).

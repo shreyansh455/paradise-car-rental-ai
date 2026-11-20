@@ -1,0 +1,268 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { ApiError, errorMessage } from '@/api/client';
+import { useConfig, useCreateBooking, useDocuments, useQuote, useVehicle } from '@/api/hooks';
+import { useSession } from '@/auth/session';
+import { Button } from '@/components/Button';
+import { Checkbox } from '@/components/Checkbox';
+import { DateTimeField } from '@/components/DateTimeField';
+import { DocumentTile } from '@/components/DocumentTile';
+import { Skeleton, toast } from '@/components/Feedback';
+import { Field } from '@/components/Input';
+import { PriceBreakdown } from '@/components/PriceBreakdown';
+import { Screen } from '@/components/Screen';
+import { Card, Chip, Pill } from '@/components/Surface';
+import { Text } from '@/components/Text';
+import { cityName, dateTime, plural } from '@/lib/format';
+import { haptic } from '@/lib/haptics';
+import { registerForPush } from '@/lib/push';
+import { usePrefs } from '@/store/prefs';
+import { defaultTrip, useSearch } from '@/store/search';
+import { useTheme } from '@/theme/ThemeProvider';
+import { radius, space } from '@/theme/tokens';
+import type { Quote } from '@shared/api-types';
+
+const STEPS = ['Trip', 'Driver', 'Documents', 'Review'];
+const newRequestId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+const phoneOk = (p: string) => /^[6-9]\d{9}$/.test(p.replace(/\D/g, '').slice(-10));
+
+export default function Book() {
+  const { vehicleId } = useLocalSearchParams<{ vehicleId: string }>();
+  const c = useTheme();
+  const user = useSession((s) => s.user);
+  const config = useConfig();
+  const vehicle = useVehicle(vehicleId);
+  const docs = useDocuments();
+  const quoteM = useQuote();
+  const create = useCreateBooking();
+  const prefsCity = usePrefs((s) => s.cityCode);
+  const search = useSearch();
+
+  const [step, setStep] = useState(0);
+  const [city, setCity] = useState<string | null>(prefsCity);
+  const [pickupAt, setPickupAt] = useState<Date>(search.pickupAt ?? defaultTrip().pickupAt);
+  const [dropAt, setDropAt] = useState<Date>(search.dropAt ?? defaultTrip().dropAt);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [form, setForm] = useState({
+    name: user?.name ?? '',
+    phone: (user?.phone ?? '').replace('+91', ''),
+    email: user?.email ?? '',
+    address: user?.address ?? '',
+    emergencyContact: (user?.emergencyContact ?? '').replace('+91', ''),
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [agree, setAgree] = useState({ info: false, original: false, deposit: false, terms: false });
+  const requestId = useRef(newRequestId());
+
+  const cities = config.data?.cities ?? [];
+  const cityCode = city ?? cities[0]?.code ?? null;
+  const required = config.data?.documents.required ?? ['DL_FRONT', 'DL_BACK', 'AADHAAR_FRONT', 'AADHAAR_BACK'];
+  const docsReady = required.every((t) => docs.data?.documents.some((d) => d.type === t && d.status !== 'REJECTED'));
+  const [mountedAt] = useState(() => Date.now());
+  const minPickup = useMemo(() => new Date(mountedAt + (config.data?.minLeadMinutes ?? 120) * 60_000), [mountedAt, config.data?.minLeadMinutes]);
+
+  const requote = () => {
+    if (!cityCode) return;
+    quoteM.mutate({ vehicleId, pickupCity: cityCode, pickupAt: pickupAt.toISOString(), dropAt: dropAt.toISOString() }, { onSuccess: setQuote, onError: () => setQuote(null) });
+  };
+  const quoteError = quoteM.error && !quoteM.isPending ? errorMessage(quoteM.error) : null;
+  useEffect(requote, [vehicleId, cityCode, pickupAt.getTime(), dropAt.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const validateDriver = () => {
+    const e: Record<string, string> = {};
+    if (form.name.trim().length < 2) e.name = 'Enter the driver’s full name as on the licence.';
+    if (!phoneOk(form.phone)) e.phone = 'Enter a valid 10-digit mobile number.';
+    if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.trim())) e.email = 'Enter a valid email address.';
+    if (form.address.trim().length < 10) e.address = 'Enter the full residential address.';
+    if (!phoneOk(form.emergencyContact)) e.emergencyContact = 'Enter a valid 10-digit mobile number.';
+    else if (form.emergencyContact.slice(-10) === form.phone.slice(-10)) e.emergencyContact = 'Use a different number from the driver’s.';
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const next = () => {
+    if (step === 1 && !validateDriver()) return haptic.warning();
+    setStep((s) => Math.min(STEPS.length - 1, s + 1));
+  };
+
+  const submit = async () => {
+    if (!quote) return;
+    try {
+      const b = await create.mutateAsync({
+        quoteId: quote.id,
+        clientRequestId: requestId.current,
+        acceptTerms: true,
+        customer: { name: form.name.trim(), phone: form.phone, email: form.email.trim() || null, address: form.address.trim(), emergencyContact: form.emergencyContact },
+      });
+      haptic.success();
+      search.setTrip(null, null);
+      void registerForPush(true); // ask now: the customer wants to hear when the booking is approved
+      router.replace({ pathname: '/booking/[id]', params: { id: b.id, created: '1' } });
+    } catch (err) {
+      haptic.error();
+      if (err instanceof ApiError && err.code === 'QUOTE_EXPIRED') {
+        requote();
+        toast('Your price was refreshed. Please review it and submit again.', 'info');
+        return;
+      }
+      if (err instanceof ApiError && err.code === 'DOCUMENTS_MISSING') setStep(2);
+      if (err instanceof ApiError && (err.code === 'NOT_AVAILABLE' || err.code.startsWith('PICKUP') || err.code.startsWith('TRIP'))) setStep(0);
+      toast(errorMessage(err), 'error');
+    }
+  };
+
+  const footer = (() => {
+    if (step === 0) return <Button label="Continue" iconRight="arrow-forward" onPress={next} disabled={!quote?.available || quoteM.isPending} loading={quoteM.isPending} />;
+    if (step === 1) return <Button label="Continue" iconRight="arrow-forward" onPress={next} />;
+    if (step === 2) return <Button label={docsReady ? 'Continue' : 'Upload all documents to continue'} iconRight={docsReady ? 'arrow-forward' : undefined} onPress={next} disabled={!docsReady} />;
+    return <Button label="Submit booking request" icon="send" onPress={submit} loading={create.isPending} disabled={!Object.values(agree).every(Boolean) || !quote?.available} />;
+  })();
+
+  const v = vehicle.data;
+  return (
+    <Screen back title="Book your car" subtitle={v ? `${v.brand} ${v.name}` : undefined} footer={footer}>
+      <View style={styles.steps} accessibilityLabel={`Step ${step + 1} of 4: ${STEPS[step]}`}>
+        {STEPS.map((s, i) => (
+          <View key={s} style={{ flex: 1, gap: 6 }}>
+            <View style={[styles.bar, { backgroundColor: i <= step ? c.accent : c.border }]} />
+            <Text variant="caption" tone={i === step ? 'primary' : 'tertiary'} weight={i === step ? 'bold' : 'medium'} onPress={() => i < step && setStep(i)}>
+              {s}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      {step === 0 && (
+        <Animated.View entering={FadeIn} style={{ gap: space.lg }}>
+          <View style={{ gap: space.sm }}>
+            <Text variant="label" tone="secondary">
+              Pickup city
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+              {cities.map((ct) => (
+                <Chip key={ct.code} label={ct.name} icon="location-outline" selected={cityCode === ct.code} onPress={() => setCity(ct.code)} />
+              ))}
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <DateTimeField
+              label="Pickup"
+              value={pickupAt}
+              minimumDate={minPickup}
+              onChange={(d) => {
+                setPickupAt(d);
+                if (dropAt.getTime() < d.getTime() + 4 * 3_600_000) setDropAt(new Date(d.getTime() + 86_400_000));
+              }}
+            />
+            <DateTimeField label="Drop-off" value={dropAt} minimumDate={new Date(pickupAt.getTime() + 4 * 3_600_000)} onChange={setDropAt} />
+          </View>
+          {quoteM.isPending && !quote ? <Skeleton height={240} rounded={radius.lg} /> : null}
+          {quoteError ? (
+            <Card style={{ borderColor: c.danger }}>
+              <Text tone="danger" weight="semibold">
+                {quoteError}
+              </Text>
+            </Card>
+          ) : null}
+          {quote ? (
+            <>
+              {quote.available ? (
+                <Pill label={`Available · ${plural(quote.breakdown.rentalDays, 'day')}`} tone="success" icon="checkmark-circle" />
+              ) : (
+                <Card style={{ borderColor: c.danger, gap: 4 }}>
+                  <Text weight="bold" tone="danger">
+                    Already booked for these times
+                  </Text>
+                  <Text variant="small" tone="secondary">
+                    Try different dates, or go back and choose another car.
+                  </Text>
+                </Card>
+              )}
+              <PriceBreakdown b={quote.breakdown} />
+            </>
+          ) : null}
+        </Animated.View>
+      )}
+
+      {step === 1 && (
+        <Animated.View entering={FadeIn} style={{ gap: space.lg }}>
+          <Text tone="secondary">Details of the person who will drive. They must hold a valid driving licence.</Text>
+          <Field label="Full name (as on licence)" icon="person-outline" value={form.name} onChangeText={(name) => setForm({ ...form, name })} error={errors.name} autoComplete="name" />
+          <Field label="Mobile number" prefix="+91" icon="call-outline" value={form.phone} onChangeText={(p) => setForm({ ...form, phone: p.replace(/\D/g, '').slice(-10) })} keyboardType="phone-pad" error={errors.phone} />
+          <Field label="Email (for the receipt)" icon="mail-outline" value={form.email} onChangeText={(email) => setForm({ ...form, email })} keyboardType="email-address" autoCapitalize="none" error={errors.email} />
+          <Field label="Residential address" icon="home-outline" value={form.address} onChangeText={(address) => setForm({ ...form, address })} multiline error={errors.address} autoComplete="street-address" />
+          <Field
+            label="Emergency contact"
+            prefix="+91"
+            icon="medkit-outline"
+            value={form.emergencyContact}
+            onChangeText={(p) => setForm({ ...form, emergencyContact: p.replace(/\D/g, '').slice(-10) })}
+            keyboardType="phone-pad"
+            hint="A family member or friend we can call if needed."
+            error={errors.emergencyContact}
+          />
+        </Animated.View>
+      )}
+
+      {step === 2 && (
+        <Animated.View entering={FadeIn} style={{ gap: space.md }}>
+          <Text tone="secondary">Clear photos of the original documents. They are encrypted and only our verification team can see them.</Text>
+          {required.map((t) => (
+            <DocumentTile key={t} type={t} doc={docs.data?.documents.find((d) => d.type === t)} />
+          ))}
+          {required.some((t) => t.startsWith('AADHAAR')) ? (
+            <Card style={{ flexDirection: 'row', gap: space.sm }}>
+              <Ionicons name="information-circle-outline" size={18} color={c.info} />
+              <Text variant="small" tone="secondary" style={{ flex: 1 }}>
+                You may cover the first 8 digits of your Aadhaar number (masked Aadhaar). We never need the full number.
+              </Text>
+            </Card>
+          ) : null}
+        </Animated.View>
+      )}
+
+      {step === 3 && quote && (
+        <Animated.View entering={FadeIn} style={{ gap: space.lg }}>
+          <Card padded={false}>
+            {v?.imageUrl ? <Image source={v.imageUrl} style={{ height: 140 }} contentFit="cover" /> : null}
+            <View style={{ padding: space.lg, gap: space.xs }}>
+              <Text variant="heading">{v ? `${v.brand} ${v.name}` : ''}</Text>
+              <Text variant="small" tone="secondary">
+                {cityName(quote.pickupCity, cities)} · {dateTime(quote.pickupAt)} → {dateTime(quote.dropAt)}
+              </Text>
+              <Text variant="small" tone="secondary">
+                Driver: {form.name} · +91 {form.phone}
+              </Text>
+            </View>
+          </Card>
+          <PriceBreakdown b={quote.breakdown} title="You will pay after approval" />
+          <Card style={{ gap: space.sm }}>
+            <Text variant="label" tone="secondary">
+              What happens next
+            </Text>
+            <Text variant="small" tone="secondary">
+              1. We hold the car while our team checks your documents (usually within {config.data?.reviewWindowMinutes ?? 120} minutes).{'\n'}
+              2. Once approved, pay within {config.data?.paymentWindowMinutes ?? 120} minutes by UPI, card or net banking.{'\n'}
+              3. Your booking is confirmed. Nothing is charged until step 2.
+            </Text>
+          </Card>
+          <View style={{ gap: space.xs }}>
+            <Checkbox checked={agree.info} onChange={(info) => setAgree({ ...agree, info })} label="The details and documents I provided are correct and belong to the driver." />
+            <Checkbox checked={agree.original} onChange={(original) => setAgree({ ...agree, original })} label="The driver will show the original driving licence at pickup." />
+            <Checkbox checked={agree.deposit} onChange={(deposit) => setAgree({ ...agree, deposit })} label={`I understand the refundable deposit policy. ${config.data?.depositPolicy ?? ''}`} />
+            <Checkbox checked={agree.terms} onChange={(terms) => setAgree({ ...agree, terms })} label={`I accept the rental terms and cancellation policy. ${config.data?.cancellationPolicy ?? ''}`} />
+          </View>
+        </Animated.View>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  steps: { flexDirection: 'row', gap: space.sm },
+  bar: { height: 4, borderRadius: 2 },
+});
