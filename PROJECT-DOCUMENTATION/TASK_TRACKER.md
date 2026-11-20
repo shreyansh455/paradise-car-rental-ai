@@ -10,7 +10,7 @@
 | ⛔ Blocked | Needs something from outside the code (credentials, approval, data) |
 | ⬜ Not started | — |
 
-Last updated: 20 Nov 2026, session S-05.
+Last updated: 20 Nov 2026, session S-06.
 
 ## WEB: `PARADISE-WEB/`
 
@@ -61,6 +61,20 @@ Last updated: 20 Nov 2026, session S-05.
 | AI-01 | Demand-pricing pipeline with an evaluation gate (must beat the seasonal baseline) | ✅ | 5/5 tests; correctly stays **off** on the real DB, which has no history yet |
 | AI-02 | Customer assistant (English/Hindi/Hinglish) with live tools: search, quote, my bookings, policies | 🟡 | Code and rate limits written. **Never run against real Gemini.** Needs a new `GEMINI_API_KEY` |
 | AI-03 | Train the pricing model on real bookings | ⛔ | Needs 180+ days and 300+ bookings of real history |
+
+## UI: premium redesign (plan: UI_PLAN.md, rules: DESIGN_SYSTEM.md)
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| U-01 | Approve the design direction | ⛔ | Waiting for the owner. Preview: https://claude.ai/artifact/WV3XPRARP8q2sdsaEvLKLG |
+| U-02 | Web: design tokens + build-time Tailwind (closes WEB-07) | ⬜ | After U-01 |
+| U-03 | Web: nav, phone menu, footer, both themes, plain-language copy (fixes BUG-013/014) | ⬜ | |
+| U-04 | Web: Home, Fleet, Car detail | ⬜ | |
+| U-05 | Web: Booking, Sign in, Dashboard | ⬜ | Needs decision D-015 |
+| U-06 | Android: dev build on emulator, first real look (covers AND-03) | ⬜ | |
+| U-07 | Android: tokens, press feedback, glass tab bar, shimmer | ⬜ | |
+| U-08 | Android: gallery, booking sheet, trip timeline, payment block, onboarding/splash | ⬜ | |
+| U-09 | Consistent photos of all 14 cars | ⛔ | Owner supplies photos (WEB-06) |
 
 ## Documentation, process, operations
 

@@ -1,16 +1,16 @@
 # Current status
 
-> **Updated:** 20 Nov 2026, 21:45 IST, session S-05
+> **Updated:** 20 Nov 2026, 22:30 IST, session S-06
 
 ## Right now
 
 | | |
 |---|---|
-| **Active project** | **ANDROID** (`PARADISE-ANDROID/`) |
-| **Task in progress** | None running. **AND-02 finished**: release APK built at 21:39 IST (`PARADISE-ANDROID/android/app/build/outputs/apk/release/app-release.apk`, 57 MB, points at `http://192.168.29.153:4000`) |
-| **Last modification** | Repository restructure (DOC-01): website → `PARADISE-WEB/`, app → `PARADISE-ANDROID/`, prototype → `legacy/`, docs → `PROJECT-DOCUMENTATION/`, logs → `DEVELOPMENT-LOGS/`. **Committed and merged into local `main`** (`a6f615a`). **Not on GitHub yet**: the push needs the owner to sign in to GitHub on this Mac (DOC-04) |
-| **Next task** | **AND-03**: start the API and the emulator (the one case where two things run together), install the APK on the emulator and smoke-test sign-in → browse → book against the local API. Record as T-12 in `DEVELOPMENT-LOGS/TESTING_LOG.md` |
-| **Waiting on the owner** | DOC-04 (sign in to GitHub so `main` can be pushed) · credentials (Razorpay, MSG91 + DLT, Resend, Firebase, new Gemini key) · legal/tax answers (OPS-01, OPS-02) |
+| **Active project** | **ALL: UI/UX redesign** (website + Android), plan in [UI_PLAN.md](UI_PLAN.md) |
+| **Task in progress** | **U-01**: the owner reviews the design direction preview (https://claude.ai/artifact/WV3XPRARP8q2sdsaEvLKLG). Website UI audited (7 pages, desktop + phone); the design system is drafted in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). No app or website code changed yet |
+| **Last modification** | Added UI_PLAN.md and DESIGN_SYSTEM.md. Before that: release APK built (AND-02) and the restructure committed to local `main`, which is not on GitHub yet (DOC-04) |
+| **Next task** | After approval: **U-02**, website design tokens + build-time Tailwind. Then U-03 to U-05 (website), then U-06 to U-08 (Android on the emulator, which also covers AND-03) |
+| **Waiting on the owner** | **U-01** (approve the direction) · **D-015** (the website's invented rewards/tier/rating figures) · DOC-04 (GitHub sign-in) · car photos (U-09) · credentials · OPS-01/02 |
 
 ## Done and verified
 
@@ -39,13 +39,13 @@ Full list: [TASK_TRACKER.md](TASK_TRACKER.md) · Last session: [../DEVELOPMENT-L
 
 ## Running locally right now
 
-Only one heavy task runs at a time (owner's laptop overheats). At 21:45 IST nothing heavy is running.
+Only one heavy task runs at a time (owner's laptop overheats). At 22:30 IST only the website dev server (light) is running.
 
 | Service | State | Start it with (only when the step needs it) |
 |---|---|---|
 | APK build (Gradle) | finished 21:39 | `cd PARADISE-ANDROID/android && ./gradlew assembleRelease --max-workers=2` |
 | Central API (:4000) | stopped | `cd backend && npm run dev` (needed for AND-03) |
-| Website (:3000) | stopped | `cd PARADISE-WEB && npm run dev` |
+| Website (:3000) | **running** (owner viewing it) | `cd PARADISE-WEB && npm run dev` |
 | Legacy prototype server (:5000) | stopped | `cd legacy/prototype-server && npm start` |
 | Android emulator | stopped | start only when the APK is ready |
 | PostgreSQL 17 | running (idle, light) | Homebrew service |

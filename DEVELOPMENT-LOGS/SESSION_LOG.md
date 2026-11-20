@@ -79,3 +79,37 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 3. Sign in with an OTP from the API terminal.
 4. Browse, open a car, submit a booking.
 5. Record the result as T-12 and update AND-02 and AND-03.
+
+---
+
+## S-06 · 2026-11-20 21:50–22:30 IST · ALL (UI/UX redesign: inspection and plan)
+
+**Task.** The owner's brief: a premium, iOS-inspired UI for the website and the Android app. The routine was followed: read CURRENT_STATUS, the last session and the tracker first. The active task AND-03 was paused and is now covered by U-06.
+
+**Files created:**
+- `PROJECT-DOCUMENTATION/UI_PLAN.md`
+- `PROJECT-DOCUMENTATION/DESIGN_SYSTEM.md`
+- the design preview canvas (private claude.ai artifact, 7 boards: system sheet, 2 web pages, 4 app screens)
+
+**Files modified:** TASK_TRACKER (U-01 to U-09), CURRENT_STATUS, DECISION_LOG (D-015, D-016), TESTING_LOG (T-12), docs README, CHANGELOG, PROJECT_STRUCTURE.
+
+**Code changes:** none. Approval of the direction comes first, because it changes the look of 36 screens.
+
+**Also this session:**
+- Gave the owner the APK. Copied to `~/Desktop/Paradise-1.0.0-test.apk`. Note: the Mac's address changed to 10.128.133.13, so that APK (built for 192.168.29.153) only works on the earlier Wi-Fi.
+- Started the website for the owner at http://localhost:3000 (LAN http://10.128.133.13:3000).
+
+**Errors found:** none new. The design problems are listed in UI_PLAN §1.
+
+**Tests:** T-12, the UI tour of 7 pages × 2 widths. Everything renders, with no exceptions.
+
+**Pending:**
+- U-01: owner approval.
+- D-015: the invented figures.
+- DOC-04: GitHub sign-in.
+- U-09: photos.
+
+**Exact next task:** once U-01 is approved, start **U-02**:
+1. Add `@tailwindcss/vite` to `PARADISE-WEB`.
+2. Move the CDN Tailwind config and the `index.html` CSS variables into a stylesheet with the DESIGN_SYSTEM tokens.
+3. Build, then run the browser test at 390, 820 and 1440 px.

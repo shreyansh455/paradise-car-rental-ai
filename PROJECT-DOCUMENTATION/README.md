@@ -26,6 +26,8 @@ Paradise Car Rental is a premium self-drive car rental business in Bhilai, Durg 
 | [DECISION_LOG.md](DECISION_LOG.md) | Important decisions and why |
 | [CHANGELOG.md](CHANGELOG.md) | What changed, by date |
 | [MIGRATION_PLAN.md](MIGRATION_PLAN.md) | How the repository was split safely, and its risks |
+| [UI_PLAN.md](UI_PLAN.md) | UI audit and step-by-step redesign plan |
+| [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) | Colours, type, spacing, components, motion, icons, photography |
 | [guides/SETUP.md](guides/SETUP.md) | Install and run everything |
 | [guides/TESTING.md](guides/TESTING.md) | Test suites and what they cover |
 | [guides/SECURITY.md](guides/SECURITY.md) | Security controls |

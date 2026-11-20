@@ -25,6 +25,7 @@ It is **not** a substitute for Android emulator testing.
 | T-10 | 2026-11-20 20:00 | legacy | Prototype server started from `legacy/prototype-server` | ✅ "Operational on Port 5000"; Socket.IO handshake HTTP 200 |
 | T-11 | 2026-11-20 20:05–20:26 | ANDROID | Release APK build from `PARADISE-ANDROID/android` | ❌ BUILD FAILED after 21 min: the internet dropped mid-build, DNS lookups for `dl.google.com` / `repo.maven.apache.org` timed out (BUG-020). Not a code error |
 | T-11b | 2026-11-20 21:15–21:39 | ANDROID | Same build re-run once the connection was back (`--max-workers=2` to limit heat) | ✅ BUILD SUCCESSFUL in 24 min. `app-release.apk`, 57 MB. Checked: package `com.paradise.carrental` 1.0.0 (code 1), target SDK 36, native code arm64-v8a + x86_64, APK Signature v2 valid (debug key), embedded API URL `http://192.168.29.153:4000` (read from `assets/app.config`, as `src/api/client.ts` expects). **Not yet run on a device** |
+| T-12 | 2026-11-20 22:05 | WEB | UI audit tour, headless Chrome (MCP Chrome still not connected): full-page screenshots of Home, Fleet, Car detail, Sign in, Booking, Studio, Dashboard at 1440 px and 390 px, using a throwaway local account | ✅ All 7 pages render on both widths, 0 JavaScript exceptions. Findings are in UI_PLAN.md §1 (design problems, not functional failures) |
 
 ## T-05 / T-06 browser checks in detail
 

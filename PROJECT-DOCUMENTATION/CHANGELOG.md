@@ -2,6 +2,12 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-20 · S-06: UI redesign planning
+
+### Added
+- `UI_PLAN.md` (audit of the current UI and the redesign steps) and `DESIGN_SYSTEM.md` (draft v1, waiting for approval).
+- Private design-direction preview canvas.
+
 ## 2026-11-20 · S-05: repository restructure
 
 ### Changed
