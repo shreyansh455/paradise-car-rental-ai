@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paradise design direction (draft v1)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syncopate:wght@700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050506;color:#F5F5F7;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+a{color:#F2B544;text-decoration:none}
+.wrap{padding:48px 24px;display:flex;flex-direction:column;gap:28px;align-items:center}
+.label{width:100%;max-width:1440px;font-size:28px;font-weight:700;letter-spacing:-0.02em;margin-top:40px}
+.note{width:100%;max-width:1440px;font-size:15px;color:#A1A1A9;margin:-16px 0 0}
+.board{width:100%;max-width:1440px;overflow-x:auto;border-radius:20px;box-shadow:0 0 0 1px rgba(255,255,255,0.08)}
+.board>div{min-width:1100px}
+.phones{display:flex;flex-wrap:wrap;gap:32px;justify-content:center}
+.phone{display:flex;flex-direction:column;align-items:center;gap:12px}
+.phone .frame{width:390px;height:844px;border-radius:44px;overflow:hidden;box-shadow:0 0 0 10px #1A1A1D,0 0 0 11px #2A2A2E,0 30px 80px rgba(0,0,0,0.6)}
+.phone span{font-size:14px;color:#A1A1A9}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="label">Paradise design direction · draft v1</div>
+<p class="note">For approval (task U-01). Car drawings are stand-ins for real photos. Prices are the real ones.</p>
+<div class="label">Design system</div>
+<div class="board">
+<div style="width: 1440px; height: 1900px; box-sizing: border-box; padding: 72px 80px; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; display: flex; flex-direction: column; gap: 56px">
+
+  <header style="display: flex; justify-content: space-between; align-items: flex-end; gap: 48px">
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <div style="font-family: 'Syncopate', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 0.32em">PARADISE</div>
+      <h1 style="margin: 0; font-size: 56px; line-height: 60px; font-weight: 700; letter-spacing: -0.03em">Quiet luxury, built for the road.</h1>
+    </div>
+    <p style="margin: 0; max-width: 460px; font-size: 16px; line-height: 24px; color: #A1A1A9">One accent, one typeface, real photography and generous space. Depth comes from layered surfaces, not borders. Every screen shows real prices and real availability from the Paradise API.</p>
+  </header>
+
+  <section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px">
+    <div style="background: #151518; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 20px; font-weight: 600">Night (default)</h2><span style="font-size: 13px; color: #8A8A93">Colour</span></div>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #0B0B0D; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08)"></div><span style="font-size: 13px; font-weight: 600">Ground</span><span style="font-size: 12px; color: #8A8A93">#0B0B0D</span></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #1E1E22"></div><span style="font-size: 13px; font-weight: 600">Surface</span><span style="font-size: 12px; color: #8A8A93">#151518 · #1E1E22</span></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #F5F5F7"></div><span style="font-size: 13px; font-weight: 600">Text</span><span style="font-size: 12px; color: #8A8A93">#F5F5F7 · #A1A1A9</span></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #F2B544"></div><span style="font-size: 13px; font-weight: 600">Paradise amber</span><span style="font-size: 12px; color: #8A8A93">#F2B544</span></div>
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap">
+        <span style="font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(48,209,88,0.14); color: #30D158">Confirmed</span>
+        <span style="font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(242,181,68,0.14); color: #F2B544">Awaiting approval</span>
+        <span style="font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(255,105,97,0.14); color: #FF6961">Payment failed</span>
+        <span style="font-size: 12px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #A1A1A9">Completed</span>
+      </div>
+    </div>
+    <div style="background: #F5F5F7; color: #111114; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 20px; font-weight: 600">Day</h2><span style="font-size: 13px; color: #6E6E76">Colour</span></div>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #F5F5F7; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.08)"></div><span style="font-size: 13px; font-weight: 600">Ground</span><span style="font-size: 12px; color: #5B5B63">#F5F5F7</span></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #FFFFFF; box-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 8px 24px rgba(0,0,0,0.06)"></div><span style="font-size: 13px; font-weight: 600">Surface</span><span style="font-size: 12px; color: #5B5B63">#FFFFFF + shadow</span></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #111114"></div><span style="font-size: 13px; font-weight: 600">Text</span><span style="font-size: 12px; color: #5B5B63">#111114 · #5B5B63</span></div>
+        <div style="display: flex; flex-direction: column; gap: 8px"><div style="height: 72px; border-radius: 14px; background: #E9A332"></div><span style="font-size: 13px; font-weight: 600">Amber</span><span style="font-size: 12px; color: #5B5B63">fill #E9A332 · text #9A6100</span></div>
+      </div>
+      <p style="margin: 0; font-size: 14px; line-height: 21px; color: #5B5B63">Amber is the only brand colour. Green, red and grey appear only for booking status. Text never sits on amber except dark #1A1206 on buttons.</p>
+    </div>
+  </section>
+
+  <section style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px">
+    <div style="background: #151518; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 14px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 20px; font-weight: 600">Type · Plus Jakarta Sans</h2><span style="font-size: 13px; color: #8A8A93">Sentence case everywhere</span></div>
+      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Display 56/60</span><span style="font-size: 44px; line-height: 48px; font-weight: 700; letter-spacing: -0.03em">Drive the weekend</span></div>
+      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Title 1 · 34/40</span><span style="font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em">Scorpio N</span></div>
+      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Title 2 · 24/30</span><span style="font-size: 24px; line-height: 30px; font-weight: 600; letter-spacing: -0.01em">Popular in Bhilai</span></div>
+      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Headline · 17/24</span><span style="font-size: 17px; line-height: 24px; font-weight: 600">Pickup and return</span></div>
+      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Body · 16/24</span><span style="font-size: 16px; line-height: 24px; color: #A1A1A9">Free cancellation up to 24 hours before pickup.</span></div>
+      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Footnote · 13/18</span><span style="font-size: 13px; line-height: 18px; font-weight: 500; color: #A1A1A9">Prices include 18% GST</span></div>
+      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Overline · 11/14</span><span style="font-size: 11px; line-height: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #F2B544">At most one per section</span></div>
+      <div style="display: flex; align-items: baseline; gap: 20px"><span style="width: 120px; font-size: 12px; color: #8A8A93">Numbers</span><span style="font-size: 28px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums">₹5,500<span style="font-size: 15px; font-weight: 500; color: #A1A1A9"> /day</span></span></div>
+    </div>
+    <div style="display: grid; grid-template-rows: auto auto; gap: 32px">
+      <div style="background: #151518; border-radius: 24px; padding: 32px; display: flex; flex-direction: column; gap: 18px">
+        <h2 style="margin: 0; font-size: 20px; font-weight: 600">Space, shape, depth</h2>
+        <div style="display: flex; align-items: flex-end; gap: 10px">
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 4px; height: 4px; background: #F2B544; border-radius: 1px"></div><span style="font-size: 11px; color: #8A8A93">4</span></div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 8px; height: 8px; background: #F2B544; border-radius: 2px"></div><span style="font-size: 11px; color: #8A8A93">8</span></div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 12px; height: 12px; background: #F2B544; border-radius: 3px"></div><span style="font-size: 11px; color: #8A8A93">12</span></div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 16px; height: 16px; background: #F2B544; border-radius: 4px"></div><span style="font-size: 11px; color: #8A8A93">16</span></div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 24px; height: 24px; background: #F2B544; border-radius: 5px"></div><span style="font-size: 11px; color: #8A8A93">24</span></div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 32px; height: 32px; background: #F2B544; border-radius: 6px"></div><span style="font-size: 11px; color: #8A8A93">32</span></div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 48px; height: 48px; background: #F2B544; border-radius: 8px"></div><span style="font-size: 11px; color: #8A8A93">48</span></div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div style="width: 80px; height: 80px; background: #F2B544; border-radius: 10px"></div><span style="font-size: 11px; color: #8A8A93">80</span></div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+          <div style="height: 64px; background: #1E1E22; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">10 · chip</div>
+          <div style="height: 64px; background: #1E1E22; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">14 · control</div>
+          <div style="height: 64px; background: #1E1E22; border-radius: 20px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">20 · card</div>
+          <div style="height: 64px; background: #1E1E22; border-radius: 28px 28px 0 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">28 · sheet</div>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+          <div style="height: 56px; background: #151518; border-radius: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">Level 0 · in page</div>
+          <div style="height: 56px; background: #1E1E22; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">Level 1 · raised</div>
+          <div style="height: 56px; background: rgba(30,30,34,0.72); border-radius: 14px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10), 0 16px 40px rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; font-size: 12px; color: #A1A1A9">Level 2 · glass bars</div>
+        </div>
+      </div>
+      <div style="background: #151518; border-radius: 24px; padding: 32px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px">
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <h2 style="margin: 0; font-size: 20px; font-weight: 600">Motion</h2>
+          <p style="margin: 0; font-size: 14px; line-height: 21px; color: #A1A1A9">Press: scale 0.97, 120 ms. Screens and sheets: 280 ms, ease-out (0.2, 0.8, 0.2, 1) or a soft spring. Content fades up 8 px once. Nothing loops. Reduced-motion turns all of it off.</p>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <h2 style="margin: 0; font-size: 20px; font-weight: 600">Icons</h2>
+          <div style="display: flex; gap: 14px; color: #F5F5F7">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"></path><circle cx="12" cy="9.5" r="2.5"></circle></svg>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"></path><path d="M8.8 12l2.2 2.2 4.2-4.4"></path></svg>
+          </div>
+          <p style="margin: 0; font-size: 14px; line-height: 21px; color: #A1A1A9">Outline icons, 1.75 stroke, 24 px, rounded joins. An icon always sits beside a word, except universal ones (search, back, close).</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section style="background: #151518; border-radius: 24px; padding: 32px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px">
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0 0 4px; font-size: 20px; font-weight: 600">Buttons</h2>
+      <button type="button" style="height: 52px; border: 0; border-radius: 14px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Request booking</button>
+      <button type="button" style="height: 52px; border: 0; border-radius: 14px; background: #26262B; color: #F5F5F7; font-family: inherit; font-size: 16px; font-weight: 600">Change dates</button>
+      <button type="button" style="height: 44px; border: 0; border-radius: 14px; background: transparent; color: #F2B544; font-family: inherit; font-size: 16px; font-weight: 600">View price details</button>
+      <button type="button" style="height: 44px; border: 0; border-radius: 14px; background: transparent; color: #FF6961; font-family: inherit; font-size: 16px; font-weight: 600">Cancel booking</button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0 0 4px; font-size: 20px; font-weight: 600">Fields and choices</h2>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; color: #A1A1A9">Mobile number
+        <input value="+91 98765 43210" style="height: 52px; box-sizing: border-box; padding: 0 16px; border-radius: 14px; border: 0; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 16px; box-shadow: inset 0 0 0 1.5px #F2B544">
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-size: 13px; font-weight: 600; color: #A1A1A9">Email
+        <input value="name@" style="height: 52px; box-sizing: border-box; padding: 0 16px; border-radius: 14px; border: 0; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 16px; box-shadow: inset 0 0 0 1.5px #FF6961">
+        <span style="font-weight: 500; color: #FF6961">Enter a full email address</span>
+      </label>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #F5F5F7; color: #111114; font-family: inherit; font-size: 14px; font-weight: 600">All</button>
+        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 14px; font-weight: 500">SUV</button>
+        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 14px; font-weight: 500">Automatic</button>
+        <button type="button" style="height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: #1E1E22; color: #F5F5F7; font-family: inherit; font-size: 14px; font-weight: 500">7 seats</button>
+      </div>
+      <div style="display: flex; padding: 3px; border-radius: 12px; background: #1E1E22">
+        <button type="button" style="flex: 1; height: 34px; border: 0; border-radius: 9px; background: #3A3A40; color: #F5F5F7; font-family: inherit; font-size: 14px; font-weight: 600">Bhilai</button>
+        <button type="button" style="flex: 1; height: 34px; border: 0; border-radius: 9px; background: transparent; color: #A1A1A9; font-family: inherit; font-size: 14px; font-weight: 500">Durg</button>
+        <button type="button" style="flex: 1; height: 34px; border: 0; border-radius: 9px; background: transparent; color: #A1A1A9; font-family: inherit; font-size: 14px; font-weight: 500">Rajnandgaon</button>
+      </div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 14px">
+      <h2 style="margin: 0 0 4px; font-size: 20px; font-weight: 600">Feedback</h2>
+      <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 20px; background: #1E1E22">
+        <div style="height: 120px; border-radius: 14px; background: linear-gradient(90deg, #232328 0%, #2C2C32 50%, #232328 100%)"></div>
+        <div style="height: 14px; width: 60%; border-radius: 7px; background: #2A2A30"></div>
+        <div style="height: 12px; width: 35%; border-radius: 6px; background: #2A2A30"></div>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: rgba(30,30,34,0.92); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 12px 32px rgba(0,0,0,0.5)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#30D158" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+        <span style="font-size: 14px; font-weight: 600">Documents uploaded</span>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 20px; border-radius: 20px; background: #1E1E22; text-align: center">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#A1A1A9" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg>
+        <span style="font-size: 15px; font-weight: 600">No trips yet</span>
+        <span style="font-size: 13px; color: #A1A1A9">Your bookings will appear here.</span>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+<div class="label">Website · Home</div>
+<div class="board">
+<div style="min-height: 1560px; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+
+  <nav style="position: sticky; top: 0; z-index: 2; background: rgba(11,11,13,0.72); backdrop-filter: blur(20px) saturate(180%); box-shadow: inset 0 -1px 0 rgba(255,255,255,0.06)">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap">
+      <a href="#top" style="font-family: 'Syncopate', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 0.32em">PARADISE</a>
+      <div style="display: flex; align-items: center; gap: 28px; font-size: 15px; font-weight: 500">
+        <a href="#fleet">Fleet</a>
+        <a href="#how">How it works</a>
+        <a href="#app">Get the app</a>
+        <a href="#signin" style="height: 36px; padding: 0 16px; border-radius: 999px; background: #F5F5F7; color: #111114; display: flex; align-items: center; font-weight: 600">Sign in</a>
+      </div>
+    </div>
+  </nav>
+
+  <header id="top" style="max-width: 1200px; margin: 0 auto; padding: 72px 24px 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 48px">
+    <div style="flex: 1 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+      <span style="font-size: 13px; font-weight: 600; color: #F2B544">Self-drive in Bhilai, Durg and Rajnandgaon</span>
+      <h1 style="margin: 0; font-size: 64px; line-height: 68px; font-weight: 700; letter-spacing: -0.035em">Your car is ready<br>when you are.</h1>
+      <p style="margin: 0; max-width: 460px; font-size: 18px; line-height: 28px; color: #A1A1A9">Fourteen well-kept cars, clear prices with GST shown upfront, and a team that checks every booking personally.</p>
+    </div>
+    <div style="flex: 1 1 520px; min-width: 0; height: 360px; border-radius: 32px; background: radial-gradient(120% 90% at 50% 100%, #2A2620 0%, #151518 55%, #111114 100%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 36px; box-sizing: border-box">
+      <svg viewBox="0 0 320 120" width="88%" role="img" aria-label="Mahindra Scorpio N, side view"><defs><linearGradient id="hb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#hb)" stroke="rgba(255,255,255,0.22)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><path d="M30 70 L300 70" stroke="rgba(255,255,255,0.10)" stroke-width="0.8"></path><path d="M291 60 L304 62" stroke="#F2B544" stroke-width="2.5" stroke-linecap="round"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="78" cy="90" r="7" fill="#45454D"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="7" fill="#45454D"></circle></svg>
+    </div>
+  </header>
+
+  <section style="max-width: 1200px; margin: 0 auto; padding: 0 24px">
+    <form style="display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; padding: 8px; border-radius: 22px; background: #151518; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 24px 60px rgba(0,0,0,0.45)">
+      <label style="flex: 1 1 200px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 18px; border-radius: 16px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">City
+        <select style="border: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 16px; font-weight: 600; padding: 0"><option>Bhilai</option><option>Durg</option><option>Rajnandgaon</option></select>
+      </label>
+      <label style="flex: 1 1 200px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 18px; border-radius: 16px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">Pickup
+        <input value="Tue 1 Dec, 10:00" style="border: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 16px; font-weight: 600; padding: 0">
+      </label>
+      <label style="flex: 1 1 200px; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 18px; border-radius: 16px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">Return
+        <input value="Thu 3 Dec, 10:00" style="border: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 16px; font-weight: 600; padding: 0">
+      </label>
+      <button type="submit" style="flex: 0 1 200px; min-height: 64px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Find a car</button>
+    </form>
+  </section>
+
+  <section id="fleet" style="max-width: 1200px; margin: 0 auto; padding: 88px 24px 0; display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h2 style="margin: 0; font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em">Popular in Bhilai</h2>
+        <p style="margin: 0; font-size: 16px; color: #A1A1A9">Available for your dates. Prices per day, before GST.</p>
+      </div>
+      <a href="#fleet" style="font-size: 15px; font-weight: 600; color: #F2B544">See all 14 cars</a>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px">
+
+      <article style="border-radius: 24px; background: #151518; overflow: hidden; display: flex; flex-direction: column">
+        <div style="height: 200px; background: radial-gradient(100% 80% at 50% 100%, #26231E 0%, #18181B 70%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 22px; box-sizing: border-box">
+          <svg viewBox="0 0 320 120" width="82%" role="img" aria-label="Scorpio N"><defs><linearGradient id="c1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#c1)" stroke="rgba(255,255,255,0.2)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle></svg>
+        </div>
+        <div style="padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; justify-content: space-between; gap: 12px">
+            <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Mahindra</span><h3 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Scorpio N</h3></div>
+            <div style="text-align: right"><div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums">₹5,500</div><div style="font-size: 13px; color: #A1A1A9">per day</div></div>
+          </div>
+          <div style="display: flex; gap: 16px; font-size: 13px; font-weight: 500; color: #A1A1A9"><span>7 seats</span><span>Manual</span><span>Diesel</span></div>
+        </div>
+      </article>
+
+      <article style="border-radius: 24px; background: #151518; overflow: hidden; display: flex; flex-direction: column">
+        <div style="height: 200px; background: radial-gradient(100% 80% at 50% 100%, #26231E 0%, #18181B 70%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 22px; box-sizing: border-box">
+          <svg viewBox="0 0 320 120" width="82%" role="img" aria-label="XUV 700"><defs><linearGradient id="c2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5A5A62"></stop><stop offset="1" stop-color="#202024"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M16 86 L20 68 Q24 58 38 55 L96 49 L124 30 Q132 24 146 24 L226 24 Q240 24 250 32 L270 49 L296 54 Q308 57 308 68 L308 86 Q308 92 301 92 L24 92 Q16 92 16 86Z" fill="url(#c2)" stroke="rgba(255,255,255,0.2)" stroke-width="0.8"></path><path d="M112 49 L134 32 L180 32 L180 49Z" fill="#0D0D10"></path><path d="M188 32 L230 32 Q238 32 244 38 L256 49 L188 49Z" fill="#0D0D10"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="252" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle></svg>
+        </div>
+        <div style="padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; justify-content: space-between; gap: 12px">
+            <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Mahindra</span><h3 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">XUV 700 AX7</h3></div>
+            <div style="text-align: right"><div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums">₹7,000</div><div style="font-size: 13px; color: #A1A1A9">per day</div></div>
+          </div>
+          <div style="display: flex; gap: 16px; font-size: 13px; font-weight: 500; color: #A1A1A9"><span>7 seats</span><span>Manual</span><span>Diesel</span></div>
+        </div>
+      </article>
+
+      <article style="border-radius: 24px; background: #151518; overflow: hidden; display: flex; flex-direction: column">
+        <div style="height: 200px; background: radial-gradient(100% 80% at 50% 100%, #26231E 0%, #18181B 70%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 22px; box-sizing: border-box">
+          <svg viewBox="0 0 320 120" width="78%" role="img" aria-label="Creta"><defs><linearGradient id="c3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A6A72"></stop><stop offset="1" stop-color="#26262B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="135" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M22 86 L26 68 Q30 59 44 56 L100 50 L130 33 Q138 28 152 28 L218 28 Q232 28 242 35 L264 50 L292 55 Q304 58 304 68 L304 86 Q304 92 297 92 L29 92 Q22 92 22 86Z" fill="url(#c3)" stroke="rgba(255,255,255,0.2)" stroke-width="0.8"></path><path d="M118 50 L138 35 L180 35 L180 50Z" fill="#0D0D10"></path><path d="M188 35 L224 35 Q232 35 238 40 L250 50 L188 50Z" fill="#0D0D10"></path><circle cx="82" cy="90" r="16" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="248" cy="90" r="16" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle></svg>
+        </div>
+        <div style="padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px">
+          <div style="display: flex; justify-content: space-between; gap: 12px">
+            <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Hyundai</span><h3 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Creta</h3></div>
+            <div style="text-align: right"><div style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums">₹4,500</div><div style="font-size: 13px; color: #A1A1A9">per day</div></div>
+          </div>
+          <div style="display: flex; gap: 16px; font-size: 13px; font-weight: 500; color: #A1A1A9"><span>5 seats</span><span>Manual</span><span>Diesel</span></div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section id="how" style="max-width: 1200px; margin: 0 auto; padding: 96px 24px 0; display: flex; flex-direction: column; gap: 28px">
+    <h2 style="margin: 0; font-size: 34px; line-height: 40px; font-weight: 700; letter-spacing: -0.02em">Booked in three steps</h2>
+    <ol style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px">
+      <li style="padding: 28px; border-radius: 24px; background: #151518; display: flex; flex-direction: column; gap: 10px"><span style="font-size: 15px; font-weight: 700; color: #F2B544">1</span><h3 style="margin: 0; font-size: 20px; font-weight: 600">Choose dates and upload your licence</h3><p style="margin: 0; font-size: 15px; line-height: 23px; color: #A1A1A9">The car is held for you while we review. Nothing is charged yet.</p></li>
+      <li style="padding: 28px; border-radius: 24px; background: #151518; display: flex; flex-direction: column; gap: 10px"><span style="font-size: 15px; font-weight: 700; color: #F2B544">2</span><h3 style="margin: 0; font-size: 20px; font-weight: 600">We approve, usually within two hours</h3><p style="margin: 0; font-size: 15px; line-height: 23px; color: #A1A1A9">You get a notification the moment your booking is approved.</p></li>
+      <li style="padding: 28px; border-radius: 24px; background: #151518; display: flex; flex-direction: column; gap: 10px"><span style="font-size: 15px; font-weight: 700; color: #F2B544">3</span><h3 style="margin: 0; font-size: 20px; font-weight: 600">Pay by UPI, card or net banking</h3><p style="margin: 0; font-size: 15px; line-height: 23px; color: #A1A1A9">Your car is confirmed. The deposit comes back after the trip.</p></li>
+    </ol>
+  </section>
+
+  <footer style="max-width: 1200px; margin: 0 auto; padding: 96px 24px 48px; display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; font-size: 14px; color: #8A8A93">
+    <span style="font-family: 'Syncopate', sans-serif; font-weight: 700; letter-spacing: 0.32em; color: #F5F5F7">PARADISE</span>
+    <span>Bhilai · Durg · Rajnandgaon</span>
+    <span>Terms · Privacy · Support</span>
+  </footer>
+</div>
+</div>
+<div class="label">Website · Car detail</div>
+<div class="board">
+<div style="min-height: 1120px; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+
+  <nav style="background: rgba(11,11,13,0.72); backdrop-filter: blur(20px) saturate(180%); box-shadow: inset 0 -1px 0 rgba(255,255,255,0.06)">
+    <div style="max-width: 1200px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap">
+      <a href="#top" style="font-family: 'Syncopate', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 0.32em">PARADISE</a>
+      <div style="display: flex; align-items: center; gap: 28px; font-size: 15px; font-weight: 500">
+        <a href="#fleet" style="color: #F2B544">Fleet</a>
+        <a href="#trips">My trips</a>
+        <a href="#account" aria-label="Account" style="width: 36px; height: 36px; border-radius: 999px; background: #26262B; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700">R</a>
+      </div>
+    </div>
+  </nav>
+
+  <main style="max-width: 1200px; margin: 0 auto; padding: 28px 24px 64px; display: flex; flex-direction: column; gap: 24px">
+    <a href="#fleet" style="display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 500; color: #A1A1A9"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg>All cars</a>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start">
+      <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 32px">
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <div style="height: 420px; border-radius: 28px; background: radial-gradient(110% 80% at 50% 100%, #2A2620 0%, #161619 60%, #111114 100%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 44px; box-sizing: border-box">
+            <svg viewBox="0 0 320 120" width="80%" role="img" aria-label="Mahindra Scorpio N, side view"><defs><linearGradient id="d1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#d1)" stroke="rgba(255,255,255,0.22)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><path d="M30 70 L300 70" stroke="rgba(255,255,255,0.10)" stroke-width="0.8"></path><path d="M291 60 L304 62" stroke="#F2B544" stroke-width="2.5" stroke-linecap="round"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="78" cy="90" r="7" fill="#45454D"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="7" fill="#45454D"></circle></svg>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+            <button type="button" aria-label="Photo 1, side" style="height: 84px; border: 0; border-radius: 16px; background: #1E1E22; box-shadow: inset 0 0 0 2px #F2B544"></button>
+            <button type="button" aria-label="Photo 2, front" style="height: 84px; border: 0; border-radius: 16px; background: #18181B"></button>
+            <button type="button" aria-label="Photo 3, interior" style="height: 84px; border: 0; border-radius: 16px; background: #18181B"></button>
+            <button type="button" aria-label="Photo 4, boot" style="height: 84px; border: 0; border-radius: 16px; background: #18181B"></button>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 10px">
+          <span style="font-size: 15px; color: #A1A1A9">Mahindra · SUV</span>
+          <h1 style="margin: 0; font-size: 48px; line-height: 52px; font-weight: 700; letter-spacing: -0.03em">Scorpio N</h1>
+          <p style="margin: 0; max-width: 560px; font-size: 17px; line-height: 26px; color: #A1A1A9">A tall, confident seven-seater with a commanding driving position, built for family trips and long highway days.</p>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+          <div style="padding: 18px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Seats</span><span style="font-size: 18px; font-weight: 600">7</span></div>
+          <div style="padding: 18px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Gearbox</span><span style="font-size: 18px; font-weight: 600">Manual</span></div>
+          <div style="padding: 18px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Fuel</span><span style="font-size: 18px; font-weight: 600">Diesel</span></div>
+          <div style="padding: 18px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 4px"><span style="font-size: 13px; color: #A1A1A9">Deposit</span><span style="font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums">₹5,000</span></div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 14px">
+          <h2 style="margin: 0; font-size: 22px; font-weight: 600">Included</h2>
+          <ul style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; font-size: 16px; color: #D4D4DA">
+            <li style="display: flex; gap: 10px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Commanding driving view</li>
+            <li style="display: flex; gap: 10px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>AdrenoX connected car tech</li>
+            <li style="display: flex; gap: 10px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Cleaned and inspected before every trip</li>
+            <li style="display: flex; gap: 10px; align-items: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>Free cancellation until 24 h before</li>
+          </ul>
+        </div>
+      </div>
+
+      <aside style="flex: 1 1 340px; min-width: 0; padding: 24px; border-radius: 28px; background: #151518; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06), 0 24px 60px rgba(0,0,0,0.45); display: flex; flex-direction: column; gap: 18px">
+        <div style="display: flex; align-items: baseline; gap: 6px"><span style="font-size: 32px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums">₹5,500</span><span style="font-size: 15px; color: #A1A1A9">per day</span></div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+          <label style="display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">Pickup<input value="Tue 1 Dec, 10:00" style="border: 0; padding: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 15px; font-weight: 600"></label>
+          <label style="display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: #1E1E22; font-size: 12px; font-weight: 600; color: #A1A1A9">Return<input value="Thu 3 Dec, 10:00" style="border: 0; padding: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 15px; font-weight: 600"></label>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #30D158"><span style="width: 8px; height: 8px; border-radius: 999px; background: #30D158"></span>Available for these dates</div>
+        <dl style="margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 15px">
+          <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">₹5,500 × 2 days</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹11,000</dd></div>
+          <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">GST 18%</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹1,980</dd></div>
+          <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">Refundable deposit</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹5,000</dd></div>
+          <div style="height: 1px; background: rgba(255,255,255,0.08)"></div>
+          <div style="display: flex; justify-content: space-between; font-size: 17px; font-weight: 700"><dt>Total</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹17,980</dd></div>
+        </dl>
+        <button type="button" style="height: 54px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Request booking</button>
+        <p style="margin: 0; font-size: 13px; line-height: 19px; color: #A1A1A9; text-align: center">No payment now. We check your licence first, then you pay to confirm.</p>
+      </aside>
+    </div>
+  </main>
+</div>
+</div>
+<div class="label">Android app</div>
+<div class="phones">
+<div class="phone"><div class="frame">
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <div style="padding: 52px 20px 0; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <div style="display: flex; flex-direction: column; gap: 2px">
+        <span style="font-size: 14px; color: #A1A1A9">Good evening</span>
+        <button type="button" style="display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: #F5F5F7; font-family: inherit; font-size: 24px; font-weight: 700; letter-spacing: -0.02em">Bhilai<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#A1A1A9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
+      </div>
+      <button type="button" aria-label="Notifications" style="width: 44px; height: 44px; border: 0; border-radius: 999px; background: #1E1E22; color: #F5F5F7; display: flex; align-items: center; justify-content: center; position: relative"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"></path><path d="M10 20a2 2 0 0 0 4 0"></path></svg><span style="position: absolute; top: 10px; right: 11px; width: 8px; height: 8px; border-radius: 999px; background: #F2B544; box-shadow: 0 0 0 2px #1E1E22"></span></button>
+    </div>
+
+    <button type="button" style="display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; border: 0; border-radius: 18px; background: #1E1E22; color: #F5F5F7; font-family: inherit; text-align: left">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A1A1A9" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg>
+      <span style="flex: 1; display: flex; flex-direction: column"><span style="font-size: 15px; font-weight: 600">Tue 1 Dec – Thu 3 Dec</span><span style="font-size: 13px; color: #A1A1A9">10:00 · 2 days</span></span>
+      <span style="font-size: 14px; font-weight: 600; color: #F2B544">Change</span>
+    </button>
+
+    <div style="display: flex; gap: 8px">
+      <span style="height: 34px; padding: 0 14px; border-radius: 999px; background: #F5F5F7; color: #111114; display: flex; align-items: center; font-size: 14px; font-weight: 600">All</span>
+      <span style="height: 34px; padding: 0 14px; border-radius: 999px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500">SUV</span>
+      <span style="height: 34px; padding: 0 14px; border-radius: 999px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500">Hatchback</span>
+      <span style="height: 34px; padding: 0 14px; border-radius: 999px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500">Sedan</span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em">Featured</h2><a href="#all" style="font-size: 14px; font-weight: 600">See all</a></div>
+      <div style="border-radius: 24px; background: #151518; overflow: hidden">
+        <div style="height: 168px; background: radial-gradient(100% 85% at 50% 100%, #2A2620 0%, #18181B 70%); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 18px; box-sizing: border-box; position: relative">
+          <span style="position: absolute; top: 14px; left: 14px; height: 26px; padding: 0 10px; border-radius: 999px; background: rgba(48,209,88,0.16); color: #30D158; display: flex; align-items: center; font-size: 12px; font-weight: 600">Available</span>
+          <svg viewBox="0 0 320 120" width="86%" role="img" aria-label="Scorpio N"><defs><linearGradient id="ah1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#ah1)" stroke="rgba(255,255,255,0.22)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><path d="M291 60 L304 62" stroke="#F2B544" stroke-width="2.5" stroke-linecap="round"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle></svg>
+        </div>
+        <div style="padding: 16px 18px 18px; display: flex; justify-content: space-between; align-items: flex-end">
+          <div style="display: flex; flex-direction: column; gap: 4px"><span style="font-size: 18px; font-weight: 700; letter-spacing: -0.01em">Scorpio N</span><span style="font-size: 13px; color: #A1A1A9">7 seats · Manual · Diesel</span></div>
+          <div style="text-align: right"><div style="font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums">₹5,500</div><div style="font-size: 12px; color: #A1A1A9">per day</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 4px">
+      <h2 style="margin: 0 0 8px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em">Popular in Bhilai</h2>
+      <div style="display: flex; align-items: center; gap: 14px; padding: 10px 0">
+        <div style="width: 76px; height: 56px; border-radius: 14px; background: #1E1E22; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 320 120" width="64" aria-hidden="true"><path d="M22 86 L26 68 Q30 59 44 56 L100 50 L130 33 Q138 28 152 28 L218 28 Q232 28 242 35 L264 50 L292 55 Q304 58 304 68 L304 86 Q304 92 297 92 L29 92 Q22 92 22 86Z" fill="#4A4A52"></path><circle cx="82" cy="90" r="16" fill="#0B0B0D"></circle><circle cx="248" cy="90" r="16" fill="#0B0B0D"></circle></svg></div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">Creta</span><span style="font-size: 13px; color: #A1A1A9">5 seats · Diesel</span></div>
+        <span style="font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums">₹4,500</span>
+      </div>
+      <div style="height: 1px; margin-left: 90px; background: rgba(255,255,255,0.06)"></div>
+      <div style="display: flex; align-items: center; gap: 14px; padding: 10px 0">
+        <div style="width: 76px; height: 56px; border-radius: 14px; background: #1E1E22; display: flex; align-items: center; justify-content: center"><svg viewBox="0 0 320 120" width="64" aria-hidden="true"><path d="M16 86 L20 68 Q24 58 38 55 L96 49 L124 30 Q132 24 146 24 L226 24 Q240 24 250 32 L270 49 L296 54 Q308 57 308 68 L308 86 Q308 92 301 92 L24 92 Q16 92 16 86Z" fill="#5A5A62"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D"></circle><circle cx="252" cy="90" r="17" fill="#0B0B0D"></circle></svg></div>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">Innova Crysta</span><span style="font-size: 13px; color: #A1A1A9">7 seats · Diesel</span></div>
+        <span style="font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums">₹4,500</span>
+      </div>
+    </div>
+  </div>
+
+  <nav aria-label="Main" style="position: absolute; left: 12px; right: 12px; bottom: 16px; height: 68px; border-radius: 26px; background: rgba(30,30,34,0.78); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08), 0 16px 40px rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: space-around">
+    <a href="#home" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; color: #F2B544"><span style="width: 52px; height: 30px; border-radius: 999px; background: rgba(242,181,68,0.16); display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5h-6v5H5.5A1.5 1.5 0 0 1 4 19z"></path></svg></span>Home</a>
+    <a href="#explore" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: #A1A1A9"><span style="height: 30px; display: flex; align-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg></span>Explore</a>
+    <a href="#trips" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: #A1A1A9"><span style="height: 30px; display: flex; align-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"></rect><path d="M3.5 10h17M8 3v4M16 3v4"></path></svg></span>Trips</a>
+    <a href="#assistant" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: #A1A1A9"><span style="height: 30px; display: flex; align-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"></path></svg></span>Assistant</a>
+    <a href="#profile" style="display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; color: #A1A1A9"><span style="height: 30px; display: flex; align-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"></circle><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"></path></svg></span>Profile</a>
+  </nav>
+</div>
+</div><span>Home</span></div>
+<div class="phone"><div class="frame">
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <div style="height: 330px; background: radial-gradient(110% 80% at 50% 100%, #2A2620 0%, #161619 62%, #111114 100%); position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 44px; box-sizing: border-box">
+    <button type="button" aria-label="Back" style="position: absolute; top: 48px; left: 16px; width: 44px; height: 44px; border: 0; border-radius: 999px; background: rgba(30,30,34,0.72); backdrop-filter: blur(16px); color: #F5F5F7; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></button>
+    <button type="button" aria-label="Save to favourites" style="position: absolute; top: 48px; right: 16px; width: 44px; height: 44px; border: 0; border-radius: 999px; background: rgba(30,30,34,0.72); backdrop-filter: blur(16px); color: #F5F5F7; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"></path></svg></button>
+    <svg viewBox="0 0 320 120" width="90%" role="img" aria-label="Mahindra Scorpio N, side view"><defs><linearGradient id="ac1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4A4A52"></stop><stop offset="1" stop-color="#17171B"></stop></linearGradient></defs><ellipse cx="165" cy="104" rx="140" ry="7" fill="rgba(0,0,0,0.55)"></ellipse><path d="M18 86 L22 66 Q26 56 40 53 L92 47 L122 27 Q130 21 144 21 L222 21 Q236 21 245 29 L266 47 L294 52 Q306 55 307 66 L307 86 Q307 92 300 92 L26 92 Q18 92 18 86Z" fill="url(#ac1)" stroke="rgba(255,255,255,0.22)" stroke-width="0.8"></path><path d="M110 47 L132 29 L178 29 L178 47Z" fill="#0D0D10"></path><path d="M186 29 L226 29 Q234 29 240 35 L252 47 L186 47Z" fill="#0D0D10"></path><path d="M291 60 L304 62" stroke="#F2B544" stroke-width="2.5" stroke-linecap="round"></path><circle cx="78" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="78" cy="90" r="7" fill="#45454D"></circle><circle cx="250" cy="90" r="17" fill="#0B0B0D" stroke="#2E2E34" stroke-width="4"></circle><circle cx="250" cy="90" r="7" fill="#45454D"></circle></svg>
+    <div style="position: absolute; bottom: 16px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px" aria-label="Photo 1 of 4">
+      <span style="width: 18px; height: 6px; border-radius: 999px; background: #F5F5F7"></span><span style="width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.3)"></span><span style="width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.3)"></span><span style="width: 6px; height: 6px; border-radius: 999px; background: rgba(255,255,255,0.3)"></span>
+    </div>
+  </div>
+
+  <div style="padding: 22px 20px 0; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-direction: column; gap: 6px">
+      <span style="font-size: 14px; color: #A1A1A9">Mahindra · SUV</span>
+      <h1 style="margin: 0; font-size: 32px; line-height: 36px; font-weight: 700; letter-spacing: -0.03em">Scorpio N</h1>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px">
+      <div style="padding: 14px; border-radius: 18px; background: #151518; display: flex; flex-direction: column; gap: 8px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"></circle><path d="M3.5 19c.9-3 3-4.5 5.5-4.5s4.6 1.5 5.5 4.5M16 5.5a3 3 0 0 1 0 5.5M18 14.8c1.3.6 2.1 1.9 2.5 4.2"></path></svg><span style="font-size: 15px; font-weight: 600">7 seats</span></div>
+      <div style="padding: 14px; border-radius: 18px; background: #151518; display: flex; flex-direction: column; gap: 8px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2"></circle><circle cx="12" cy="6" r="2"></circle><circle cx="18" cy="6" r="2"></circle><circle cx="6" cy="18" r="2"></circle><circle cx="12" cy="18" r="2"></circle><path d="M6 8v8M12 8v8M18 8v4H6"></path></svg><span style="font-size: 15px; font-weight: 600">Manual</span></div>
+      <div style="padding: 14px; border-radius: 18px; background: #151518; display: flex; flex-direction: column; gap: 8px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F2B544" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h7A1.5 1.5 0 0 1 15 5.5V20M4 20h12M7 8h6M15 10h2a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 0 3 0V8l-2.5-2.5"></path></svg><span style="font-size: 15px; font-weight: 600">Diesel</span></div>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 18px; font-weight: 700">Availability</h2><span style="font-size: 13px; color: #A1A1A9">December</span></div>
+      <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; text-align: center; font-size: 12px; color: #8A8A93">
+        <span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums">
+        <span style="height: 36px; display: flex; align-items: center; justify-content: center; color: #8A8A93; text-decoration: line-through">30</span>
+        <span style="height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 12px 0 0 12px; background: #F2B544; color: #1A1206">1</span>
+        <span style="height: 36px; display: flex; align-items: center; justify-content: center; background: rgba(242,181,68,0.18)">2</span>
+        <span style="height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 0 12px 12px 0; background: #F2B544; color: #1A1206">3</span>
+        <span style="height: 36px; display: flex; align-items: center; justify-content: center">4</span>
+        <span style="height: 36px; display: flex; align-items: center; justify-content: center; color: #8A8A93; text-decoration: line-through">5</span>
+        <span style="height: 36px; display: flex; align-items: center; justify-content: center; color: #8A8A93; text-decoration: line-through">6</span>
+      </div>
+      <span style="font-size: 12px; color: #8A8A93">Crossed-out days are already booked.</span>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 20px 30px; background: rgba(21,21,24,0.86); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: space-between; gap: 16px">
+    <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums">₹5,500<span style="font-size: 14px; font-weight: 500; color: #A1A1A9"> /day</span></span><span style="font-size: 13px; color: #A1A1A9">₹12,980 for 2 days incl. GST</span></div>
+    <button type="button" style="height: 52px; padding: 0 26px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Choose dates</button>
+  </div>
+</div>
+</div><span>Car detail</span></div>
+<div class="phone"><div class="frame">
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <div style="height: 300px; background: radial-gradient(110% 80% at 50% 100%, #2A2620 0%, #161619 62%, #111114 100%); opacity: 0.35"></div>
+  <div style="position: absolute; inset: 0; background: rgba(0,0,0,0.5)"></div>
+
+  <section aria-label="Your trip" style="position: absolute; left: 0; right: 0; bottom: 0; height: 724px; border-radius: 28px 28px 0 0; background: #151518; box-shadow: 0 -12px 40px rgba(0,0,0,0.5); padding: 10px 20px 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px">
+    <div style="align-self: center; width: 40px; height: 5px; border-radius: 999px; background: rgba(255,255,255,0.22)"></div>
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <h2 style="margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em">Your trip</h2>
+      <span style="font-size: 14px; color: #A1A1A9">Scorpio N</span>
+    </div>
+
+    <div style="border-radius: 20px; background: #1E1E22; overflow: hidden">
+      <button type="button" style="width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 0; background: transparent; color: #F5F5F7; font-family: inherit; text-align: left">
+        <span style="width: 10px; height: 10px; border-radius: 999px; background: #F2B544"></span>
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; font-weight: 600; color: #A1A1A9">Pickup</span><span style="font-size: 16px; font-weight: 600">Tue 1 Dec · 10:00</span></span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8A8A93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </button>
+      <div style="height: 1px; margin-left: 40px; background: rgba(255,255,255,0.06)"></div>
+      <button type="button" style="width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 0; background: transparent; color: #F5F5F7; font-family: inherit; text-align: left">
+        <span style="width: 10px; height: 10px; border-radius: 999px; box-shadow: inset 0 0 0 2px #F2B544"></span>
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 12px; font-weight: 600; color: #A1A1A9">Return</span><span style="font-size: 16px; font-weight: 600">Thu 3 Dec · 10:00</span></span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8A8A93" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+      </button>
+    </div>
+
+    <div style="display: flex; gap: 8px; overflow: hidden">
+      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500; color: #A1A1A9">09:00</span>
+      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #F5F5F7; color: #111114; display: flex; align-items: center; font-size: 14px; font-weight: 700">10:00</span>
+      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500; color: #A1A1A9">11:00</span>
+      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500; color: #A1A1A9">12:00</span>
+      <span style="flex: none; height: 40px; padding: 0 14px; border-radius: 12px; background: #1E1E22; display: flex; align-items: center; font-size: 14px; font-weight: 500; color: #A1A1A9">13:00</span>
+    </div>
+
+    <dl style="margin: 0; display: flex; flex-direction: column; gap: 10px; font-size: 15px">
+      <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">₹5,500 × 2 days</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹11,000</dd></div>
+      <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">GST 18%</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹1,980</dd></div>
+      <div style="display: flex; justify-content: space-between"><dt style="color: #A1A1A9">Refundable deposit</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹5,000</dd></div>
+      <div style="height: 1px; background: rgba(255,255,255,0.08)"></div>
+      <div style="display: flex; justify-content: space-between; font-size: 18px; font-weight: 700"><dt>Total</dt><dd style="margin: 0; font-variant-numeric: tabular-nums">₹17,980</dd></div>
+    </dl>
+
+    <a href="#documents" style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; background: rgba(48,209,88,0.10); color: #F5F5F7">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#30D158" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"></path><path d="M8.8 12l2.2 2.2 4.2-4.4"></path></svg>
+      <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Documents ready</span><span style="font-size: 13px; color: #A1A1A9">Driving licence · Aadhaar</span></span>
+    </a>
+
+    <label style="display: flex; gap: 12px; align-items: flex-start; font-size: 14px; line-height: 20px; color: #A1A1A9">
+      <input type="checkbox" checked style="width: 20px; height: 20px; margin: 0; accent-color: #F2B544">
+      I agree to the rental terms and the cancellation policy.
+    </label>
+
+    <div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px">
+      <button type="button" style="height: 54px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700">Request booking</button>
+      <span style="font-size: 13px; color: #A1A1A9; text-align: center">No payment now. We review within 2 hours.</span>
+    </div>
+  </section>
+</div>
+</div><span>Dates & price</span></div>
+<div class="phone"><div class="frame">
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0B0B0D; color: #F5F5F7; font-family: 'Plus Jakarta Sans', system-ui, sans-serif">
+  <div style="padding: 48px 20px 0; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; align-items: center; gap: 8px">
+      <button type="button" aria-label="Back" style="width: 44px; height: 44px; margin-left: -10px; border: 0; border-radius: 999px; background: transparent; color: #F5F5F7; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></button>
+      <span style="font-size: 15px; color: #A1A1A9">Booking PCR100001</span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <span style="align-self: flex-start; height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(242,181,68,0.16); color: #F2B544; display: flex; align-items: center; font-size: 13px; font-weight: 600">Approved · pay to confirm</span>
+      <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.02em">Your Scorpio N is approved</h1>
+      <p style="margin: 0; font-size: 15px; line-height: 22px; color: #A1A1A9">Pay within <span style="color: #F5F5F7; font-weight: 600; font-variant-numeric: tabular-nums">1 h 42 min</span> to keep the car. After that it is released.</p>
+    </div>
+
+    <ol aria-label="Booking progress" style="margin: 0; padding: 16px; list-style: none; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 0">
+      <li style="display: flex; gap: 14px; align-items: stretch">
+        <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 22px; height: 22px; border-radius: 999px; background: #30D158; display: flex; align-items: center; justify-content: center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#0B0B0D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><span style="flex: 1; width: 2px; min-height: 14px; background: #30D158"></span></div>
+        <div style="padding-bottom: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Requested</span><span style="font-size: 13px; color: #A1A1A9">Fri 20 Nov, 19:05</span></div>
+      </li>
+      <li style="display: flex; gap: 14px; align-items: stretch">
+        <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 22px; height: 22px; border-radius: 999px; background: #30D158; display: flex; align-items: center; justify-content: center"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#0B0B0D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span><span style="flex: 1; width: 2px; min-height: 14px; background: rgba(255,255,255,0.12)"></span></div>
+        <div style="padding-bottom: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600">Approved by Paradise</span><span style="font-size: 13px; color: #A1A1A9">Fri 20 Nov, 19:32 · documents checked</span></div>
+      </li>
+      <li style="display: flex; gap: 14px; align-items: stretch">
+        <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 22px; height: 22px; border-radius: 999px; box-shadow: inset 0 0 0 2px #F2B544"></span><span style="flex: 1; width: 2px; min-height: 14px; background: rgba(255,255,255,0.12)"></span></div>
+        <div style="padding-bottom: 14px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600; color: #F2B544">Payment</span><span style="font-size: 13px; color: #A1A1A9">Waiting for you</span></div>
+      </li>
+      <li style="display: flex; gap: 14px; align-items: stretch">
+        <div style="display: flex; flex-direction: column; align-items: center"><span style="width: 22px; height: 22px; border-radius: 999px; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.18)"></span></div>
+        <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 15px; font-weight: 600; color: #A1A1A9">Pickup</span><span style="font-size: 13px; color: #8A8A93">Tue 1 Dec, 10:00 · Bhilai</span></div>
+      </li>
+    </ol>
+
+    <div style="padding: 16px; border-radius: 20px; background: #151518; display: flex; flex-direction: column; gap: 12px">
+      <span style="font-size: 15px; font-weight: 600">Pay with</span>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+        <span style="height: 48px; border-radius: 14px; background: #1E1E22; box-shadow: inset 0 0 0 1.5px #F2B544; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600">UPI</span>
+        <span style="height: 48px; border-radius: 14px; background: #1E1E22; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #A1A1A9">Card</span>
+        <span style="height: 48px; border-radius: 14px; background: #1E1E22; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; color: #A1A1A9">Net banking</span>
+      </div>
+      <span style="font-size: 12px; color: #8A8A93">Secured by Razorpay. ₹5,000 deposit is refunded after the trip.</span>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 20px 30px; background: rgba(21,21,24,0.86); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 8px">
+    <button type="button" style="height: 54px; border: 0; border-radius: 16px; background: #F2B544; color: #1A1206; font-family: inherit; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums">Pay ₹17,980</button>
+    <button type="button" style="height: 36px; border: 0; background: transparent; color: #FF6961; font-family: inherit; font-size: 14px; font-weight: 600">Cancel booking</button>
+  </div>
+</div>
+</div><span>Trip status & pay</span></div>
+</div>
+</div>
+</body>
+</html>

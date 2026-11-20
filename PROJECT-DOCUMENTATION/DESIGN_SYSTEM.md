@@ -1,6 +1,6 @@
 # Paradise design system
 
-**Draft v1**, 20 Nov 2026, waiting for owner approval (UI_PLAN U-01). Visual reference: https://claude.ai/artifact/WV3XPRARP8q2sdsaEvLKLG.
+**Draft v1**, 20 Nov 2026, waiting for owner approval (UI_PLAN U-01). Visual reference: `design-preview/index.html` (open in a browser).
 
 The website (`PARADISE-WEB`) and the app (`PARADISE-ANDROID`) share these values. Each platform follows its own interaction patterns:
 - **Website:** hover states, a sticky price card.

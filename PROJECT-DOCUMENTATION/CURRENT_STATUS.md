@@ -7,7 +7,7 @@
 | | |
 |---|---|
 | **Active project** | **ALL: UI/UX redesign** (website + Android), plan in [UI_PLAN.md](UI_PLAN.md) |
-| **Task in progress** | **U-01**: the owner reviews the design direction preview (https://claude.ai/artifact/WV3XPRARP8q2sdsaEvLKLG). Website UI audited (7 pages, desktop + phone); the design system is drafted in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). No app or website code changed yet |
+| **Task in progress** | **U-01**: the owner reviews the design direction preview (`PROJECT-DOCUMENTATION/design-preview/index.html`). Website UI audited (7 pages, desktop + phone); the design system is drafted in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). No app or website code changed yet |
 | **Last modification** | Added UI_PLAN.md and DESIGN_SYSTEM.md. Before that: release APK built (AND-02) and the restructure committed to local `main`, which is not on GitHub yet (DOC-04) |
 | **Next task** | After approval: **U-02**, website design tokens + build-time Tailwind. Then U-03 to U-05 (website), then U-06 to U-08 (Android on the emulator, which also covers AND-03) |
 | **Waiting on the owner** | **U-01** (approve the direction) · **D-015** (the website's invented rewards/tier/rating figures) · DOC-04 (GitHub sign-in) · car photos (U-09) · credentials · OPS-01/02 |

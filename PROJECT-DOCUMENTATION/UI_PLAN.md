@@ -1,6 +1,6 @@
 # UI/UX upgrade: audit and plan
 
-Started 20 Nov 2026 (session S-06). Visual direction preview (private): https://claude.ai/artifact/WV3XPRARP8q2sdsaEvLKLG. The design rules are in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+Started 20 Nov 2026 (session S-06). Visual direction preview: open `PROJECT-DOCUMENTATION/design-preview/index.html` in a browser. The design rules are in [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
 
 **Status: plan ready, waiting for the owner to approve the direction.** No app or website code has changed yet.
 

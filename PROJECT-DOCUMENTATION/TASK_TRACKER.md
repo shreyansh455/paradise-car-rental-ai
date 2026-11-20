@@ -66,7 +66,7 @@ Last updated: 20 Nov 2026, session S-06.
 
 | ID | Task | Status | Evidence / blocker |
 |---|---|---|---|
-| U-01 | Approve the design direction | ⛔ | Waiting for the owner. Preview: https://claude.ai/artifact/WV3XPRARP8q2sdsaEvLKLG |
+| U-01 | Approve the design direction | ⛔ | Waiting for the owner. Preview: `PROJECT-DOCUMENTATION/design-preview/index.html` |
 | U-02 | Web: design tokens + build-time Tailwind (closes WEB-07) | ⬜ | After U-01 |
 | U-03 | Web: nav, phone menu, footer, both themes, plain-language copy (fixes BUG-013/014) | ⬜ | |
 | U-04 | Web: Home, Fleet, Car detail | ⬜ | |
