@@ -75,6 +75,7 @@ paradise-car-rental-ai/
 │   ├── WEB_STATUS.md · ANDROID_STATUS.md
 │   ├── ARCHITECTURE.md · PROJECT_STRUCTURE.md
 │   ├── DECISION_LOG.md · CHANGELOG.md · MIGRATION_PLAN.md
+│   ├── UI_PLAN.md · DESIGN_SYSTEM.md
 │   └── guides/                  SETUP, TESTING, SECURITY, OPERATIONS, IOS
 │
 └── DEVELOPMENT-LOGS/
