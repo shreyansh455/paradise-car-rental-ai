@@ -32,8 +32,8 @@ Last updated: 20 Nov 2026, session S-05.
 | ID | Task | Status | Evidence / blocker |
 |---|---|---|---|
 | AND-01 | All app screens and flows: sign-in (OTP, email/password, forgot), biometrics, home, search and filters, vehicle, calendar, booking, documents, payment, trips, notifications, support, assistant, profile, settings, staff tools | 🟡 | `tsc`, lint, 12/12 unit tests, expo-doctor 20/20, JS bundle builds. **Not yet run on a device or emulator** |
-| AND-02 | Build release APK (`arm64-v8a`, `x86_64`) | 🔵 | First build failed on a network drop (T-11, BUG-020); re-run in progress (T-11b) |
-| AND-03 | Install APK on emulator; smoke test sign-in → browse → book → status against the local API | ⬜ | Waits for AND-02 |
+| AND-02 | Build release APK (`arm64-v8a`, `x86_64`) | ✅ | T-11b: built and inspected (package, ABIs, signature, API URL). `PARADISE-ANDROID/android/app/build/outputs/apk/release/app-release.apk` |
+| AND-03 | Install APK on emulator; smoke test sign-in → browse → book → status against the local API | ⬜ | Next. Needs the API and the emulator running together |
 | AND-04 | End-to-end UI tests (Maestro): sign-in → book → pay | ⬜ | |
 | AND-05 | Real push notifications | ⛔ | Needs Firebase `google-services.json` + service account |
 | AND-06 | Razorpay checkout on a real device | ⛔ | Needs Razorpay test/live keys |

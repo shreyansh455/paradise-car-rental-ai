@@ -68,7 +68,7 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 - The MCP Chrome tools were not available; headless Chrome over DevTools was used instead (DOC-03).
 
 **Pending:**
-- AND-02: release APK build (re-run T-11b running; first attempt T-11 failed on network).
+- AND-02: done. APK built (T-11b) after the first attempt failed on a network drop (T-11).
 - AND-03: emulator smoke test.
 - DOC-02: done. The owner approved; committed `a6f615a` on branch `restructure-web-android-backend`.
 - DOC-04: the owner approved. `main` fast-forwarded locally; push failed because GitHub authentication on this Mac is invalid. Needs the owner to sign in.

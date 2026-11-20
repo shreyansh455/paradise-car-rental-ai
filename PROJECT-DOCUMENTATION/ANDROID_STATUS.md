@@ -62,7 +62,7 @@ The APK lands in `android/app/build/outputs/apk/release/app-release.apk`.
 | Unit tests: money, India-time maths, API client refresh/errors | ✅ 12/12 | T-08 |
 | `expo-doctor` | ✅ 20/20 | T-08 |
 | Android JS bundle (Hermes) | ✅ 4.7 MB | T-03 |
-| Release APK | 🔵 building | — |
+| Release APK | ✅ built, 57 MB, debug-signed | T-11b |
 | Runs on emulator / phone | ⬜ not yet | — |
 
 ## Needs credentials before it can be tested

@@ -1,13 +1,13 @@
 # Current status
 
-> **Updated:** 20 Nov 2026, 20:30 IST, end of session S-05
+> **Updated:** 20 Nov 2026, 21:45 IST, session S-05
 
 ## Right now
 
 | | |
 |---|---|
 | **Active project** | **ANDROID** (`PARADISE-ANDROID/`) |
-| **Task in progress** | **AND-02**: build the release APK. Gradle build re-running from `PARADISE-ANDROID/android` (arm64 + x86_64, API URL `http://192.168.29.153:4000`, 2 workers). The first attempt failed when the internet dropped (BUG-020). If this run fails too, check the connection and re-run the command in `guides/SETUP.md` |
+| **Task in progress** | None running. **AND-02 finished**: release APK built at 21:39 IST (`PARADISE-ANDROID/android/app/build/outputs/apk/release/app-release.apk`, 57 MB, points at `http://192.168.29.153:4000`) |
 | **Last modification** | Repository restructure (DOC-01): website → `PARADISE-WEB/`, app → `PARADISE-ANDROID/`, prototype → `legacy/`, docs → `PROJECT-DOCUMENTATION/`, logs → `DEVELOPMENT-LOGS/`. **Committed and merged into local `main`** (`a6f615a`). **Not on GitHub yet**: the push needs the owner to sign in to GitHub on this Mac (DOC-04) |
 | **Next task** | **AND-03**: when the build finishes, install the APK on the emulator and smoke-test sign-in → browse → book against the local API. Record as T-12 in `DEVELOPMENT-LOGS/TESTING_LOG.md` |
 | **Waiting on the owner** | DOC-04 (sign in to GitHub so `main` can be pushed) · credentials (Razorpay, MSG91 + DLT, Resend, Firebase, new Gemini key) · legal/tax answers (OPS-01, OPS-02) |
@@ -18,7 +18,8 @@
 - **Pricing pipeline** (`services/pricing/`): 5/5 tests; correctly inactive until real history exists (T-09)
 - **Android app code** passes type-check, lint, 12/12 unit tests and expo-doctor 20/20 (T-08)
 - **Website** moved to `PARADISE-WEB/` with identical build output and browser results (T-05–T-07)
-- **Repository restructure** and these docs (DOC-01)
+- **Repository restructure** and these docs (DOC-01), committed and merged into local `main`
+- **Release APK built** and inspected (AND-02, T-11b)
 
 ## Built but not yet verified
 
@@ -38,11 +39,11 @@ Full list: [TASK_TRACKER.md](TASK_TRACKER.md) · Last session: [../DEVELOPMENT-L
 
 ## Running locally right now
 
-Only one heavy task runs at a time (owner's laptop overheats). At 21:25 IST only the APK build was running.
+Only one heavy task runs at a time (owner's laptop overheats). At 21:45 IST nothing heavy is running.
 
 | Service | State | Start it with (only when the step needs it) |
 |---|---|---|
-| APK build (Gradle) | **running** | — |
+| APK build (Gradle) | finished 21:39 | `cd PARADISE-ANDROID/android && ./gradlew assembleRelease --max-workers=2` |
 | Central API (:4000) | stopped | `cd backend && npm run dev` (needed for AND-03) |
 | Website (:3000) | stopped | `cd PARADISE-WEB && npm run dev` |
 | Legacy prototype server (:5000) | stopped | `cd legacy/prototype-server && npm start` |
