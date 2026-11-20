@@ -8,9 +8,9 @@
 |---|---|
 | **Active project** | **ANDROID** (`PARADISE-ANDROID/`) |
 | **Task in progress** | **AND-02**: build the release APK. Gradle build re-running from `PARADISE-ANDROID/android` (arm64 + x86_64, API URL `http://192.168.29.153:4000`, 2 workers). The first attempt failed when the internet dropped (BUG-020). If this run fails too, check the connection and re-run the command in `guides/SETUP.md` |
-| **Last modification** | Repository restructure (DOC-01): website → `PARADISE-WEB/`, app → `PARADISE-ANDROID/`, prototype → `legacy/`, docs → `PROJECT-DOCUMENTATION/`, logs → `DEVELOPMENT-LOGS/`. **Committed** as `a6f615a` on branch `restructure-web-android-backend` (not merged into `main`, not pushed) |
+| **Last modification** | Repository restructure (DOC-01): website → `PARADISE-WEB/`, app → `PARADISE-ANDROID/`, prototype → `legacy/`, docs → `PROJECT-DOCUMENTATION/`, logs → `DEVELOPMENT-LOGS/`. **Committed and merged into local `main`** (`a6f615a`). **Not on GitHub yet**: the push needs the owner to sign in to GitHub on this Mac (DOC-04) |
 | **Next task** | **AND-03**: when the build finishes, install the APK on the emulator and smoke-test sign-in → browse → book against the local API. Record as T-12 in `DEVELOPMENT-LOGS/TESTING_LOG.md` |
-| **Waiting on the owner** | DOC-04 (merge into `main` and push to GitHub) · credentials (Razorpay, MSG91 + DLT, Resend, Firebase, new Gemini key) · legal/tax answers (OPS-01, OPS-02) |
+| **Waiting on the owner** | DOC-04 (sign in to GitHub so `main` can be pushed) · credentials (Razorpay, MSG91 + DLT, Resend, Firebase, new Gemini key) · legal/tax answers (OPS-01, OPS-02) |
 
 ## Done and verified
 
@@ -31,7 +31,7 @@
 1. AND-02 → AND-03: APK + emulator test (in progress)
 2. **WEB-03: stop shipping the Gemini key in the website bundle** (security)
 3. WEB-02: connect the website to the central API
-4. DOC-04: merge the branch into `main` and push, once the owner agrees
+4. DOC-04: push `main` to GitHub once the owner has signed in
 5. BE-06: production hosting with HTTPS
 
 Full list: [TASK_TRACKER.md](TASK_TRACKER.md) · Last session: [../DEVELOPMENT-LOGS/SESSION_LOG.md](../DEVELOPMENT-LOGS/SESSION_LOG.md)

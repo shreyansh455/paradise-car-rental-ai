@@ -71,7 +71,7 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 - AND-02: release APK build (re-run T-11b running; first attempt T-11 failed on network).
 - AND-03: emulator smoke test.
 - DOC-02: done. The owner approved; committed `a6f615a` on branch `restructure-web-android-backend`.
-- DOC-04: merge into `main` and push (needs the owner's OK).
+- DOC-04: the owner approved. `main` fast-forwarded locally; push failed because GitHub authentication on this Mac is invalid. Needs the owner to sign in.
 
 **Exact next task:** when the Gradle build ends, check `PARADISE-ANDROID/android/app/build/outputs/apk/release/app-release.apk`. Then:
 1. Boot the emulator.
