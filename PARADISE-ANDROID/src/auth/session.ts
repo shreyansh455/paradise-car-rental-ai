@@ -41,6 +41,8 @@ export const onSignedOut = (fn: () => void) => {
 
 async function persist(res: AuthResponse) {
   // Write the new refresh token before using it, so a crash never leaves us with a rotated-away token.
+  // The API always returns it to apps (only website requests get it as a cookie instead).
+  if (!res.tokens.refreshToken) throw new Error('The server did not return a session token.');
   await SecureStore.setItemAsync(REFRESH_KEY, res.tokens.refreshToken, secureOpts);
   await SecureStore.setItemAsync(USER_KEY, JSON.stringify(res.user), secureOpts);
 }

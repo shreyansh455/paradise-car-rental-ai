@@ -11,6 +11,9 @@ import { normalizeEmail, normalizePhone } from '../../lib/format.ts';
 import { removeDocument } from '../../integrations/storage.ts';
 import { currentDocuments, MAX_DOCUMENT_BYTES, storeDocument, toDocument } from '../documents/service.ts';
 import { revokeAllForUser } from '../auth/sessions.ts';
+import { config } from '../../config.ts';
+import { verifyGoogleIdToken } from '../../integrations/google.ts';
+import { AppError, unauthorized } from '../../lib/errors.ts';
 import { findUserById, toUser, type UserRow } from './repo.ts';
 import { toSummary, VEHICLE_COLUMNS, type VehicleRow } from '../vehicles/repo.ts';
 import { toPayment } from '../bookings/view.ts';
@@ -88,7 +91,7 @@ meRouter.delete('/', async (req, res) => {
     // Personal details are erased. Past booking records keep the name and contact on the booking itself,
     // because tax and accounting rules require transaction records to be retained.
     await db.query(
-      `UPDATE users SET name = NULL, email = NULL, phone = NULL, password_hash = NULL, apple_sub = NULL, address = NULL, emergency_contact = NULL,
+      `UPDATE users SET name = NULL, email = NULL, phone = NULL, password_hash = NULL, apple_sub = NULL, google_sub = NULL, address = NULL, emergency_contact = NULL,
               status = 'DELETED', deleted_at = now(), updated_at = now() WHERE id = $1`,
       [auth.userId],
     );
@@ -104,6 +107,58 @@ meRouter.delete('/', async (req, res) => {
 });
 
 // GET /v1/me/documents
+// POST /v1/me/google  (connect a Google account to the signed-in account)
+meRouter.post('/google', async (req, res) => {
+  const auth = requireAuth(req);
+  if (!config.googleSignInEnabled) throw new AppError(503, 'FEATURE_DISABLED', 'Google sign-in is not available yet.');
+  const body = parse(z.object({ idToken: z.string().min(40).max(4096) }), req.body);
+  await consume(`google-link:${auth.userId}`, 10, 900);
+  const google = await verifyGoogleIdToken(body.idToken);
+  if (!google) throw unauthorized('Google sign-in could not be verified. Please try again.', 'GOOGLE_TOKEN_INVALID');
+  try {
+    const user = await tx(async (client) => {
+      const other = await one<{ id: string }>(client, `SELECT id FROM users WHERE google_sub = $1 AND status <> 'DELETED'`, [google.sub]);
+      if (other && other.id !== auth.userId) throw conflict('GOOGLE_IN_USE', 'This Google account is already connected to another Paradise account.');
+      const current = (await findUserById(client, auth.userId))!;
+      if (current.google_sub && current.google_sub !== google.sub) throw conflict('GOOGLE_ALREADY_LINKED', 'Disconnect your current Google account first.');
+      // Google proves the email: verify a matching email, or fill in a missing one if nobody else uses it.
+      let emailUpdate = '';
+      const params: unknown[] = [auth.userId, google.sub];
+      if (google.emailVerified && current.email === google.email) emailUpdate = ', email_verified_at = COALESCE(email_verified_at, now())';
+      else if (google.emailVerified && !current.email) {
+        const taken = await one<{ id: string }>(client, `SELECT id FROM users WHERE email = $1 AND status <> 'DELETED'`, [google.email]);
+        if (!taken) {
+          emailUpdate = ', email = $3, email_verified_at = now()';
+          params.push(google.email);
+        }
+      }
+      const updated = (await one<UserRow>(client, `UPDATE users SET google_sub = $2${emailUpdate}, updated_at = now() WHERE id = $1 RETURNING *`, params))!;
+      await audit(client, { actor: auth, action: 'user.google_linked', entityType: 'user', entityId: auth.userId, after: { via: 'profile' }, ip: clientIp(req) });
+      return updated;
+    });
+    res.json(toUser(user));
+  } catch (err) {
+    if (pgCode(err) === PG_UNIQUE_VIOLATION) throw conflict('GOOGLE_IN_USE', 'This Google account is already connected to another Paradise account.');
+    throw err;
+  }
+});
+
+// DELETE /v1/me/google  (disconnect Google; refused if it is the only way left to sign in)
+meRouter.delete('/google', async (req, res) => {
+  const auth = requireAuth(req);
+  const user = await tx(async (client) => {
+    const current = (await findUserById(client, auth.userId))!;
+    if (!current.google_sub) return current;
+    if (!current.phone && !current.password_hash && !current.email) {
+      throw badRequest('LAST_SIGN_IN_METHOD', 'Add a phone number or password first, so you can still sign in.');
+    }
+    const updated = (await one<UserRow>(client, `UPDATE users SET google_sub = NULL, updated_at = now() WHERE id = $1 RETURNING *`, [auth.userId]))!;
+    await audit(client, { actor: auth, action: 'user.google_unlinked', entityType: 'user', entityId: auth.userId, ip: clientIp(req) });
+    return updated;
+  });
+  res.json(toUser(user));
+});
+
 meRouter.get('/documents', async (req, res) => {
   const auth = requireAuth(req);
   const settings = await getSettings();

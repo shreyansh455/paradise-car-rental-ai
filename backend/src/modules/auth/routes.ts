@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { one, pool, tx, PG_UNIQUE_VIOLATION, pgCode } from '../../db/pool.ts';
 import { AppError, badRequest, conflict, forbidden, unauthorized } from '../../lib/errors.ts';
@@ -7,6 +7,8 @@ import { consume, resetLimit } from '../../lib/rate-limit.ts';
 import { hashPassword, verifyPassword } from '../../lib/security.ts';
 import { normalizeEmail, tryNormalizePhone } from '../../lib/format.ts';
 import { audit } from '../../lib/audit.ts';
+import { config } from '../../config.ts';
+import { verifyGoogleIdToken } from '../../integrations/google.ts';
 import { createSession, revokeAllForUser, revokeByRefreshToken, rotateSession } from './sessions.ts';
 import { normalizeDestination, requestOtp, verifyOtp } from './otp.ts';
 import { findUserByEmail, findUserById, findUserByPhone, toUser, type UserRow } from '../users/repo.ts';
@@ -25,6 +27,50 @@ export const passwordSchema = z
   .refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Use at least one letter and one number.');
 
 const nameSchema = z.string().trim().min(2, 'Enter your full name.').max(80);
+
+// ---- Website sessions -------------------------------------------------------------------------------
+// The website sends `X-Paradise-Client: web`. Its refresh token is then kept in an HttpOnly, SameSite=Strict
+// cookie scoped to /v1/auth, so page scripts (and any XSS) can never read it. The cookie is only honoured
+// together with that custom header, which a cross-site form cannot send and which needs a CORS preflight
+// that only allow-listed origins pass. Apps keep receiving the token in the JSON body.
+const WEB_CLIENT_HEADER = 'x-paradise-client';
+const REFRESH_COOKIE = 'paradise_rt';
+
+const isWebClient = (req: Request) => req.header(WEB_CLIENT_HEADER) === 'web';
+
+function refreshCookie(value: string, maxAgeSeconds: number): string {
+  const parts = [`${REFRESH_COOKIE}=${value}`, 'Path=/v1/auth', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAgeSeconds}`];
+  if (config.isProduction) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function readRefreshCookie(req: Request): string | undefined {
+  const header = req.headers.cookie;
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name === REFRESH_COOKIE) return rest.join('=') || undefined;
+  }
+  return undefined;
+}
+
+/** Sends an AuthResponse; for the website the refresh token moves from the body into the cookie. */
+function sendAuth(req: Request, res: Response, result: AuthResponse, status = 200) {
+  if (!isWebClient(req)) {
+    res.status(status).json(result);
+    return;
+  }
+  const { refreshToken, ...tokens } = result.tokens;
+  const maxAge = Math.max(0, Math.floor((Date.parse(tokens.refreshExpiresAt) - Date.now()) / 1000));
+  res.setHeader('Set-Cookie', refreshCookie(refreshToken ?? '', maxAge));
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(status).json({ ...result, tokens });
+}
+
+/** The refresh token from the body (apps) or, for the website only, from the cookie. */
+function presentedRefreshToken(req: Request, fromBody: string | undefined): string | undefined {
+  return fromBody ?? (isWebClient(req) ? readRefreshCookie(req) : undefined);
+}
 
 function assertActive(user: UserRow) {
   if (user.status === 'BLOCKED') throw forbidden('This account has been suspended. Please contact support.');
@@ -72,7 +118,7 @@ authRouter.post('/otp/verify', async (req, res) => {
     const tokens = await createSession(client, user.id, body.device);
     return { user: toUser(user), tokens, isNewUser } satisfies AuthResponse;
   });
-  res.json(result);
+  sendAuth(req, res, result);
 });
 
 // POST /v1/auth/register  (email + password account; the phone must be verified with a VERIFY_CONTACT code)
@@ -105,7 +151,7 @@ authRouter.post('/register', async (req, res) => {
       const tokens = await createSession(client, user.id, body.device);
       return { user: toUser(user), tokens, isNewUser: true } satisfies AuthResponse;
     });
-    res.status(201).json(result);
+    sendAuth(req, res, result, 201);
   } catch (err) {
     if (pgCode(err) === PG_UNIQUE_VIOLATION) throw conflict('ACCOUNT_EXISTS', 'An account with these details already exists. Sign in instead.');
     throw err;
@@ -127,23 +173,74 @@ authRouter.post('/login', async (req, res) => {
   await resetLimit(`login:id:${key}`);
 
   const tokens = await createSession(pool, user.id, body.device);
-  res.json({ user: toUser(user), tokens, isNewUser: false } satisfies AuthResponse);
+  sendAuth(req, res, { user: toUser(user), tokens, isNewUser: false });
 });
 
-// POST /v1/auth/refresh
+// POST /v1/auth/refresh  (apps send the token in the body; the website's comes from its cookie)
 authRouter.post('/refresh', async (req, res) => {
-  const body = parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body);
+  const body = parse(z.object({ refreshToken: z.string().min(20).max(200).optional() }), req.body ?? {});
   await consume(`refresh:ip:${clientIp(req)}`, 120, 600);
-  const { userId, tokens } = await rotateSession(body.refreshToken);
+  const token = presentedRefreshToken(req, body.refreshToken);
+  if (!token || token.length < 20 || token.length > 200) throw unauthorized('Your session has ended. Please sign in again.', 'SESSION_INVALID');
+  const { userId, tokens } = await rotateSession(token);
   const user = await findUserById(pool, userId);
-  res.json({ user: toUser(user!), tokens, isNewUser: false } satisfies AuthResponse);
+  sendAuth(req, res, { user: toUser(user!), tokens, isNewUser: false });
 });
 
 // POST /v1/auth/logout  (this device)
 authRouter.post('/logout', async (req, res) => {
-  const body = parse(z.object({ refreshToken: z.string().min(20).max(200) }), req.body);
-  await revokeByRefreshToken(body.refreshToken);
+  const body = parse(z.object({ refreshToken: z.string().min(20).max(200).optional() }), req.body ?? {});
+  const token = presentedRefreshToken(req, body.refreshToken);
+  if (token && token.length >= 20 && token.length <= 200) await revokeByRefreshToken(token);
+  if (isWebClient(req)) res.setHeader('Set-Cookie', refreshCookie('', 0));
   res.status(204).end();
+});
+
+// POST /v1/auth/google  (Sign in with Google; creates the account on first use)
+authRouter.post('/google', async (req, res) => {
+  if (!config.googleSignInEnabled) throw new AppError(503, 'FEATURE_DISABLED', 'Google sign-in is not available yet. Use your phone number or email.');
+  const body = parse(z.object({ idToken: z.string().min(40).max(4096), device }), req.body);
+  await consume(`google:ip:${clientIp(req)}`, 30, 900, 'Too many sign-in attempts from this network. Try again in 15 minutes.');
+  const google = await verifyGoogleIdToken(body.idToken);
+  if (!google) throw unauthorized('Google sign-in could not be verified. Please try again.', 'GOOGLE_TOKEN_INVALID');
+  if (!google.emailVerified) throw badRequest('GOOGLE_EMAIL_UNVERIFIED', 'Your Google email address is not verified yet. Verify it with Google, or sign in with your phone number.');
+
+  try {
+    const result = await tx(async (client) => {
+      let isNewUser = false;
+      let user = await one<UserRow>(client, `SELECT * FROM users WHERE google_sub = $1 AND status <> 'DELETED'`, [google.sub]);
+      if (user) {
+        assertActive(user);
+      } else {
+        const byEmail = await findUserByEmail(client, google.email);
+        if (byEmail) {
+          assertActive(byEmail);
+          if (byEmail.google_sub) throw conflict('GOOGLE_ACCOUNT_MISMATCH', 'This email is already connected to a different Google account.');
+          // Only link automatically when we already know the email belongs to this person. Otherwise someone who
+          // registered with another person's email could take over that person's Google sign-in.
+          if (!byEmail.email_verified_at) {
+            throw conflict('ACCOUNT_LINK_REQUIRED', 'An account with this email already exists. Sign in with your phone number or password, then connect Google in your profile.');
+          }
+          user = (await one<UserRow>(client, `UPDATE users SET google_sub = $2, updated_at = now() WHERE id = $1 RETURNING *`, [byEmail.id, google.sub]))!;
+          await audit(client, { actor: { userId: user.id, role: user.role }, action: 'user.google_linked', entityType: 'user', entityId: user.id, after: { via: 'sign_in' }, ip: clientIp(req) });
+        } else {
+          user = (await one<UserRow>(
+            client,
+            `INSERT INTO users (name, email, email_verified_at, google_sub) VALUES ($1, $2, now(), $3) RETURNING *`,
+            [google.name, google.email, google.sub],
+          ))!;
+          isNewUser = true;
+          await audit(client, { actor: { userId: user.id, role: 'CUSTOMER' }, action: 'user.created', entityType: 'user', entityId: user.id, after: { via: 'google' }, ip: clientIp(req) });
+        }
+      }
+      const tokens = await createSession(client, user.id, body.device);
+      return { user: toUser(user), tokens, isNewUser } satisfies AuthResponse;
+    });
+    sendAuth(req, res, result);
+  } catch (err) {
+    if (pgCode(err) === PG_UNIQUE_VIOLATION) throw conflict('ACCOUNT_EXISTS', 'An account with these details already exists. Please try again.');
+    throw err;
+  }
 });
 
 // POST /v1/auth/logout-all  (every device)

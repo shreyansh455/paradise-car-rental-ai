@@ -7,6 +7,7 @@ export interface UserRow {
   email: string | null;
   phone: string | null;
   password_hash: string | null;
+  google_sub: string | null;
   role: UserRole;
   permissions: StaffPermission[];
   status: 'ACTIVE' | 'BLOCKED' | 'DELETED';
@@ -43,6 +44,7 @@ export function toUser(r: UserRow): User {
     cityCode: r.city_code,
     emergencyContact: r.emergency_contact,
     hasPassword: Boolean(r.password_hash),
+    googleLinked: Boolean(r.google_sub),
     createdAt: r.created_at.toISOString(),
   };
 }

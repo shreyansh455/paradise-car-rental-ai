@@ -80,6 +80,8 @@ export interface User {
   cityCode: CityCode | null;
   emergencyContact: string | null;
   hasPassword: boolean;
+  /** A Google account is connected and can be used to sign in. */
+  googleLinked: boolean;
   createdAt: string;
 }
 
@@ -87,7 +89,11 @@ export interface AuthTokens {
   accessToken: string;
   /** Seconds until the access token expires. */
   expiresIn: number;
-  refreshToken: string;
+  /**
+   * Present for apps. Website requests (header `X-Paradise-Client: web`) receive it only as an
+   * HttpOnly cookie, so page scripts can never read it.
+   */
+  refreshToken?: string;
   /** ISO timestamp when the refresh token stops working if unused. */
   refreshExpiresAt: string;
 }
@@ -387,6 +393,14 @@ export interface AssistantReply {
 
 // ---------------------------------------------------------------- Public configuration
 
+export interface SignInOptions {
+  phoneOtp: boolean;
+  emailOtp: boolean;
+  password: boolean;
+  /** Null until Google OAuth client ids are configured on the API. */
+  google: { webClientId: string | null; androidClientId: string | null; iosClientId: string | null } | null;
+}
+
 export interface PublicConfig {
   cities: City[];
   gstRateBasisPoints: number;
@@ -401,6 +415,8 @@ export interface PublicConfig {
   paymentsEnabled: boolean;
   razorpayKeyId: string | null;
   assistantEnabled: boolean;
+  /** Which sign-in methods the apps should offer. */
+  signIn: SignInOptions;
   support: { phone: string | null; email: string | null; whatsapp: string | null };
 }
 

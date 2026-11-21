@@ -41,6 +41,14 @@ catalogRouter.get('/config', async (_req, res) => {
     paymentsEnabled: config.paymentsEnabled,
     razorpayKeyId: config.RAZORPAY_KEY_ID ?? null,
     assistantEnabled: config.assistantEnabled,
+    signIn: {
+      phoneOtp: true,
+      emailOtp: true,
+      password: true,
+      google: config.googleSignInEnabled
+        ? { webClientId: config.GOOGLE_WEB_CLIENT_ID ?? null, androidClientId: config.GOOGLE_ANDROID_CLIENT_ID ?? null, iosClientId: config.GOOGLE_IOS_CLIENT_ID ?? null }
+        : null,
+    },
     support: { phone: config.SUPPORT_PHONE ?? null, email: config.SUPPORT_EMAIL ?? null, whatsapp: config.SUPPORT_WHATSAPP ?? null },
   };
   res.set('Cache-Control', 'public, max-age=60').json(body);
