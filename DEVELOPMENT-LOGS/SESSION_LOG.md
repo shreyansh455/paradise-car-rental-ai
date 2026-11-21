@@ -121,3 +121,51 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 - Verified in headless Chrome in both themes. Fixes made: the dark-background XUV photo now uses cover, the spec line wrapped, the FAQ boxes stretched, the spotlight scale was adjusted, and the apostrophe was fixed.
 
 **Exact next task:** unchanged. Wait for U-01 approval of v2, then U-02.
+
+---
+
+## S-07 · 2026-11-21 11:30–12:40 IST · BACKEND + WEB (sign-in options and backend)
+
+**Task.** The owner asked (in Hindi): "Sign in options and backend banao achhe se". The owner chose all four methods: phone OTP, Google, email + password and email OTP. The routine was followed (status, last session and tracker read first).
+
+**Files created:**
+- `backend/src/integrations/google.ts`
+- `backend/src/db/migrations/002_google_sign_in.sql`
+- `backend/test/fake-google.ts`
+- `backend/test/signin.test.ts`
+- `PARADISE-WEB/src/services/auth.ts`
+- `PARADISE-WEB/e2e/` (2 browser tests + README)
+
+**Files modified:**
+- Backend: `config.ts`, `app.ts` (CORS credentials), `modules/auth/routes.ts`, `modules/users/routes.ts`, `modules/users/repo.ts`, `modules/vehicles/routes.ts` (config sign-in options), `.env.example`, `.env` (CORS LAN origin)
+- `shared/api-types.ts`
+- Website: `PARADISE-WEB/src/pages/Auth.tsx` (rewritten), `App.tsx` (session restore and sign-out; assistant hidden on sign-in), `services/api.ts` (old sign-in removed)
+- Android: `PARADISE-ANDROID/src/auth/session.ts` (optional refresh token)
+- Docs: TASK_TRACKER, CURRENT_STATUS, DECISION_LOG (D-017 to D-019), CHANGELOG, BUG_LOG (BUG-021 to BUG-023), TESTING_LOG (T-13 to T-15), WEB_STATUS, guides SECURITY and OPERATIONS
+
+**Changes completed:**
+- Google sign-in: token verified with jose, safe linking, connect and disconnect.
+- Website cookie sessions.
+- Real website sign-in for every method.
+- Dev DB migrated (002).
+
+**Errors found and fixed:**
+- Critical website backdoors (demo_pass, admin-by-email), BUG-021 and BUG-022.
+- The assistant button overlapped the sign-in page on phones (BUG-023).
+- Test typing issues.
+
+**Tests:**
+- API 64/64.
+- Android tsc and Jest 12/12.
+- Website sign-in E2E: 20/20 desktop flows and 2/2 phone layout.
+- Website build OK. The only TS error is the old one in Admin.tsx.
+- Google button not testable without real client ids.
+
+**Pending:**
+- AUTH-03 (Android: email OTP + Google)
+- AUTH-04 (owner: Google client ids)
+- U-01, D-015, DOC-04
+
+**Exact next task:** AUTH-03.
+1. In `PARADISE-ANDROID/src/app/(auth)/email.tsx`, add "Email me a code" using `/v1/auth/otp/request` with channel EMAIL and purpose LOGIN.
+2. Add a Google button on `sign-in.tsx`, shown only when `/v1/config` `signIn.google.androidClientId` is set. This needs a Google sign-in library: decide between expo-auth-session and @react-native-google-signin before adding it.

@@ -2,6 +2,25 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-21 · S-07: sign-in options and backend
+
+### Added
+- API:
+  - Sign in with Google (`POST /v1/auth/google`), and connect/disconnect Google (`POST`/`DELETE /v1/me/google`).
+  - `signIn` options in `/v1/config`, and `googleLinked` on the user.
+  - Migration 002 (`users.google_sub`).
+- Website sign-in page in the new design, connected to the API:
+  - Google, phone OTP, email + password, email one-time code
+  - create account, forgot password, new-user profile step
+- `PARADISE-WEB/src/services/auth.ts` (session handling) and `PARADISE-WEB/e2e/` (browser tests).
+
+### Changed
+- Website sessions survive reloads through an HttpOnly cookie. The API allows credentialed CORS for listed origins.
+- `AuthTokens.refreshToken` is optional: website responses carry it only as a cookie.
+
+### Removed
+- Old browser-only sign-in functions in `PARADISE-WEB/src/services/api.ts`, which contained a `demo_pass` backdoor and admin-by-email (BUG-021, BUG-022).
+
 ## 2026-11-20 · S-06: UI redesign planning
 
 ### Added

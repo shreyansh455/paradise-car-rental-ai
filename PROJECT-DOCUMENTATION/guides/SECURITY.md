@@ -66,3 +66,10 @@ How the Paradise platform (API in `backend/`, Android/iOS app in `PARADISE-ANDRO
 - [ ] Error monitoring (e.g. Sentry) for the API and the app.
 - [ ] Rotate the Gemini key that the old website bundled into its JavaScript.
 - [ ] Remove `BOOTSTRAP_ADMIN_*` after creating the first admin; give staff individual accounts with only the permissions they need.
+
+## Website sessions and Google sign-in (added 21 Nov 2026)
+
+- **Website tokens:** the access token is held in memory only. The refresh token is an `HttpOnly; SameSite=Strict; Path=/v1/auth` cookie (`Secure` in production). The API honours it only when the request also carries `X-Paradise-Client: web`, which needs a CORS preflight that only allow-listed origins pass. Tested in `test/signin.test.ts` and in the browser (`PARADISE-WEB/e2e`: no token is readable by page scripts).
+- **Google ID tokens:** the signature is checked against Google's published keys, and issuer, audience (our client ids) and expiry are enforced. Unverified Google emails are refused.
+- **Account linking:** Google links only to accounts whose email was already verified; otherwise the owner must sign in and connect Google from the profile. One Google account maps to at most one Paradise account.
+- **Removed:** the old website's browser-only sign-in, which had a universal password and admin-by-email (BUG-021, BUG-022).

@@ -10,14 +10,14 @@
 | ⛔ Blocked | Needs something from outside the code (credentials, approval, data) |
 | ⬜ Not started | — |
 
-Last updated: 20 Nov 2026, session S-06.
+Last updated: 21 Nov 2026, session S-07.
 
 ## WEB: `PARADISE-WEB/`
 
 | ID | Task | Status | Evidence / blocker |
 |---|---|---|---|
 | WEB-01 | Move website into `PARADISE-WEB/` without changing it | ✅ | Same bundle hash before and after; browser test 9/10, the failure being BUG-013, which already existed (TESTING_LOG T-05/T-06) |
-| WEB-02 | Connect website to the central API. Today it stores accounts and bookings in each visitor's browser (IndexedDB) and lists cars from `constants.tsx` | ⬜ | Biggest website gap. API endpoints already exist |
+| WEB-02 | Connect website to the central API. **Sign-in is done (AUTH-02).** Bookings, documents and the car list still use the browser (IndexedDB) and `constants.tsx` | 🔵 | Sign-in part done; bookings next |
 | WEB-03 | Remove the Gemini key from the browser bundle. `vite.config.ts` injects `GEMINI_API_KEY` into client code, and the old key must be revoked | ⬜ | **Security, high priority.** Do before the site is next deployed |
 | WEB-04 | Fix 39 px horizontal overflow at tablet width | ⬜ | BUG-013 |
 | WEB-05 | Fix mobile menu panel overlapping the header | ⬜ | BUG-014 |
@@ -61,6 +61,16 @@ Last updated: 20 Nov 2026, session S-06.
 | AI-01 | Demand-pricing pipeline with an evaluation gate (must beat the seasonal baseline) | ✅ | 5/5 tests; correctly stays **off** on the real DB, which has no history yet |
 | AI-02 | Customer assistant (English/Hindi/Hinglish) with live tools: search, quote, my bookings, policies | 🟡 | Code and rate limits written. **Never run against real Gemini.** Needs a new `GEMINI_API_KEY` |
 | AI-03 | Train the pricing model on real bookings | ⛔ | Needs 180+ days and 300+ bookings of real history |
+
+## Sign-in (owner request S-07: phone OTP, Google, email + password, email OTP)
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| AUTH-01 | API: Sign in with Google, connect/disconnect Google, HttpOnly cookie sessions for the website, sign-in options in /v1/config | ✅ | 14 new API tests, 64/64 total (T-13) |
+| AUTH-02 | Website: real sign-in through the API: phone OTP, email + password, email one-time code, create account, forgot password, new-user profile step, Google button | ✅ | Browser E2E 22/22 (T-14). The Google button itself needs AUTH-04 |
+| AUTH-03 | Android: add email one-time code and Google to the app's sign-in screens (phone OTP, email + password and forgot password already exist) | ⬜ | Next. Google on Android also needs the Android OAuth client id (AUTH-04) |
+| AUTH-04 | Google OAuth client ids (web + Android) | ⛔ | Owner creates them in Google Cloud Console (steps in guides/OPERATIONS.md) |
+| AUTH-05 | Real SMS and email delivery for codes | ⛔ | Same as BE-02 (MSG91 + DLT) and BE-03 (Resend) |
 
 ## UI: premium redesign (plan: UI_PLAN.md, rules: DESIGN_SYSTEM.md)
 

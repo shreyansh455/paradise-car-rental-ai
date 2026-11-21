@@ -2,6 +2,18 @@
 
 Last updated: 20 Nov 2026, session S-05.
 
+## Update 21 Nov 2026: sign-in is real now
+
+The sign-in page is rebuilt in the new design and talks to the central API:
+- phone OTP
+- email + password
+- email one-time code
+- create account
+- forgot password
+- Google (needs client ids)
+
+Sessions survive reloads through a secure cookie. The old browser-only sign-in, with its backdoors, is removed. Bookings, documents and the car list still use the browser for now (WEB-02). Tested end to end: T-14.
+
 ## In one line
 
 This is the original website, moved into its own folder with no changes. It runs and builds. It is **not yet connected to the central API**: accounts, bookings and the car list live in each visitor's own browser.

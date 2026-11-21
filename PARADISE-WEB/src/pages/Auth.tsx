@@ -1,444 +1,561 @@
-
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Mail, Lock, ArrowRight, Car, User, Smartphone, 
-  ShieldCheck, RefreshCw, Key, ShieldAlert, Fingerprint, 
-  ChevronLeft, CheckCircle2, Zap, Globe, Shield,
-  Cpu, Activity, Database, Wifi, Monitor, LockKeyhole,
-  MapPin, Home as HomeIcon, Send, Sparkles
-} from 'lucide-react';
-import { api } from '../services/api';
-import { City, User as UserType } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Eye, EyeOff, Loader2, Mail, Phone, ShieldCheck } from 'lucide-react';
+import { User } from '../types';
+import {
+  ApiError,
+  getConfig,
+  loadGoogleIdentity,
+  register,
+  requestCode,
+  resetPassword,
+  signInWithCode,
+  signInWithGoogle,
+  signInWithPassword,
+  toSiteUser,
+  updateProfile,
+} from '../services/auth';
+import type { OtpChallenge, PublicConfig, User as ApiUser } from '../../../shared/api-types';
 
 interface AuthProps {
-  onLogin: (user: UserType) => void;
+  onLogin: (user: User) => void;
   onNavigate: (page: string) => void;
 }
 
-const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
-  const [isLogin, setIsLogin] = useState(true);
-  const [authMode, setAuthMode] = useState<'email' | 'phone'>('email');
-  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password');
-  const [step, setStep] = useState<'identify' | 'verify'>('identify');
-  
-  // Form States
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [city, setCity] = useState<City>('BHILAI');
-  const [address, setAddress] = useState('');
-  
-  const [otp, setOtp] = useState(['', '', '', '']);
-  const [generatedOtp, setGeneratedOtp] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [timer, setTimer] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [notification, setNotification] = useState<string | null>(null);
+type Step =
+  | { name: 'start' }
+  | { name: 'code'; challenge: OtpChallenge; channel: 'SMS' | 'EMAIL'; destination: string }
+  | { name: 'register' }
+  | { name: 'registerCode'; challenge: OtpChallenge; phone: string }
+  | { name: 'forgot' }
+  | { name: 'forgotReset'; challenge: OtpChallenge; destination: string; channel: 'SMS' | 'EMAIL' }
+  | { name: 'profile'; user: ApiUser };
 
-  const otpRefs = [
-    useRef<HTMLInputElement>(null),
-    useRef<HTMLInputElement>(null),
-    useRef<HTMLInputElement>(null),
-    useRef<HTMLInputElement>(null)
-  ];
+const HERO = 'https://images.unsplash.com/photo-1449965408869-eaa3f722e40d?w=1600&q=80&auto=format&fit=crop';
+const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
+const isPhone = (s: string) => /^[6-9]\d{9}$/.test(s.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''));
+const digits = (s: string) => s.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(0, 10);
+
+function message(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return err instanceof Error ? err.message : 'Something went wrong. Please try again.';
+}
+
+// ---------------------------------------------------------------- small building blocks
+
+const inputCls =
+  'w-full h-14 px-4 rounded-2xl bg-[var(--surface-elevated)] text-[var(--text-primary)] text-[16px] font-medium outline-none ' +
+  'ring-1 ring-[var(--glass-border)] focus:ring-2 focus:ring-amber-400/80 transition-shadow placeholder:text-[var(--text-tertiary)]';
+
+const Field: React.FC<{ label: string; error?: string; children: React.ReactNode; hint?: React.ReactNode }> = ({ label, error, children, hint }) => (
+  <label className="flex flex-col gap-2">
+    <span className="flex justify-between text-[13px] font-semibold text-[var(--text-secondary)]">
+      {label}
+      {hint}
+    </span>
+    {children}
+    {error && <span className="text-[13px] font-medium text-rose-400">{error}</span>}
+  </label>
+);
+
+const PrimaryButton: React.FC<{ busy?: boolean; disabled?: boolean; children: React.ReactNode; type?: 'submit' | 'button'; onClick?: () => void }> = ({ busy, disabled, children, type = 'submit', onClick }) => (
+  <button
+    type={type}
+    onClick={onClick}
+    disabled={busy || disabled}
+    className="h-14 w-full rounded-2xl bg-gradient-to-b from-[#FFD27A] to-[#F2B544] text-[#1A1206] text-[16px] font-bold shadow-[0_10px_30px_rgba(242,181,68,0.25),inset_0_1px_0_rgba(255,255,255,0.45)] transition active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100 flex items-center justify-center gap-2"
+  >
+    {busy && <Loader2 size={18} className="animate-spin" />}
+    {children}
+  </button>
+);
+
+const LinkButton: React.FC<{ onClick: () => void; children: React.ReactNode }> = ({ onClick, children }) => (
+  <button type="button" onClick={onClick} className="text-[14px] font-semibold text-amber-500 hover:text-amber-400 transition-colors">
+    {children}
+  </button>
+);
+
+const ErrorBox: React.FC<{ text: string | null }> = ({ text }) =>
+  text ? (
+    <div role="alert" className="rounded-2xl bg-rose-500/10 ring-1 ring-rose-500/25 px-4 py-3 text-[14px] font-medium text-rose-300">
+      {text}
+    </div>
+  ) : null;
+
+/** Six boxes; typing advances, backspace goes back, pasting a whole code fills them all. */
+const CodeInput: React.FC<{ value: string; onChange: (v: string) => void; autoFocus?: boolean }> = ({ value, onChange, autoFocus }) => {
+  const refs = useRef<Array<HTMLInputElement | null>>([]);
+  const set = (i: number, ch: string) => {
+    const next = (value.slice(0, i) + ch + value.slice(i + 1)).replace(/\D/g, '').slice(0, 6);
+    onChange(next);
+  };
+  return (
+    <div className="grid grid-cols-6 gap-2" onPaste={(e) => {
+      const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+      if (pasted) {
+        e.preventDefault();
+        onChange(pasted);
+        refs.current[Math.min(pasted.length, 5)]?.focus();
+      }
+    }}>
+      {Array.from({ length: 6 }, (_, i) => (
+        <input
+          key={i}
+          ref={(el) => { refs.current[i] = el; }}
+          value={value[i] ?? ''}
+          autoFocus={autoFocus && i === 0}
+          inputMode="numeric"
+          autoComplete={i === 0 ? 'one-time-code' : 'off'}
+          aria-label={`Digit ${i + 1}`}
+          maxLength={1}
+          onChange={(e) => {
+            const ch = e.target.value.replace(/\D/g, '').slice(-1);
+            set(i, ch);
+            if (ch && i < 5) refs.current[i + 1]?.focus();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Backspace' && !value[i] && i > 0) refs.current[i - 1]?.focus();
+          }}
+          className="h-16 rounded-2xl bg-[var(--surface-elevated)] text-center text-[24px] font-bold text-[var(--text-primary)] outline-none ring-1 ring-[var(--glass-border)] focus:ring-2 focus:ring-amber-400/80"
+        />
+      ))}
+    </div>
+  );
+};
+
+function useCountdown(untilIso: string | undefined) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!untilIso) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [untilIso]);
+  return untilIso ? Math.max(0, Math.ceil((Date.parse(untilIso) - now) / 1000)) : 0;
+}
+
+const DevHint: React.FC = () =>
+  import.meta.env.DEV ? (
+    <p className="text-[12.5px] leading-5 text-[var(--text-tertiary)]">
+      Development mode: no SMS or email is sent. The code is printed in the API terminal (<code>[DEV ONLY]</code>).
+    </p>
+  ) : null;
+
+// ---------------------------------------------------------------- page
+
+const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
+  const [step, setStep] = useState<Step>({ name: 'start' });
+  const [config, setConfig] = useState<PublicConfig | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [method, setMethod] = useState<'phone' | 'email'>('phone');
+  const [emailMode, setEmailMode] = useState<'password' | 'code'>('password');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [identifier, setIdentifier] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const googleRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let interval: any;
-    if (timer > 0) {
-      interval = setInterval(() => setTimer((t) => t - 1), 1000);
+    getConfig().then(setConfig).catch((e) => setConfigError(message(e)));
+  }, []);
+
+  const finish = (user: ApiUser, isNewUser: boolean) => {
+    if (isNewUser && !user.name) {
+      setStep({ name: 'profile', user });
+      return;
     }
-    return () => clearInterval(interval);
-  }, [timer]);
+    onLogin(toSiteUser(user));
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
     setError(null);
-    setNotification(null);
-    setLoading(true);
-
+    setFieldErrors({});
     try {
-      if (isLogin) {
-        if (loginMethod === 'otp') {
-          // Simulate OTP Generation
-          await new Promise(resolve => setTimeout(resolve, 1500));
-          
-          const mockCode = Math.floor(1000 + Math.random() * 9000).toString();
-          setGeneratedOtp(mockCode);
-          
-          setStep('verify');
-          setTimer(60);
-          setLoading(false);
-          setNotification(`DEMO MODE: Your Verification Code is ${mockCode}`);
-          
-          setTimeout(() => otpRefs[0].current?.focus(), 100);
-          return;
-        } else {
-          const identifier = authMode === 'email' ? email : phone;
-          const user = await api.login(identifier, password);
-          setSuccess(true);
-          setLoading(false);
-          setTimeout(() => onLogin(user), 600);
-        }
-      } else {
-        const user = await api.register({
-          name,
-          email,
-          phone,
-          password,
-          address,
-          city
+      await fn();
+    } catch (e) {
+      setError(message(e));
+      if (e instanceof ApiError && e.fields) setFieldErrors(e.fields);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Google button (only when the API has Google sign-in configured).
+  const googleClientId = config?.signIn.google?.webClientId ?? null;
+  useEffect(() => {
+    if (!googleClientId || step.name !== 'start' || !googleRef.current) return;
+    let cancelled = false;
+    loadGoogleIdentity()
+      .then((gis) => {
+        if (cancelled || !googleRef.current) return;
+        gis.initialize({
+          client_id: googleClientId,
+          ux_mode: 'popup',
+          use_fedcm_for_button: true,
+          callback: ({ credential }) =>
+            void run(async () => {
+              const r = await signInWithGoogle(credential);
+              finish(r.user, r.isNewUser);
+            }),
         });
-        setSuccess(true);
-        setLoading(false);
-        setTimeout(() => onLogin(user), 600);
-      }
-    } catch (err: any) {
-      setError(err.message || 'System authorization failure.');
-      setLoading(false);
-      setSuccess(false);
+        googleRef.current.innerHTML = '';
+        gis.renderButton(googleRef.current, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', logo_alignment: 'center', width: Math.min(400, googleRef.current.offsetWidth || 360) });
+      })
+      .catch((e) => setError(message(e)));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleClientId, step.name]);
+
+  const resendIn = useCountdown(step.name === 'code' || step.name === 'registerCode' || step.name === 'forgotReset' ? step.challenge.resendAvailableAt : undefined);
+
+  const title = useMemo(() => {
+    switch (step.name) {
+      case 'start': return { h: 'Welcome to Paradise', p: 'Sign in or create your account in seconds.' };
+      case 'code': return { h: 'Enter your code', p: `We sent a 6-digit code to ${step.challenge.maskedDestination}.` };
+      case 'register': return { h: 'Create your account', p: 'Use your email and a password. We verify your mobile number once.' };
+      case 'registerCode': return { h: 'Verify your number', p: `Enter the code sent to ${step.challenge.maskedDestination}.` };
+      case 'forgot': return { h: 'Reset your password', p: 'Enter the mobile number or email on your account.' };
+      case 'forgotReset': return { h: 'Choose a new password', p: `Enter the code sent to ${step.challenge.maskedDestination} and your new password.` };
+      case 'profile': return { h: 'One last thing', p: 'Tell us your name so we can prepare your bookings.' };
     }
-  };
+  }, [step]);
 
-  const handleVerifyOTP = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const enteredOtp = otp.join('');
-    if (enteredOtp.length !== 4) return;
-
-    setLoading(true);
+  const back = () => {
     setError(null);
+    setFieldErrors({});
+    setCode('');
+    if (step.name === 'registerCode') setStep({ name: 'register' });
+    else if (step.name === 'forgotReset') setStep({ name: 'forgot' });
+    else setStep({ name: 'start' });
+  };
 
-    try {
-      // Verify against generated OTP (or '1234' as universal backdoor for demo)
-      if (enteredOtp !== generatedOtp && enteredOtp !== '1234') {
-        throw new Error("Invalid Code provided.");
+  // ---------------------------------------------------------------- handlers
+
+  const sendLoginCode = (channel: 'SMS' | 'EMAIL') =>
+    run(async () => {
+      const destination = channel === 'SMS' ? digits(phone) : email.trim();
+      if (channel === 'SMS' && !isPhone(destination)) throw new Error('Enter a valid 10-digit mobile number.');
+      if (channel === 'EMAIL' && !isEmail(destination)) throw new Error('Enter a valid email address.');
+      const challenge = await requestCode(channel, destination, 'LOGIN');
+      setCode('');
+      setStep({ name: 'code', challenge, channel, destination });
+    });
+
+  const verifyLoginCode = () =>
+    run(async () => {
+      if (step.name !== 'code') return;
+      const r = await signInWithCode(step.challenge.challengeId, code);
+      finish(r.user, r.isNewUser);
+    });
+
+  const passwordSignIn = () =>
+    run(async () => {
+      if (!isEmail(email)) throw new Error('Enter a valid email address.');
+      const r = await signInWithPassword(email.trim(), password);
+      finish(r.user, false);
+    });
+
+  const startRegister = () =>
+    run(async () => {
+      const errs: Record<string, string> = {};
+      if (name.trim().length < 2) errs.name = 'Enter your full name.';
+      if (!isEmail(email)) errs.email = 'Enter a valid email address.';
+      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) errs.password = 'Use at least 8 characters with a letter and a number.';
+      if (!isPhone(phone)) errs.phone = 'Enter a valid 10-digit mobile number.';
+      if (Object.keys(errs).length) {
+        setFieldErrors(errs);
+        throw new Error('Please fix the highlighted fields.');
       }
+      const challenge = await requestCode('SMS', digits(phone), 'VERIFY_CONTACT');
+      setCode('');
+      setStep({ name: 'registerCode', challenge, phone: digits(phone) });
+    });
 
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      const identifier = authMode === 'email' ? email : phone;
-      
-      // Attempt login or auto-register if user doesn't exist
-      const user = await api.loginOrRegisterOTP(identifier);
-      
-      setSuccess(true);
-      setLoading(false);
-      setTimeout(() => onLogin(user), 600);
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Verification Failed');
-      setLoading(false);
-      setSuccess(false);
-    }
-  };
+  const finishRegister = () =>
+    run(async () => {
+      if (step.name !== 'registerCode') return;
+      const r = await register({ name: name.trim(), email: email.trim(), password, challengeId: step.challenge.challengeId, code });
+      finish(r.user, false);
+    });
 
-  const handleOtpChange = (index: number, value: string) => {
-    if (isNaN(Number(value))) return;
-    const newOtp = [...otp];
-    newOtp[index] = value.slice(-1);
-    setOtp(newOtp);
+  const startReset = () =>
+    run(async () => {
+      const id = identifier.trim();
+      const channel = isEmail(id) ? 'EMAIL' : isPhone(id) ? 'SMS' : null;
+      if (!channel) throw new Error('Enter a valid mobile number or email address.');
+      const destination = channel === 'SMS' ? digits(id) : id;
+      const challenge = await requestCode(channel, destination, 'RESET_PASSWORD');
+      setCode('');
+      setPassword('');
+      setStep({ name: 'forgotReset', challenge, destination, channel });
+    });
 
-    if (value && index < 3) {
-      otpRefs[index + 1].current?.focus();
-    }
-  };
+  const finishReset = () =>
+    run(async () => {
+      if (step.name !== 'forgotReset') return;
+      await resetPassword(step.challenge.challengeId, code, password);
+      setStep({ name: 'start' });
+      setMethod(step.channel === 'EMAIL' ? 'email' : 'phone');
+      if (step.channel === 'EMAIL') setEmail(step.destination);
+      setEmailMode('password');
+      setPassword('');
+      setNotice('Password changed. Sign in with your new password. You were signed out on every other device.');
+    });
 
-  const handleKeyDown = (index: number, e: React.KeyboardEvent) => {
-    if (e.key === 'Backspace' && !otp[index] && index > 0) {
-      otpRefs[index - 1].current?.focus();
-    }
-  };
+  const resend = () =>
+    run(async () => {
+      if (step.name === 'code') setStep({ ...step, challenge: await requestCode(step.channel, step.destination, 'LOGIN') });
+      if (step.name === 'registerCode') setStep({ ...step, challenge: await requestCode('SMS', step.phone, 'VERIFY_CONTACT') });
+      if (step.name === 'forgotReset') setStep({ ...step, challenge: await requestCode(step.channel, step.destination, 'RESET_PASSWORD') });
+      setCode('');
+      setNotice('A new code is on its way.');
+    });
 
-  const handleResendOtp = () => {
-    const mockCode = Math.floor(1000 + Math.random() * 9000).toString();
-    setGeneratedOtp(mockCode);
-    setTimer(60);
-    setNotification(`DEMO MODE: New Code is ${mockCode}`);
-  };
+  const saveProfile = () =>
+    run(async () => {
+      if (step.name !== 'profile') return;
+      if (name.trim().length < 2) {
+        setFieldErrors({ name: 'Enter your full name.' });
+        throw new Error('Please enter your name.');
+      }
+      const patch: { name: string; email?: string } = { name: name.trim() };
+      if (email.trim() && !step.user.email) {
+        if (!isEmail(email)) {
+          setFieldErrors({ email: 'Enter a valid email address.' });
+          throw new Error('Please check your email address.');
+        }
+        patch.email = email.trim();
+      }
+      const user = await updateProfile(patch);
+      onLogin(toSiteUser(user));
+    });
+
+  // ---------------------------------------------------------------- render
+
+  const ResendRow = (
+    <div className="flex items-center justify-between text-[14px] text-[var(--text-secondary)]">
+      <span>Didn’t get it?</span>
+      {resendIn > 0 ? <span className="tabular-nums">Resend in {resendIn}s</span> : <LinkButton onClick={resend}>Send a new code</LinkButton>}
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-[var(--bg-deep)] flex items-center justify-center p-6 relative overflow-hidden">
-      {/* Background elements */}
-      <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-amber-500/10 rounded-full blur-[180px] animate-pulse"></div>
-        <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-violet-500/10 rounded-full blur-[150px] animate-pulse" style={{ animationDelay: '3s' }}></div>
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full h-full tactical-grid opacity-20"></div>
-      </div>
-
-      <button 
-        onClick={() => onNavigate('home')}
-        className="fixed top-6 left-4 md:top-10 md:left-10 z-[60] flex items-center gap-2 md:gap-3 bg-[var(--surface-elevated)] backdrop-blur-xl hover:bg-[var(--surface-hover)] border border-[var(--glass-border)] px-4 md:px-6 py-2.5 md:py-3.5 rounded-xl md:rounded-2xl text-[8px] md:text-[10px] font-black text-[var(--text-primary)] uppercase tracking-[0.3em] md:tracking-[0.4em] transition-all group shadow-2xl active:scale-95"
-      >
-        <HomeIcon size={14} className="text-amber-500 group-hover:scale-110 transition-transform md:w-[18px] md:h-[18px]" />
-        <span>Return Home</span>
-      </button>
-
-      <div className="relative z-10 w-full max-w-lg lg:max-w-3xl flex flex-col items-center">
-        <div className="w-full flex justify-between items-end mb-8 px-4">
-           <div className="flex flex-col items-start gap-2">
-              <div className="flex items-center gap-2 text-[8px] font-black text-amber-500/60 tracking-[0.4em] uppercase">
-                 <Monitor size={12} /> Console_Session: Active
-              </div>
-              <div className="flex items-center gap-3">
-                 <div className="bg-[var(--surface-elevated)] w-10 h-10 md:w-12 md:h-12 rounded-xl flex items-center justify-center border border-[var(--glass-border)] shadow-2xl">
-                    <Car size={20} className="text-amber-500" />
-                 </div>
-                 <div className="flex flex-col">
-                    <h2 className="text-lg md:text-xl font-[900] text-[var(--text-primary)] tracking-tighter md:tracking-[0.4em] uppercase leading-none">PARADISE</h2>
-                    <p className="text-[7px] font-black text-amber-500/50 uppercase tracking-[0.5em] mt-2 text-glow-amber">Core Auth Node</p>
-                 </div>
-              </div>
-           </div>
+    <div className="min-h-screen w-full bg-[var(--bg-deep)] text-[var(--text-primary)] grid lg:grid-cols-[1.05fr_1fr]">
+      {/* Photo panel */}
+      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden p-12 text-white">
+        <img src={HERO} alt="" className="absolute inset-0 h-full w-full object-cover scale-105" />
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(8,8,10,0.55)_0%,rgba(8,8,10,0.15)_40%,rgba(8,8,10,0.9)_100%)]" />
+        <button type="button" onClick={() => onNavigate('home')} className="relative self-start font-['Syncopate'] font-bold tracking-[0.34em] text-[15px]">
+          PARADISE
+        </button>
+        <div className="relative max-w-[460px]">
+          <h2 className="text-[52px] leading-[1.02] font-extrabold tracking-[-0.04em]">
+            Your car is ready<br />when you are.
+          </h2>
+          <ul className="mt-8 space-y-3 text-[15px] text-white/80">
+            <li className="flex items-center gap-3"><ShieldCheck size={18} className="text-amber-400" />Documents stored encrypted, uploaded once</li>
+            <li className="flex items-center gap-3"><ShieldCheck size={18} className="text-amber-400" />No payment until we approve your booking</li>
+            <li className="flex items-center gap-3"><ShieldCheck size={18} className="text-amber-400" />Free cancellation until 24 hours before pickup</li>
+          </ul>
         </div>
+      </aside>
 
-        <div className="glass-slab !rounded-[3rem] md:!rounded-[4rem] border border-[var(--glass-border)] shadow-[0_50px_100px_-20px_rgba(0,0,0,0.8)] relative overflow-hidden w-full bg-[var(--glass-card-bg)]">
-          <div className="h-1.5 w-full bg-black/40 flex overflow-hidden border-b border-[var(--glass-border)]">
-             <div className="w-1/3 bg-amber-500/40 animate-[progress_10s_ease-in-out_infinite]"></div>
-             <div className="w-1/4 bg-violet-500/40 animate-[progress_15s_ease-in-out_infinite_reverse]"></div>
-             <div className="w-1/2 bg-cyan-500/40 animate-[progress_12s_ease-in-out_infinite_2s]"></div>
+      {/* Form panel */}
+      <main className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
+        <div className="w-full max-w-[420px] flex flex-col gap-7">
+          <div className="flex items-center justify-between lg:hidden">
+            <button type="button" onClick={() => onNavigate('home')} className="font-['Syncopate'] font-bold tracking-[0.34em] text-[14px]">PARADISE</button>
           </div>
 
-          <div className="p-8 md:p-14 lg:p-16 relative z-10">
-            <div className="absolute inset-0 bg-gradient-to-b from-white/[0.02] to-transparent h-2 animate-[scan_4s_linear_infinite] pointer-events-none opacity-50"></div>
+          {step.name !== 'start' && step.name !== 'profile' ? (
+            <button type="button" onClick={back} className="self-start -ml-2 flex items-center gap-1.5 rounded-full px-2 py-1 text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              <ArrowLeft size={18} /> Back
+            </button>
+          ) : step.name === 'start' ? (
+            <button type="button" onClick={() => onNavigate('home')} className="self-start -ml-2 hidden lg:flex items-center gap-1.5 rounded-full px-2 py-1 text-[14px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+              <ArrowLeft size={18} /> Back to home
+            </button>
+          ) : null}
 
-            <div className="relative z-10">
-              {step === 'verify' && (
-                <button 
-                  onClick={() => {
-                    setStep('identify');
-                    setNotification(null);
-                    setError(null);
-                  }}
-                  className="flex items-center text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-[0.4em] mb-10 hover:text-[var(--text-primary)] transition-colors group"
-                >
-                  <ChevronLeft size={16} className="mr-2 group-hover:-translate-x-1 transition-transform" /> REVERT TO TERMINAL
-                </button>
+          <header className="flex flex-col gap-2">
+            <h1 className="text-[34px] leading-[1.08] font-extrabold tracking-[-0.035em]">{title.h}</h1>
+            <p className="text-[16px] leading-6 text-[var(--text-secondary)]">{title.p}</p>
+          </header>
+
+          {notice && <div className="rounded-2xl bg-emerald-500/10 ring-1 ring-emerald-500/25 px-4 py-3 text-[14px] font-medium text-emerald-400">{notice}</div>}
+          <ErrorBox text={error ?? configError} />
+
+          {/* ---------- START ---------- */}
+          {step.name === 'start' && (
+            <>
+              {googleClientId ? (
+                <div ref={googleRef} className="flex min-h-[44px] w-full justify-center" />
+              ) : import.meta.env.DEV ? (
+                <div className="flex h-12 w-full items-center justify-center gap-3 rounded-full border border-dashed border-[var(--glass-border)] text-[14px] font-semibold text-[var(--text-tertiary)]" title="Set GOOGLE_WEB_CLIENT_ID in backend/.env to turn this on">
+                  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.3 0-9.7-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+                  Continue with Google · needs setup
+                </div>
+              ) : null}
+
+              {(googleClientId || import.meta.env.DEV) && (
+                <div className="flex items-center gap-4 text-[13px] font-medium text-[var(--text-tertiary)]">
+                  <span className="h-px flex-1 bg-[var(--glass-border)]" />or<span className="h-px flex-1 bg-[var(--glass-border)]" />
+                </div>
               )}
 
-              <div className="mb-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
-                <div>
-                  <div className="flex items-center gap-4 mb-4">
-                    {step === 'identify' ? <Fingerprint className="text-amber-500" size={20} /> : <ShieldCheck className="text-cyan-500" size={20} />}
-                    <span className={`text-[10px] font-black uppercase tracking-[0.5em] ${step === 'identify' ? 'text-amber-500' : 'text-cyan-500'}`}>
-                      {step === 'identify' ? 'Access Protocol' : 'Identity Handshake'}
-                    </span>
-                  </div>
-                  <h2 className="text-3xl md:text-6xl font-[900] text-[var(--text-primary)] uppercase tracking-tighter leading-none">
-                    {step === 'identify' ? (isLogin ? 'Sign In' : 'Register') : 'Verify OTP'}
-                  </h2>
-                </div>
+              <div role="tablist" aria-label="Sign-in method" className="grid grid-cols-2 gap-1 rounded-2xl bg-[var(--surface-elevated)] p-1">
+                {(['phone', 'email'] as const).map((m) => (
+                  <button
+                    key={m}
+                    role="tab"
+                    type="button"
+                    aria-selected={method === m}
+                    onClick={() => { setMethod(m); setError(null); setNotice(null); }}
+                    className={`flex h-11 items-center justify-center gap-2 rounded-xl text-[14px] font-semibold transition ${method === m ? 'bg-[var(--bg-deep)] text-[var(--text-primary)] shadow-[0_2px_10px_rgba(0,0,0,0.25)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+                  >
+                    {m === 'phone' ? <Phone size={16} /> : <Mail size={16} />}
+                    {m === 'phone' ? 'Mobile number' : 'Email'}
+                  </button>
+                ))}
               </div>
 
-              {notification && (
-                <div className="mb-10 p-6 bg-emerald-500/10 border border-emerald-500/20 rounded-[2rem] flex items-center gap-4 text-emerald-400 text-xs font-black uppercase tracking-tight animate-in zoom-in-95 shadow-[0_0_30px_rgba(16,185,129,0.1)]">
-                  <Sparkles size={20} className="shrink-0 animate-pulse" />
-                  {notification}
-                </div>
-              )}
-
-              {error && (
-                <div className="mb-10 p-6 bg-rose-500/10 border border-rose-500/20 rounded-[2rem] flex items-center gap-4 text-rose-400 text-xs font-black uppercase tracking-tight animate-in zoom-in-95">
-                  <ShieldAlert size={20} className="shrink-0" />
-                  {error}
-                </div>
-              )}
-
-              {step === 'identify' ? (
-                <form onSubmit={handleSubmit} className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
-                  <div className="space-y-6">
-                    <div className="flex p-2 bg-[var(--input-bg)] rounded-[2.5rem] border border-[var(--glass-border)] shadow-inner mb-6">
-                      <button 
-                        type="button"
-                        onClick={() => setAuthMode('email')}
-                        className={`flex-1 flex items-center justify-center gap-3 py-4 rounded-[1.8rem] text-[10px] font-black uppercase tracking-widest transition-all ${authMode === 'email' ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xl scale-[1.02]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
-                      >
-                        <Mail size={16} /> Email
-                      </button>
-                      <button 
-                        type="button"
-                        onClick={() => setAuthMode('phone')}
-                        className={`flex-1 flex items-center justify-center gap-3 py-4 rounded-[1.8rem] text-[10px] font-black uppercase tracking-widest transition-all ${authMode === 'phone' ? 'bg-[var(--surface-elevated)] text-[var(--text-primary)] shadow-xl scale-[1.02]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
-                      >
-                        <Smartphone size={16} /> Phone
-                      </button>
+              {method === 'phone' ? (
+                <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void sendLoginCode('SMS'); }}>
+                  <Field label="Mobile number" error={fieldErrors.destination}>
+                    <div className="flex items-stretch gap-2">
+                      <span className="flex h-14 items-center rounded-2xl bg-[var(--surface-elevated)] px-4 text-[16px] font-semibold ring-1 ring-[var(--glass-border)]">+91</span>
+                      <input className={inputCls} inputMode="numeric" autoComplete="tel-national" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^\d ]/g, '').slice(0, 11))} />
                     </div>
-
-                    {isLogin && (
-                      <div className="flex justify-center mb-4">
-                        <button
-                          type="button"
-                          onClick={() => setLoginMethod(loginMethod === 'password' ? 'otp' : 'password')}
-                          className="flex items-center gap-2 text-[9px] font-black text-amber-500 uppercase tracking-widest hover:text-[var(--text-primary)] transition-colors border-b border-dashed border-amber-500/50 pb-0.5"
-                        >
-                          {loginMethod === 'password' ? (
-                            <>SWITCH TO ONE-TIME CODE <Zap size={12} /></>
-                          ) : (
-                            <>SWITCH TO PASSWORD <LockKeyhole size={12} /></>
-                          )}
-                        </button>
-                      </div>
-                    )}
-
-                    {!isLogin && (
-                      <div className="space-y-3">
-                        <label className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest ml-6">Authorized Name</label>
-                        <div className="relative group">
-                          <User className="absolute left-7 top-1/2 -translate-y-1/2 text-zinc-600 group-focus-within:text-amber-500 transition-colors" size={20} />
-                          <input 
-                            type="text" 
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            placeholder="OPERATOR NAME" 
-                            className="w-full pl-16 pr-8 py-6 rounded-[2rem] md:rounded-[2.5rem] outline-none bg-[var(--input-bg)] border border-[var(--glass-border)] focus:border-amber-500/40 text-[var(--text-primary)] font-bold text-base tracking-wider transition-all placeholder:text-[var(--text-tertiary)] focus:shadow-[0_0_40px_rgba(245,158,11,0.05)]"
-                            required
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="space-y-3">
-                      <label className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest ml-6">
-                        {authMode === 'email' ? 'System Email' : 'Signal Line'}
-                      </label>
-                      <div className="relative group">
-                        {authMode === 'email' ? (
-                          <>
-                            <Mail className="absolute left-7 top-1/2 -translate-y-1/2 text-zinc-600 group-focus-within:text-amber-500 transition-colors" size={20} />
-                            <input 
-                              type="email" 
-                              value={email}
-                              onChange={(e) => setEmail(e.target.value)}
-                              placeholder="OPERATOR@PARADISE.COM" 
-                              className="w-full pl-16 pr-8 py-6 rounded-[2rem] md:rounded-[2.5rem] outline-none bg-[var(--input-bg)] border border-[var(--glass-border)] focus:border-amber-500/40 text-[var(--text-primary)] font-bold text-base tracking-wider transition-all placeholder:text-[var(--text-tertiary)]"
-                              required
-                            />
-                          </>
-                        ) : (
-                          <>
-                            <Smartphone className="absolute left-7 top-1/2 -translate-y-1/2 text-zinc-600 group-focus-within:text-amber-500 transition-colors" size={20} />
-                            <input 
-                              type="tel" 
-                              value={phone}
-                              onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                              placeholder="99999 99999" 
-                              className="w-full pl-16 pr-8 py-6 rounded-[2rem] md:rounded-[2.5rem] outline-none bg-[var(--input-bg)] border border-[var(--glass-border)] focus:border-amber-500/40 text-[var(--text-primary)] font-bold text-base tracking-wider transition-all placeholder:text-[var(--text-tertiary)]"
-                              required
-                            />
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {(loginMethod === 'password' || !isLogin) && (
-                      <div className="space-y-3 animate-in fade-in slide-in-from-top-2">
-                        <label className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest ml-6">Access Passphrase</label>
-                        <div className="relative group">
-                          <Lock className="absolute left-7 top-1/2 -translate-y-1/2 text-zinc-600 group-focus-within:text-amber-500 transition-colors" size={20} />
-                          <input 
-                            type="password" 
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="••••••••" 
-                            className="w-full pl-16 pr-8 py-6 rounded-[2rem] md:rounded-[2.5rem] outline-none bg-[var(--input-bg)] border border-[var(--glass-border)] focus:border-amber-500/40 text-[var(--text-primary)] font-bold text-base tracking-wider transition-all placeholder:text-[var(--text-tertiary)]"
-                            required
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-6">
-                    <button 
-                      type="submit"
-                      disabled={loading || success}
-                      className={`w-full py-6 md:py-8 rounded-[2rem] md:rounded-[3rem] font-black text-sm uppercase tracking-[0.5em] flex items-center justify-center shadow-2xl transition-all disabled:opacity-50 group ${success ? 'bg-emerald-500 text-stone-950' : 'bg-[var(--text-primary)] text-[var(--bg-deep)] hover:bg-amber-500 hover:text-black active:scale-95'}`}
-                    >
-                      {loading ? (
-                        <RefreshCw className="animate-spin" size={20} />
-                      ) : success ? (
-                        <><CheckCircle2 className="mr-3" size={20} /> ACCESS GRANTED</>
-                      ) : (
-                        loginMethod === 'otp' && isLogin ? (
-                           <>SEND CODE <Send className="ml-4" size={20} /></>
-                        ) : (
-                           <>AUTHORIZE <ArrowRight className="ml-4" size={20} /></>
-                        )
-                      )}
-                    </button>
-                    
-                    <p className="text-[8px] text-[var(--text-secondary)] text-center uppercase tracking-[0.2em] font-black">
-                       Instant Access: Any credentials will auto-provision a profile.
-                    </p>
-                  </div>
+                  </Field>
+                  <PrimaryButton busy={busy} disabled={!isPhone(phone)}>Send code</PrimaryButton>
+                  <p className="text-[13px] leading-5 text-[var(--text-tertiary)] text-center">New to Paradise? We create your account when you verify your number.</p>
                 </form>
               ) : (
-                <div className="w-full max-w-sm mx-auto animate-in fade-in zoom-in-95">
-                  <p className="text-[10px] font-black text-[var(--text-secondary)] text-center mb-8 uppercase tracking-[0.3em]">
-                    ENTER 4-DIGIT CODE SENT TO {authMode === 'email' ? 'EMAIL' : 'DEVICE'}
-                  </p>
-                  
-                  <form onSubmit={handleVerifyOTP} className="space-y-8">
-                    <div className="flex gap-4 justify-center">
-                      {otp.map((digit, index) => (
-                        <input
-                          key={index}
-                          ref={otpRefs[index]}
-                          type="text"
-                          maxLength={1}
-                          value={digit}
-                          onChange={(e) => handleOtpChange(index, e.target.value)}
-                          onKeyDown={(e) => handleKeyDown(index, e)}
-                          className="w-16 h-20 bg-[var(--input-bg)] border border-[var(--glass-border)] rounded-2xl text-center text-3xl font-black text-[var(--text-primary)] outline-none focus:border-amber-500 focus:shadow-[0_0_30px_rgba(245,158,11,0.2)] transition-all caret-transparent selection:bg-transparent"
-                        />
-                      ))}
-                    </div>
-
-                    <button 
-                      type="submit"
-                      disabled={loading || otp.join('').length !== 4}
-                      className="w-full py-6 rounded-[2rem] bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase tracking-[0.4em] shadow-2xl transition-all flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {loading ? <RefreshCw className="animate-spin" size={18}/> : <><Key size={18} /> VERIFY SIGNAL</>}
-                    </button>
-
-                    <div className="text-center">
-                       {timer > 0 ? (
-                         <span className="text-[9px] font-black text-[var(--text-secondary)] uppercase tracking-widest">Resend Signal in {timer}s</span>
-                       ) : (
-                         <button 
-                           type="button" 
-                           onClick={handleResendOtp}
-                           className="text-[9px] font-black text-amber-500 uppercase tracking-widest hover:text-[var(--text-primary)] transition-colors"
-                         >
-                           Resend Code
-                         </button>
-                       )}
-                    </div>
-                  </form>
-                </div>
+                <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void (emailMode === 'password' ? passwordSignIn() : sendLoginCode('EMAIL')); }}>
+                  <Field label="Email" error={fieldErrors.identifier}>
+                    <input className={inputCls} type="email" autoComplete="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  </Field>
+                  {emailMode === 'password' && (
+                    <Field label="Password" hint={<LinkButton onClick={() => { setIdentifier(email); setStep({ name: 'forgot' }); setError(null); }}>Forgot?</LinkButton>}>
+                      <div className="relative">
+                        <input className={`${inputCls} pr-12`} type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Your password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                        <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
+                          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                    </Field>
+                  )}
+                  <PrimaryButton busy={busy} disabled={!isEmail(email) || (emailMode === 'password' && !password)}>
+                    {emailMode === 'password' ? 'Sign in' : 'Email me a code'}
+                  </PrimaryButton>
+                  <div className="flex flex-col items-center gap-3">
+                    <LinkButton onClick={() => { setEmailMode((m) => (m === 'password' ? 'code' : 'password')); setError(null); }}>
+                      {emailMode === 'password' ? 'Sign in with a one-time code instead' : 'Sign in with a password instead'}
+                    </LinkButton>
+                    <span className="text-[14px] text-[var(--text-secondary)]">
+                      No account yet? <LinkButton onClick={() => { setStep({ name: 'register' }); setError(null); setNotice(null); }}>Create one</LinkButton>
+                    </span>
+                  </div>
+                </form>
               )}
+            </>
+          )}
 
-              <div className="mt-16 pt-10 border-t border-[var(--glass-border)] text-center">
-                <p className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-[0.4em]">
-                  {isLogin ? "NEW OPERATOR?" : "ALREADY ENROLLED?"}
-                  <button 
-                    onClick={() => { 
-                      setIsLogin(!isLogin); 
-                      setStep('identify'); 
-                      setError(null);
-                      setNotification(null);
-                    }}
-                    className="ml-4 text-[var(--text-primary)] hover:text-amber-500 transition-colors font-black underline underline-offset-[10px] decoration-amber-500/30"
-                  >
-                    {isLogin ? 'REGISTER' : 'SIGN IN'}
+          {/* ---------- CODE (phone or email sign-in) ---------- */}
+          {step.name === 'code' && (
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void verifyLoginCode(); }}>
+              <CodeInput value={code} onChange={setCode} autoFocus />
+              <PrimaryButton busy={busy} disabled={code.length !== 6}>Verify and continue</PrimaryButton>
+              {ResendRow}
+              <DevHint />
+            </form>
+          )}
+
+          {/* ---------- REGISTER ---------- */}
+          {step.name === 'register' && (
+            <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void startRegister(); }}>
+              <Field label="Full name" error={fieldErrors.name}>
+                <input className={inputCls} autoComplete="name" placeholder="As on your driving licence" value={name} onChange={(e) => setName(e.target.value)} />
+              </Field>
+              <Field label="Email" error={fieldErrors.email}>
+                <input className={inputCls} type="email" autoComplete="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </Field>
+              <Field label="Password" error={fieldErrors.password}>
+                <div className="relative">
+                  <input className={`${inputCls} pr-12`} type={showPassword ? 'text' : 'password'} autoComplete="new-password" placeholder="8+ characters, a letter and a number" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]">
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
-                </p>
-              </div>
-            </div>
-          </div>
+                </div>
+              </Field>
+              <Field label="Mobile number" error={fieldErrors.phone}>
+                <div className="flex items-stretch gap-2">
+                  <span className="flex h-14 items-center rounded-2xl bg-[var(--surface-elevated)] px-4 text-[16px] font-semibold ring-1 ring-[var(--glass-border)]">+91</span>
+                  <input className={inputCls} inputMode="numeric" autoComplete="tel-national" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^\d ]/g, '').slice(0, 11))} />
+                </div>
+              </Field>
+              <div className="pt-1"><PrimaryButton busy={busy}>Verify mobile number</PrimaryButton></div>
+              <p className="text-[13px] leading-5 text-[var(--text-tertiary)] text-center">By creating an account you agree to the rental terms and privacy policy.</p>
+            </form>
+          )}
+
+          {step.name === 'registerCode' && (
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void finishRegister(); }}>
+              <CodeInput value={code} onChange={setCode} autoFocus />
+              <PrimaryButton busy={busy} disabled={code.length !== 6}>Create account</PrimaryButton>
+              {ResendRow}
+              <DevHint />
+            </form>
+          )}
+
+          {/* ---------- FORGOT PASSWORD ---------- */}
+          {step.name === 'forgot' && (
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void startReset(); }}>
+              <Field label="Mobile number or email">
+                <input className={inputCls} autoComplete="username" placeholder="98765 43210 or name@example.com" value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+              </Field>
+              <PrimaryButton busy={busy} disabled={!identifier.trim()}>Send reset code</PrimaryButton>
+              <p className="text-[13px] leading-5 text-[var(--text-tertiary)] text-center">For your privacy we don’t say whether an account exists. If it does, the code arrives within a minute.</p>
+            </form>
+          )}
+
+          {step.name === 'forgotReset' && (
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void finishReset(); }}>
+              <CodeInput value={code} onChange={setCode} autoFocus />
+              <Field label="New password" error={fieldErrors.newPassword}>
+                <input className={inputCls} type="password" autoComplete="new-password" placeholder="8+ characters, a letter and a number" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </Field>
+              <PrimaryButton busy={busy} disabled={code.length !== 6 || password.length < 8}>Change password</PrimaryButton>
+              {ResendRow}
+              <DevHint />
+            </form>
+          )}
+
+          {/* ---------- PROFILE (new accounts) ---------- */}
+          {step.name === 'profile' && (
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void saveProfile(); }}>
+              <Field label="Full name" error={fieldErrors.name}>
+                <input className={inputCls} autoFocus autoComplete="name" placeholder="As on your driving licence" value={name} onChange={(e) => setName(e.target.value)} />
+              </Field>
+              {!step.user.email && (
+                <Field label="Email (optional)" error={fieldErrors.email}>
+                  <input className={inputCls} type="email" autoComplete="email" placeholder="For receipts and booking updates" value={email} onChange={(e) => setEmail(e.target.value)} />
+                </Field>
+              )}
+              <PrimaryButton busy={busy}>Continue</PrimaryButton>
+            </form>
+          )}
         </div>
-      </div>
+      </main>
     </div>
   );
 };

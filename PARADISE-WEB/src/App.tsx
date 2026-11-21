@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Sparkles, Loader2, Cpu } from 'lucide-react';
 import { User, Car, City } from './types';
 import { api } from './services/api';
+import { restoreSession, signOut, toSiteUser } from './services/auth';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Home from './pages/Home';
@@ -83,12 +84,14 @@ const App: React.FC = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
+  // Restore the signed-in session from the API (HttpOnly cookie) once, when the site loads.
   useEffect(() => {
-    const checkUser = async () => {
-      const user = await api.getCurrentUser();
-      if (user) setCurrentUser(user);
-    };
-    checkUser();
+    restoreSession().then((user) => {
+      if (user) setCurrentUser(toSiteUser(user));
+    });
+  }, []);
+
+  useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [currentPage]);
 
@@ -109,6 +112,7 @@ const App: React.FC = () => {
 
   const handleLogout = async () => {
     setIsSyncing(true);
+    await signOut().catch(() => undefined);
     await api.logout();
     setCurrentUser(null);
     setTimeout(() => {
@@ -280,7 +284,7 @@ const App: React.FC = () => {
       <main className="flex-grow">
         {renderPage()}
       </main>
-      <NeuralAssistant />
+      {currentPage !== 'login' && <NeuralAssistant />}
       {!hideLayout && <Footer onNavigate={(page) => setCurrentPage(page as Page)} />}
       <style>{`
         @keyframes spin-slow {
