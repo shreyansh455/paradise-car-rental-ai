@@ -160,7 +160,7 @@ bookingsRouter.post('/:id/cancel', async (req, res) => {
     const preview = cancellationPreview(b, await netPaid(db, b.id), settings);
     if (!preview) throw conflict('CANNOT_CANCEL', 'This booking can no longer be cancelled. Please contact support.');
     const next = await transition(db, b, 'CANCELLED', auth, body.reason, { cancelled_at: new Date(), cancelled_by: auth.userId, cancellation_reason: body.reason, deposit_status: preview.refundPaise > 0 ? 'REFUNDED' : b.deposit_status }, clientIp(req));
-    refundIds = await queueRefund(db, b.id, preview.refundPaise, 'Customer cancellation', auth);
+    refundIds = await queueRefund(db, b.id, preview.refundPaise, 'Customer cancellation', auth, 'CANCELLATION');
     return next;
   });
   await processRefunds(refundIds);

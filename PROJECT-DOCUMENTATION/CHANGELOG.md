@@ -2,6 +2,118 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-21 · S-17: smoother app, sign-in/sign-up fixes, weekend offer
+
+### Added
+- **Beam everywhere on the web:**
+  - Always on: the website search card, booking summary and reward card; the admin dashboard, car profile, analytics net tile and sign-in.
+  - On hover: car cards and fleet cards.
+  - While it listens or thinks: the assistant box.
+- **Android animations:**
+  - Native gold `BeamBorder` on the home search card, weekend offer and admin net-earnings cards.
+  - Count-up money figures.
+  - iOS-style screen transitions.
+- **Border beam (border-beam 1.4.1, Libraries.dev):** a gold light travels around the website's search card and the web admin's net-earnings card. When the device asks for reduced motion it shows as a still glow instead. The Android app can't use it (web-only library).
+- **Weekend offer (D-024):** pick up Fri–Sun, book 3+ days, and up to 12 extra hours are free, for pickups until 31 Dec 2026. It appears in app home offers, price breakdowns and the website banner.
+
+### Changed
+- **Glass:** real blur only on Android 12+ and iOS; Android 11 uses a frosted tint.
+- **Motion and testing:** lighter entrance animations and a steadier tab bar. Phone tests run on production-mode JS.
+- **Sign-in and sign-up screens:** new header, "or" cards, and a "Sign in" link on sign-up.
+
+### Fixed
+- BUG-026: sign-up couldn't finish in development.
+- BUG-027: the keyboard hid the bottom button.
+- BUG-028: lag and stutter (measured: Home 1.5% janky frames, Explore 4%).
+
+## 2026-11-21 · S-16: secure admin system, fleet finance, web admin, assistant (D-023)
+
+### Added
+- **Secure admin sign-in:**
+  - Server-side setup command `npm run admin -- create | reset-password | unlock | list`, with one-time temporary passwords delivered in a private file.
+  - A forced password change on first sign-in.
+  - Account lockout, short staff sessions (24 h idle, 7 days maximum), a staff-only guard on every admin API, and a separate web-admin cookie.
+- **Vehicle finance:**
+  - Earned rental revenue: paid bookings only, refunds taken off, no GST or deposits.
+  - Service costs and other vehicle expenses (insurance, tax, permits, fuel, …), net earnings per car, maintenance cost per km, rental days, completed bookings.
+- **Analytics API:** day, week, month, year or custom ranges; car and branch filters; utilization; most profitable and highest maintenance car.
+- **km tracking:**
+  - Pickup and return times, condition photos, and confirmation for unusual readings.
+  - Admin-only corrections with a reason, and a permanent odometer history.
+- **Service management:** full service records (type, parts, centre, extra cost, next due km and date, receipt), alerts, maintenance blocks, and voiding wrong entries.
+- **Paradise Assistant:** English, Hindi and Hinglish; read-only; database figures only. Animated orb and voice in the app (new native modules) and on the web (browser speech).
+- **Android admin:** champagne-gold theme, executive dashboard, Insights tab, car profile with 5 history tabs, Service & maintenance screen, photo capture at handover and return, set-password screen.
+- **Web admin panel** at `/admin/`: dashboard, fleet, car profile, bookings with handover and return, services, analytics, assistant. Responsive for desktop, tablet and phone, in dark and light themes.
+
+### Changed
+- **Passwords:** hashed with Argon2id. Old hashes are upgraded on sign-in. The API needs Node 24.7+.
+- **Revenue figures:** everywhere they now follow the earned-revenue rule.
+- **Fleet statuses:** Available, Booked, Rented, Overdue, Under maintenance, Inactive.
+- **Database:**
+  - Completed bookings, odometer history and the audit log are protected by triggers.
+  - Bookings can't be deleted.
+  - Migration 004 (additive).
+
+### Fixed
+- BUG-025: the reset command could change a password before it was sure it could show the new one.
+
+## 2026-11-21 · S-15: admin app with fleet management
+
+### Added
+- **Admin app** for staff and admins, with its own glass tab bar:
+  - **Today:** revenue this month, cars on trip, requests to review, service due, overdue returns, today's pickups and returns.
+  - **Bookings:** the staff queue, plus walk-ins.
+  - **Fleet:** every car's live state, registration, odometer, service bar and monthly revenue.
+  - **Revenue:** 3/6/12-month chart and per-car breakdown.
+  - **More:** profile and sign-out.
+- **Car detail:** odometer, trips, km driven, all-time revenue, current or next booking, service status and history, a full trip list with km out/in and driver, and 12 months by month. Record a service; edit the registration, colour, interval, notes and odometer; retire a car.
+- **Handover and return:** the odometer is required, the driver's name is recorded, and km driven is calculated.
+- API: fleet, unit detail, unit edit, service log, revenue report; migration 003.
+
+## 2026-11-21 · S-12 to S-14: sign-in fixes, document upload, separate staff sign-in
+
+### Added
+- Development-only temporary OTP: the API returns `devCode` while SMS is printed instead of sent, and the app fills it in. There is a test customer +91 90000 00001.
+- `POST /v1/auth/staff/login` and a hidden staff sign-in screen in the app (press and hold the wordmark).
+
+### Changed
+- Staff and admin accounts can no longer use the customer sign-in (codes, customer password login, Google).
+
+### Fixed
+- BUG-024: document uploads on Android failed with "You appear to be offline".
+
+## 2026-11-21 · S-11: glass UI (real blur)
+
+### Added
+- `expo-blur` 58.0.6. This is a native module, so the app had to be rebuilt.
+- `Glass` component: real blur of the content underneath, a tint, a top sheen and a highlighted rim, with a `clear` variant for buttons over photos. `GlassTarget` marks the content to blur.
+- `SegmentedControl` with a spring-animated thumb (Trips: Upcoming / Past / Cancelled).
+
+### Changed
+- The tab bar is now real glass. It floats over the screens, which scroll underneath it, and hides while the keyboard is open. Tab screens reserve bottom space with `useTabBarSpace()`.
+- Car detail: the price bar, the title bar and the back and favourite buttons are glass. A soft fade at the bottom hides content below the price bar.
+
+## 2026-11-21 · S-10: app UI and motion, phase 1
+
+### Added
+- `src/lib/motion.ts`: spring presets (press, snappy, gentle, pop), staggered `enter()`, and `fade()`. All of them follow the phone's "Remove animations" setting.
+- `PressableScale`: press-and-release spring on the UI thread. Used by Button, IconButton, Card, Chip, VehicleCard and VehicleTile.
+- `FloatingTabBar`: a floating rounded bar with an amber highlight that springs to the active tab. The active icon pops, with haptics.
+- `ParallaxCarousel`: car carousels that snap card by card. Cards scale as they reach the centre, and photos drift against the swipe.
+
+### Changed
+- Design tokens moved to the design-system v2 palette: warmer amber `#F2B544` / `#E9A332`, dark text on amber, glass and shadow colours, larger radii.
+- Primary button: amber gradient and a soft glow.
+- Skeletons: a shimmer sweep instead of pulsing.
+- Home: content enters in sequence; offer cards have a gradient.
+- Car detail: parallax hero photo, a title bar that fades in on scroll, gallery dots that follow the swipe, a floating glass price bar that slides in.
+- Onboarding: slides, badge and dots move with the finger.
+
+## 2026-11-21 · S-08: design preview footer
+
+### Changed
+- Design preview v2 has a full footer: contact numbers, email, the Bhilai address with a Maps link, Instagram, and Rent and Help links.
+
 ## 2026-11-21 · S-07: sign-in options and backend
 
 ### Added

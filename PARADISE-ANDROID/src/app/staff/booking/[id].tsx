@@ -1,9 +1,10 @@
 import { Image } from 'expo-image';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, View } from 'react-native';
-import { API_URL, errorMessage } from '@/api/client';
-import { useStaffAction, useStaffBooking } from '@/api/hooks';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { API_URL, ApiError, errorMessage } from '@/api/client';
+import { useOdometerCorrection, useStaffAction, useStaffBooking, useUploadBookingPhoto } from '@/api/hooks';
 import { refreshAccessToken, useSession } from '@/auth/session';
 import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
@@ -11,14 +12,62 @@ import { ErrorState, Skeleton, toast } from '@/components/Feedback';
 import { Field } from '@/components/Input';
 import { PriceBreakdown } from '@/components/PriceBreakdown';
 import { Screen } from '@/components/Screen';
+import { Sheet } from '@/components/Sheet';
 import { Card, KeyValue, Pill } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { countdown, dateTime, prettyPhone, rupees } from '@/lib/format';
+import { km } from '@/lib/fleet';
+import { choosePhoto } from '@/lib/pickPhoto';
 import { haptic } from '@/lib/haptics';
 import { DOC_LABEL, STATUS } from '@/lib/status';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
-import type { DocumentType, StaffBookingDocument } from '@shared/api-types';
+import type { BookingPhoto, DocumentType, StaffBooking, StaffBookingDocument } from '@shared/api-types';
+
+type Viewing = { filePath: string; label: string };
+
+/** Condition photos for one stage, with an "add photo" tile while that stage is open. */
+function PhotoStrip({ b, stage, onOpen, canAdd }: { b: StaffBooking; stage: BookingPhoto['stage']; onOpen: (v: Viewing) => void; canAdd: boolean }) {
+  const c = useTheme();
+  const token = useSession((st) => st.accessToken);
+  const upload = useUploadBookingPhoto(b.id);
+  const photos = b.handover.photos.filter((p) => p.stage === stage);
+  const label = stage === 'PICKUP' ? 'Pickup photos' : 'Return photos';
+  const add = async () => {
+    const f = await choosePhoto(`${label}: front, back, both sides, dashboard`, stage.toLowerCase());
+    if (!f) return;
+    try {
+      await upload.mutateAsync({ stage, file: f });
+      haptic.success();
+    } catch (err) {
+      haptic.error();
+      toast(errorMessage(err), 'error');
+    }
+  };
+  if (!photos.length && !canAdd) return null;
+  return (
+    <View style={{ gap: space.xs }}>
+      <Text variant="caption" tone="tertiary">
+        {label} · {photos.length}
+      </Text>
+      <View style={styles.photoRow}>
+        {photos.map((p, i) => (
+          <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={`${label} ${i + 1}`} onPress={() => onOpen({ filePath: p.filePath, label: `${label} ${i + 1}` })} style={[styles.photo, { backgroundColor: c.surfaceSunken, borderColor: c.border }]}>
+            <Image source={{ uri: `${API_URL}${p.filePath}`, headers: { Authorization: `Bearer ${token ?? ''}` } }} cachePolicy="memory" style={StyleSheet.absoluteFill} contentFit="cover" />
+          </Pressable>
+        ))}
+        {canAdd ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Add ${label.toLowerCase()}`} onPress={() => void add()} disabled={upload.isPending} style={[styles.photo, styles.addPhoto, { borderColor: c.borderStrong }]}>
+            <Ionicons name={upload.isPending ? 'cloud-upload-outline' : 'camera-outline'} size={22} color={c.accentText} />
+            <Text variant="caption" tone="accent" weight="bold">
+              {upload.isPending ? 'Uploading' : 'Add'}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
 
 /** Document photos are fetched with the staff member's token and never cached to disk. */
 function DocImage({ doc, onOpen }: { doc: StaffBookingDocument; onOpen: (d: StaffBookingDocument) => void }) {
@@ -48,12 +97,17 @@ function DocImage({ doc, onOpen }: { doc: StaffBookingDocument; onOpen: (d: Staf
 
 export default function StaffBookingDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const c = useTheme();
   const q = useStaffBooking(id);
   const act = useStaffAction(id);
+  const correct = useOdometerCorrection(id);
   const token = useSession((s) => s.accessToken);
-  const [viewer, setViewer] = useState<StaffBookingDocument | null>(null);
-  const [mode, setMode] = useState<'reject' | 'complete' | 'cancel' | null>(null);
+  const isAdmin = useSession((s) => s.user?.role === 'ADMIN');
+  const [viewer, setViewer] = useState<Viewing | null>(null);
+  const [mode, setMode] = useState<'reject' | 'start' | 'complete' | 'cancel' | 'correct' | null>(null);
+  const [unusual, setUnusual] = useState<string | null>(null);
+  const [which, setWhich] = useState<'PICKUP' | 'RETURN'>('RETURN');
+  const [odo, setOdo] = useState('');
+  const [driver, setDriver] = useState('');
   const [reason, setReason] = useState('');
   const [rejectDocs, setRejectDocs] = useState<DocumentType[]>([]);
   const [deduction, setDeduction] = useState('');
@@ -64,6 +118,22 @@ export default function StaffBookingDetail() {
       await act.mutateAsync({ action, body });
       haptic.success();
       toast(done ?? 'Updated', 'success');
+      setMode(null);
+      setReason('');
+      setUnusual(null);
+    } catch (err) {
+      haptic.error();
+      // An unusual reading is not an error: show why, and let staff confirm it is right.
+      if (err instanceof ApiError && err.code === 'ODOMETER_UNUSUAL') setUnusual(err.message);
+      else toast(errorMessage(err), 'error');
+    }
+  };
+
+  const saveCorrection = async () => {
+    try {
+      await correct.mutateAsync({ reading: which, km: Number(odo), reason: reason.trim() });
+      haptic.success();
+      toast('Reading corrected. The old value stays in the history.', 'success');
       setMode(null);
       setReason('');
     } catch (err) {
@@ -123,6 +193,88 @@ export default function StaffBookingDetail() {
         </Text>
       </Card>
 
+      <Card onPress={() => router.push({ pathname: '/admin/car/[id]', params: { id: b.unitId } })} accessibilityLabel="Open this car's history" style={{ gap: 2 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: space.xs }}>
+          <Text variant="label" tone="secondary">
+            Car & km
+          </Text>
+          <Text variant="caption" tone="accent" weight="bold">
+            Car history ›
+          </Text>
+        </View>
+        <KeyValue label="Car" value={b.unitRegistration ?? 'Registration not set'} />
+        <KeyValue label="Driven by" value={b.handover.drivenBy ?? '—'} />
+        <KeyValue label="Odometer out" value={b.handover.odometerOutKm !== null ? km(b.handover.odometerOutKm) : '—'} />
+        <KeyValue label="Odometer in" value={b.handover.odometerInKm !== null ? km(b.handover.odometerInKm) : '—'} />
+        <KeyValue label="Driven this trip" value={b.handover.kmDriven !== null ? km(b.handover.kmDriven) : '—'} strong />
+        {b.handover.handedOverAt ? (
+          <Text variant="caption" tone="tertiary" style={{ marginTop: space.xs }}>
+            Handed over {dateTime(b.handover.handedOverAt)}
+            {b.handover.handedOverBy ? ` by ${b.handover.handedOverBy}` : ''}
+            {b.handover.returnedAt ? ` · returned ${dateTime(b.handover.returnedAt)}${b.handover.returnedBy ? ` to ${b.handover.returnedBy}` : ''}` : ''}
+          </Text>
+        ) : null}
+      </Card>
+
+      {['CONFIRMED', 'ON_RENT', 'COMPLETED'].includes(b.status) || b.handover.photos.length ? (
+        <Card style={{ gap: space.md }}>
+          <Text variant="label" tone="secondary">
+            Vehicle condition
+          </Text>
+          <PhotoStrip b={b} stage="PICKUP" onOpen={setViewer} canAdd={b.status === 'CONFIRMED' || b.status === 'ON_RENT'} />
+          <PhotoStrip b={b} stage="RETURN" onOpen={setViewer} canAdd={b.status === 'ON_RENT' || b.status === 'COMPLETED'} />
+          {!b.handover.photos.length ? (
+            <Text variant="caption" tone="tertiary">
+              Take photos of the front, back, both sides and the dashboard (fuel and km) at pickup and at return.
+            </Text>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {b.handover.readings.length ? (
+        <Card style={{ gap: space.sm }}>
+          <Text variant="label" tone="secondary">
+            Odometer readings
+          </Text>
+          {b.handover.readings.map((r) => (
+            <View key={r.id} style={{ flexDirection: 'row', gap: space.sm, alignItems: 'baseline' }}>
+              <Text variant="small" weight="semibold" style={{ width: 86 }}>
+                {r.kind === 'PICKUP' ? 'Pickup' : r.kind === 'RETURN' ? 'Return' : r.kind === 'CORRECTION' ? 'Correction' : r.kind}
+              </Text>
+              <View style={{ flex: 1 }}>
+                <Text variant="caption" tone="tertiary">
+                  {dateTime(r.recordedAt)}
+                  {r.recordedBy ? ` · ${r.recordedBy}` : ''}
+                </Text>
+                {r.reason ? (
+                  <Text variant="caption" tone="secondary">
+                    {r.reason}
+                  </Text>
+                ) : null}
+              </View>
+              <Text variant="small" weight="bold" tabular>
+                {km(r.readingKm)}
+              </Text>
+            </View>
+          ))}
+          {isAdmin && (b.handover.odometerOutKm !== null || b.handover.odometerInKm !== null) ? (
+            <Button
+              label="Correct a reading"
+              icon="create-outline"
+              variant="ghost"
+              size="sm"
+              onPress={() => {
+                const w = b.handover.odometerInKm !== null ? 'RETURN' : 'PICKUP';
+                setWhich(w);
+                setOdo(String((w === 'RETURN' ? b.handover.odometerInKm : b.handover.odometerOutKm) ?? ''));
+                setReason('');
+                setMode('correct');
+              }}
+            />
+          ) : null}
+        </Card>
+      ) : null}
+
       <View style={{ gap: space.sm }}>
         <Text variant="label" tone="secondary">
           Documents
@@ -130,7 +282,7 @@ export default function StaffBookingDetail() {
         {b.documents.length ? (
           <View style={styles.docGrid}>
             {b.documents.map((d) => (
-              <DocImage key={d.id} doc={d} onOpen={setViewer} />
+              <DocImage key={d.id} doc={d} onOpen={(x) => setViewer({ filePath: x.filePath, label: DOC_LABEL[x.type] })} />
             ))}
           </View>
         ) : (
@@ -162,16 +314,33 @@ export default function StaffBookingDetail() {
         {b.status === 'APPROVED' && <Button label="Reject" variant="danger" onPress={() => setMode('reject')} />}
         {b.status === 'CONFIRMED' && (
           <>
-            <Button label="Hand over car (start trip)" icon="key-outline" onPress={() => run('start', {}, 'Trip started')} loading={act.isPending && !mode} />
+            <Button
+              label="Hand over car (start trip)"
+              icon="key-outline"
+              onPress={() => {
+                setOdo(String(b.handover.unitOdometerKm || ''));
+                setDriver(b.customer.name);
+                setUnusual(null);
+                setMode('start');
+              }}
+            />
             <Button label="Cancel booking" variant="danger" onPress={() => setMode('cancel')} />
           </>
         )}
-        {b.status === 'ON_RENT' && <Button label="Car returned (complete)" icon="flag-outline" onPress={() => setMode('complete')} />}
+        {b.status === 'ON_RENT' && (
+          <Button
+            label="Car returned (complete)"
+            icon="flag-outline"
+            onPress={() => {
+              setOdo('');
+              setUnusual(null);
+              setMode('complete');
+            }}
+          />
+        )}
       </View>
 
-      <Modal visible={Boolean(mode)} transparent animationType="slide" onRequestClose={() => setMode(null)}>
-        <View style={[styles.backdrop, { backgroundColor: c.overlay }]}>
-          <View style={[styles.sheet, { backgroundColor: c.surface }]}>
+      <Sheet visible={Boolean(mode)} onClose={() => setMode(null)}>
             {mode === 'reject' && (
               <>
                 <Text variant="title">Reject request</Text>
@@ -185,17 +354,64 @@ export default function StaffBookingDetail() {
                 <Button label="Reject and notify" variant="danger" disabled={reason.trim().length < 5} loading={act.isPending} onPress={() => run('reject', { reason: reason.trim(), rejectDocuments: rejectDocs }, 'Rejected. The customer was notified.')} />
               </>
             )}
+            {mode === 'start' && (
+              <>
+                <Text variant="title">Hand over the car</Text>
+                <Text tone="secondary">Read the odometer on the dashboard. It was last at {km(b.handover.unitOdometerKm)}.</Text>
+                <Field
+                  label="Odometer now (km)"
+                  icon="speedometer-outline"
+                  value={odo}
+                  onChangeText={(t) => {
+                    setOdo(t.replace(/\D/g, ''));
+                    setUnusual(null);
+                  }}
+                  keyboardType="number-pad"
+                  autoFocus
+                />
+                <Field label="Who is driving" icon="person-outline" value={driver} onChangeText={setDriver} placeholder={b.customer.name} />
+                <PhotoStrip b={b} stage="PICKUP" onOpen={setViewer} canAdd />
+                {unusual ? <Unusual text={unusual} /> : null}
+                <Button
+                  label={unusual ? 'The reading is correct: hand over' : 'Hand over and start trip'}
+                  icon="key-outline"
+                  loading={act.isPending}
+                  disabled={!odo || Number(odo) < b.handover.unitOdometerKm || driver.trim().length < 2}
+                  onPress={() => run('start', { odometerOutKm: Number(odo), drivenBy: driver.trim(), confirmUnusual: Boolean(unusual) }, 'Trip started')}
+                />
+              </>
+            )}
             {mode === 'complete' && (
               <>
                 <Text variant="title">Car returned</Text>
-                <Text tone="secondary">Deposit held: {rupees(b.breakdown.securityDepositPaise)}. The rest is refunded automatically.</Text>
+                <Text tone="secondary">
+                  Went out at {b.handover.odometerOutKm !== null ? km(b.handover.odometerOutKm) : km(b.handover.unitOdometerKm)}. Deposit held: {rupees(b.breakdown.securityDepositPaise)}; the rest is refunded automatically.
+                </Text>
+                <Field
+                  label="Odometer at return (km)"
+                  icon="speedometer-outline"
+                  value={odo}
+                  onChangeText={(t) => {
+                    setOdo(t.replace(/\D/g, ''));
+                    setUnusual(null);
+                  }}
+                  keyboardType="number-pad"
+                  autoFocus
+                />
+                {odo && b.handover.odometerOutKm !== null && Number(odo) >= b.handover.odometerOutKm ? (
+                  <Text variant="small" tone="accent" weight="bold">
+                    {km(Number(odo) - b.handover.odometerOutKm)} driven on this trip
+                  </Text>
+                ) : null}
                 <Field label="Deduction (₹, optional)" value={deduction} onChangeText={(t) => setDeduction(t.replace(/[^\d]/g, ''))} keyboardType="number-pad" placeholder="0" />
                 {Number(deduction) > 0 ? <Field label="Reason for deduction" value={reason} onChangeText={setReason} placeholder="e.g. Fuel not refilled" /> : null}
+                <PhotoStrip b={b} stage="RETURN" onOpen={setViewer} canAdd />
+                {unusual ? <Unusual text={unusual} /> : null}
                 <Button
-                  label="Complete and refund deposit"
+                  label={unusual ? 'The reading is correct: complete' : 'Complete and refund deposit'}
                   loading={act.isPending}
-                  disabled={Number(deduction) > 0 && reason.trim().length < 3}
-                  onPress={() => run('complete', { deductionPaise: Number(deduction || 0) * 100, deductionReason: reason.trim() || undefined }, 'Trip completed')}
+                  disabled={!odo || Number(odo) < (b.handover.odometerOutKm ?? b.handover.unitOdometerKm) || (Number(deduction) > 0 && reason.trim().length < 3)}
+                  onPress={() => run('complete', { odometerInKm: Number(odo), deductionPaise: Number(deduction || 0) * 100, deductionReason: reason.trim() || undefined, confirmUnusual: Boolean(unusual) }, 'Trip completed')}
                 />
               </>
             )}
@@ -207,26 +423,63 @@ export default function StaffBookingDetail() {
                 <Button label="Cancel and refund" variant="danger" loading={act.isPending} disabled={reason.trim().length < 5} onPress={() => run('cancel', { reason: reason.trim(), refund: 'FULL' }, 'Cancelled and refunded')} />
               </>
             )}
+            {mode === 'correct' && (
+              <>
+                <Text variant="title">Correct a reading</Text>
+                <Text tone="secondary">Admins only. The old value is kept in the history with your reason; nothing is deleted.</Text>
+                <View style={{ flexDirection: 'row', gap: space.sm }}>
+                  {(['PICKUP', 'RETURN'] as const)
+                    .filter((w) => (w === 'PICKUP' ? b.handover.odometerOutKm : b.handover.odometerInKm) !== null)
+                    .map((w) => (
+                      <View key={w} style={{ flex: 1 }}>
+                        <Button
+                          label={w === 'PICKUP' ? 'Pickup reading' : 'Return reading'}
+                          variant={which === w ? 'primary' : 'secondary'}
+                          size="sm"
+                          onPress={() => {
+                            setWhich(w);
+                            setOdo(String((w === 'RETURN' ? b.handover.odometerInKm : b.handover.odometerOutKm) ?? ''));
+                          }}
+                        />
+                      </View>
+                    ))}
+                </View>
+                <Field label="Correct reading (km)" icon="speedometer-outline" value={odo} onChangeText={(t) => setOdo(t.replace(/\D/g, ''))} keyboardType="number-pad" />
+                <Field label="Reason (kept on record)" value={reason} onChangeText={setReason} placeholder="e.g. Typed 41,300 instead of 41,250" />
+                <Button label="Confirm correction" variant="danger" loading={correct.isPending} disabled={!odo || reason.trim().length < 10} onPress={() => void saveCorrection()} />
+              </>
+            )}
             <Button label="Close" variant="ghost" onPress={() => setMode(null)} />
-          </View>
-        </View>
-      </Modal>
+      </Sheet>
 
       <Modal visible={Boolean(viewer)} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
         <Pressable style={[styles.viewer, { backgroundColor: 'rgba(0,0,0,0.92)' }]} onPress={() => setViewer(null)} accessibilityLabel="Close document">
           {viewer ? <Image source={{ uri: `${API_URL}${viewer.filePath}`, headers: { Authorization: `Bearer ${token ?? ''}` } }} cachePolicy="none" style={{ width: '100%', height: '80%' }} contentFit="contain" /> : null}
-          <Text style={{ color: '#fff' }}>{viewer ? DOC_LABEL[viewer.type] : ''} · tap to close</Text>
+          <Text style={{ color: '#fff' }}>{viewer?.label ?? ''} · tap to close</Text>
         </Pressable>
       </Modal>
     </Screen>
   );
 }
 
+function Unusual({ text }: { text: string }) {
+  const c = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: c.warningSoft }}>
+      <Ionicons name="alert-circle" size={18} color={c.warning} />
+      <Text variant="small" style={{ flex: 1 }}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  photo: { width: 76, height: 76, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  addPhoto: { alignItems: 'center', justifyContent: 'center', gap: 2, borderStyle: 'dashed', borderWidth: 1.5 },
   docGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   doc: { width: '48.5%', aspectRatio: 1.5, borderRadius: radius.md, borderWidth: 1.5, overflow: 'hidden' },
   docLabel: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: space.sm, paddingVertical: 4 },
-  backdrop: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { padding: space.xl, paddingBottom: space.xxxl, gap: space.md, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl },
   viewer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.lg },
 });

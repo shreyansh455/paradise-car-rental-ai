@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { argon2 as argon2Available } from 'node:crypto';
 
 const optional = z
   .string()
@@ -15,6 +16,11 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  /** Staff and admin sessions end after this many hours without use (sliding), and always after STAFF_SESSION_MAX_DAYS. */
+  STAFF_SESSION_IDLE_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+  STAFF_SESSION_MAX_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+  /** Consecutive wrong staff passwords before the account is locked (15 min, then 1 h, then 24 h). */
+  STAFF_LOCKOUT_THRESHOLD: z.coerce.number().int().min(3).max(20).default(5),
 
   /** Secret mixed into OTP hashes so a database leak does not reveal codes. */
   OTP_PEPPER: z.string().min(32, 'OTP_PEPPER must be at least 32 characters'),
@@ -71,6 +77,7 @@ const schema = z.object({
 
 export type Config = z.infer<typeof schema> & {
   corsOrigins: string[];
+  devSignIn: boolean;
   isProduction: boolean;
   isTest: boolean;
   paymentsEnabled: boolean;
@@ -99,7 +106,14 @@ function load(): Config {
     assistantEnabled: Boolean(env.GEMINI_API_KEY),
     googleClientIds: [env.GOOGLE_WEB_CLIENT_ID, env.GOOGLE_ANDROID_CLIENT_ID, env.GOOGLE_IOS_CLIENT_ID].filter((v): v is string => Boolean(v)),
     googleSignInEnabled: Boolean(env.GOOGLE_WEB_CLIENT_ID || env.GOOGLE_ANDROID_CLIENT_ID || env.GOOGLE_IOS_CLIENT_ID),
+    /**
+     * Development-only temporary sign-in: codes are returned in API responses and test accounts exist.
+     * Requires console (printed) delivery, which production refuses below, so this can never be on in production.
+     */
+    devSignIn: env.NODE_ENV !== 'production' && env.SMS_PROVIDER === 'console',
   };
+
+  if (typeof argon2Available !== 'function') throw new Error('Node.js 24.7 or newer is required (Argon2id password hashing).');
 
   if (config.isProduction) {
     const fatal: string[] = [];
@@ -111,6 +125,7 @@ function load(): Config {
     if (env.RAZORPAY_API_BASE !== 'https://api.razorpay.com') fatal.push('RAZORPAY_API_BASE must not be overridden in production.');
     if (env.GOOGLE_JWKS_URL !== 'https://www.googleapis.com/oauth2/v3/certs') fatal.push('GOOGLE_JWKS_URL must not be overridden in production.');
     if (corsOrigins.includes('*')) fatal.push('CORS_ORIGINS must list exact origins, not *.');
+    if (config.devSignIn) fatal.push('Development sign-in must be off in production.');
     if (fatal.length) throw new Error(`Refusing to start in production:\n  - ${fatal.join('\n  - ')}`);
   }
   return config;

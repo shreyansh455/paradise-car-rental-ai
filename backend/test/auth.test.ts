@@ -83,7 +83,7 @@ describe('email + password accounts', () => {
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(r.body.user.hasPassword, true);
     const row = await h.db.one<{ password_hash: string }>(h.db.pool, 'SELECT password_hash FROM users WHERE email = $1', [email]);
-    assert.match(row!.password_hash, /^scrypt\$/);
+    assert.match(row!.password_hash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
     assert.ok(!row!.password_hash.includes(password));
   });
 

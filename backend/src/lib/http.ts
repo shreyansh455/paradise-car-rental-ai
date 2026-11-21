@@ -8,6 +8,8 @@ export interface AuthContext {
   sessionId: string;
   role: UserRole;
   permissions: StaffPermission[];
+  /** Staff account using a temporary password: every staff API is refused until the password is changed. */
+  mustChangePassword?: boolean;
 }
 
 declare module 'express-serve-static-core' {
@@ -45,6 +47,18 @@ export function requirePermission(req: Request, perm: StaffPermission): AuthCont
   const auth = requireAuth(req);
   if (!hasPermission(auth, perm)) throw new AppError(403, 'FORBIDDEN', 'You do not have permission to do that.');
   return auth;
+}
+
+/**
+ * Guard for every /v1/staff route: customers are refused outright, and a staff account that still has its
+ * temporary password can do nothing until it sets its own. Individual routes still check their permission.
+ */
+export function staffOnly(req: Request, _res: Response, next: NextFunction): void {
+  const auth = req.auth;
+  if (!auth) return next(new AppError(401, 'UNAUTHORIZED', 'Please sign in to continue.'));
+  if (auth.role !== 'STAFF' && auth.role !== 'ADMIN') return next(new AppError(403, 'FORBIDDEN', 'You do not have permission to do that.'));
+  if (auth.mustChangePassword) return next(new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Set a new password before using the admin tools.'));
+  next();
 }
 
 export function clientIp(req: Request): string {

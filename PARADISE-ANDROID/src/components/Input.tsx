@@ -15,7 +15,7 @@ export interface FieldProps extends TextInputProps {
   secure?: boolean;
 }
 
-export const Field = forwardRef<React.ComponentRef<typeof TextInput>, FieldProps>(function Field({ label, error, hint, icon, prefix, secure, style, multiline, ...rest }, ref) {
+export const Field = forwardRef<React.ComponentRef<typeof TextInput>, FieldProps>(function Field({ label, error, hint, icon, prefix, secure, style, multiline, onFocus, onBlur, ...rest }, ref) {
   const c = useTheme();
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(Boolean(secure));
@@ -42,16 +42,16 @@ export const Field = forwardRef<React.ComponentRef<typeof TextInput>, FieldProps
           secureTextEntry={hidden}
           multiline={multiline}
           textAlignVertical={multiline ? 'top' : 'center'}
+          style={[styles.input, { color: c.text, fontFamily: font.medium, paddingTop: multiline ? 14 : 0 }, style]}
+          {...rest}
           onFocus={(e) => {
             setFocused(true);
-            rest.onFocus?.(e);
+            onFocus?.(e);
           }}
           onBlur={(e) => {
             setFocused(false);
-            rest.onBlur?.(e);
+            onBlur?.(e);
           }}
-          style={[styles.input, { color: c.text, fontFamily: font.medium, paddingTop: multiline ? 14 : 0 }, style]}
-          {...rest}
         />
         {secure && (
           <Pressable accessibilityRole="button" accessibilityLabel={hidden ? 'Show password' : 'Hide password'} hitSlop={10} onPress={() => setHidden((h) => !h)}>

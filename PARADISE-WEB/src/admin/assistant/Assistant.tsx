@@ -1,0 +1,365 @@
+import { GoldBeam } from '../../shared/GoldBeam';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowUp, Mic, MicOff, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import type { AdminAssistantResponse } from '../../../../shared/api-types';
+import { post } from '../api';
+import { errorText, navigate } from '../lib';
+
+/**
+ * Paradise Assistant: an original glowing-orb voice assistant for the web admin.
+ * Answers come only from POST /v1/staff/assistant (read-only, database figures). Voice uses the browser's
+ * Web Speech API when available (recognition: Chrome/Edge/Safari; speech: all modern browsers); typing always works.
+ */
+
+export type OrbState = 'idle' | 'listening' | 'processing' | 'speaking';
+
+export function Orb({ state, size = 160, levelRef }: { state: OrbState; size?: number; levelRef?: { readonly current: number } }) {
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!levelRef) return;
+    let raf = 0;
+    let smooth = 0;
+    const tick = () => {
+      smooth += ((levelRef.current ?? 0) - smooth) * 0.25;
+      el.current?.style.setProperty('--level', smooth.toFixed(3));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [levelRef]);
+  return (
+    <div ref={el} className={`orb orb-${state}`} style={{ width: size, height: size }} aria-hidden>
+      <div className="orb-glow" />
+      <div className="orb-core">
+        <span className="orb-l orb-l1" />
+        <span className="orb-l orb-l2" />
+        <span className="orb-l orb-l3" />
+        <span className="orb-l orb-l4" />
+        <span className="orb-shine" />
+      </div>
+    </div>
+  );
+}
+
+export function Waveform({ state, levelRef, bars = 28 }: { state: OrbState; levelRef?: { readonly current: number }; bars?: number }) {
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const kids = () => Array.from(el.current?.children ?? []) as HTMLElement[];
+    const tick = (t: number) => {
+      const level = state === 'listening' ? (levelRef?.current ?? 0) : 0;
+      kids().forEach((k, i) => {
+        const phase = Math.sin(t / 220 + i * 0.55) * 0.5 + 0.5;
+        const centre = 1 - Math.abs(i - (bars - 1) / 2) / (bars / 2);
+        const amp = state === 'listening' ? 0.15 + level * 1.6 : state === 'speaking' ? 0.35 + 0.45 * Math.abs(Math.sin(t / 140 + i)) : state === 'processing' ? 0.25 : 0.08;
+        k.style.transform = `scaleY(${Math.max(0.06, Math.min(1, amp * (0.35 + phase * 0.65) * (0.4 + centre * 0.8)))})`;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [state, levelRef, bars]);
+  return (
+    <div className={`wave wave-${state}`} ref={el} aria-hidden>
+      {Array.from({ length: bars }, (_, i) => (
+        <span key={i} />
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- browser voice helpers
+
+type Recognition = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+const RecognitionCtor = (): (new () => Recognition) | null => {
+  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+};
+
+function pickVoice(lang: 'en' | 'hi' | 'hinglish'): SpeechSynthesisVoice | undefined {
+  const voices = window.speechSynthesis?.getVoices() ?? [];
+  if (lang !== 'en') return voices.find((v) => v.lang.toLowerCase().startsWith('hi')) ?? voices.find((v) => v.lang === 'en-IN');
+  return voices.find((v) => v.lang === 'en-IN') ?? voices.find((v) => v.lang.startsWith('en'));
+}
+
+interface Turn {
+  q: string;
+  a?: AdminAssistantResponse;
+  error?: string;
+}
+
+const STARTERS = ["Show today's revenue", 'Kaunsi car sabse zyada profit de rahi hai?', 'Show vehicles due for servicing', 'Show bookings with highest kilometres driven', 'आज की कमाई बताओ'];
+
+function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: () => void; full?: boolean }) {
+  const [state, setState] = useState<OrbState>('idle');
+  const [text, setText] = useState('');
+  const [interim, setInterim] = useState('');
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN'>('en-IN');
+  const [speak, setSpeak] = useState(true);
+  const [micError, setMicError] = useState<string | null>(null);
+  const level = useRef(0);
+  const rec = useRef<Recognition | null>(null);
+  const audio = useRef<{ stream: MediaStream; ctx: AudioContext; raf: number } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const canListen = Boolean(RecognitionCtor());
+
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
+  }, [turns]);
+
+  const stopAudio = useCallback(() => {
+    if (!audio.current) return;
+    cancelAnimationFrame(audio.current.raf);
+    audio.current.stream.getTracks().forEach((t) => t.stop());
+    void audio.current.ctx.close();
+    audio.current = null;
+    level.current = 0;
+  }, []);
+
+  useEffect(
+    () => () => {
+      rec.current?.abort();
+      stopAudio();
+      window.speechSynthesis?.cancel();
+    },
+    [stopAudio],
+  );
+
+  const ask = useCallback(
+    async (message: string) => {
+      const q = message.trim();
+      if (!q) return;
+      setText('');
+      setInterim('');
+      setState('processing');
+      setTurns((t) => [...t, { q }]);
+      try {
+        const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId });
+        setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, a } : x)));
+        if (speak && window.speechSynthesis) {
+          const u = new SpeechSynthesisUtterance(a.speech);
+          const v = pickVoice(a.language);
+          if (v) u.voice = v;
+          u.lang = v?.lang ?? (a.language === 'en' ? 'en-IN' : 'hi-IN');
+          u.rate = 1.02;
+          u.onstart = () => setState('speaking');
+          u.onend = () => setState('idle');
+          u.onerror = () => setState('idle');
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(u);
+          // Some browsers never fire onstart without a voice; fall back to idle.
+          setTimeout(() => setState((s) => (s === 'processing' ? 'idle' : s)), 1500);
+        } else setState('idle');
+      } catch (e) {
+        setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, error: errorText(e) } : x)));
+        setState('idle');
+      }
+    },
+    [unitId, speak],
+  );
+
+  async function listen() {
+    if (state === 'listening') {
+      rec.current?.stop();
+      return;
+    }
+    const Ctor = RecognitionCtor();
+    if (!Ctor) return;
+    setMicError(null);
+    window.speechSynthesis?.cancel();
+    // Mic level for the orb and waveform (optional; recognition works without it).
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const ctx = new AudioContext();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      const loop = () => {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (const v of buf) sum += ((v - 128) / 128) ** 2;
+        level.current = Math.min(1, Math.sqrt(sum / buf.length) * 4);
+        if (audio.current) audio.current.raf = requestAnimationFrame(loop);
+      };
+      audio.current = { stream, ctx, raf: requestAnimationFrame(loop) };
+    } catch {
+      /* level meter unavailable; keep going */
+    }
+    const r = new Ctor();
+    r.lang = voiceLang;
+    r.interimResults = true;
+    r.continuous = false;
+    let finalText = '';
+    r.onresult = (e) => {
+      let live = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i]!;
+        if (res.isFinal) finalText += res[0].transcript;
+        else live += res[0].transcript;
+      }
+      setInterim(finalText + live);
+    };
+    r.onerror = (e) => {
+      setMicError(e.error === 'not-allowed' ? 'Microphone access was blocked. Allow it in the browser, or type your question.' : e.error === 'no-speech' ? 'I did not hear anything. Try again.' : `Voice input stopped (${e.error}).`);
+    };
+    r.onend = () => {
+      stopAudio();
+      rec.current = null;
+      if (finalText.trim()) void ask(finalText);
+      else setState((s) => (s === 'listening' ? 'idle' : s));
+    };
+    rec.current = r;
+    setState('listening');
+    r.start();
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void ask(text);
+  };
+  const last = turns.at(-1)?.a;
+  const suggestions = last?.suggestions ?? STARTERS;
+  const label = state === 'listening' ? (interim || 'Listening…') : state === 'processing' ? 'Looking at your data…' : state === 'speaking' ? 'Speaking' : 'Ask about revenue, cars, services or bookings';
+
+  return (
+    <div className={`asst ${full ? 'asst-full' : ''}`}>
+      <div className="asst-head">
+        <div className="row gap-xs">
+          <Sparkles size={16} className="gold-text" />
+          <b>Paradise Assistant</b>
+        </div>
+        <div className="row gap-xs">
+          <button className="icon-btn" onClick={() => setSpeak((s) => !s)} title={speak ? 'Mute spoken replies' : 'Speak replies'} aria-label={speak ? 'Mute spoken replies' : 'Speak replies'}>
+            {speak ? <Volume2 size={17} /> : <VolumeX size={17} />}
+          </button>
+          {onClose ? (
+            <button className="icon-btn" onClick={onClose} aria-label="Close assistant">
+              <X size={18} />
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <div className="asst-stage">
+        <button className="orb-btn" onClick={() => (canListen ? void listen() : undefined)} aria-label={canListen ? (state === 'listening' ? 'Stop listening' : 'Speak a question') : 'Paradise Assistant'} disabled={!canListen || state === 'processing'}>
+          <Orb state={state} size={full ? 190 : 150} levelRef={level} />
+        </button>
+        <Waveform state={state} levelRef={level} />
+        <div className="asst-label">{label}</div>
+        {micError ? <div className="small bad-text center">{micError}</div> : null}
+      </div>
+      <div className="asst-log" ref={scroller}>
+        {turns.map((t, i) => (
+          <div key={i} className="turn">
+            <div className="bubble bubble-q">{t.q}</div>
+            {t.a ? (
+              <div className="bubble bubble-a glass">
+                <p>{t.a.reply}</p>
+                {t.a.period ? <div className="muted small">{t.a.period.from === t.a.period.to ? t.a.period.from : `${t.a.period.from} → ${t.a.period.to}`}</div> : null}
+                {t.a.rows?.length ? (
+                  <div className="asst-rows">
+                    {t.a.rows.map((r, j) => (
+                      <button
+                        key={j}
+                        className="asst-row"
+                        onClick={() => {
+                          if (r.bookingId) navigate(`/bookings/${r.bookingId}`);
+                          else if (r.unitId) navigate(`/car/${r.unitId}`);
+                          onClose?.();
+                        }}
+                      >
+                        <span className="grow text-left">
+                          <span className="strong">{r.title}</span>
+                          {r.subtitle ? <span className="muted small block">{r.subtitle}</span> : null}
+                        </span>
+                        {r.value ? <span className="num strong">{r.value}</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : t.error ? (
+              <div className="bubble bubble-a note-bad">{t.error}</div>
+            ) : (
+              <div className="bubble bubble-a glass typing">
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="chips asst-chips">
+        {suggestions.slice(0, 4).map((s) => (
+          <button key={s} className="chip" onClick={() => void ask(s)} disabled={state === 'processing'}>
+            {s}
+          </button>
+        ))}
+      </div>
+      <GoldBeam size="sm" active={state === 'processing' || state === 'listening'}>
+      <form className="asst-input glass" onSubmit={submit}>
+        {canListen ? (
+          <select className="lang" value={voiceLang} onChange={(e) => setVoiceLang(e.target.value as 'en-IN' | 'hi-IN')} aria-label="Voice language" title="Voice language">
+            <option value="en-IN">EN</option>
+            <option value="hi-IN">हिं</option>
+          </select>
+        ) : null}
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type in English, Hindi or Hinglish…" aria-label="Ask the assistant" maxLength={300} />
+        {canListen ? (
+          <button type="button" className={`icon-btn mic ${state === 'listening' ? 'on' : ''}`} onClick={() => void listen()} aria-label={state === 'listening' ? 'Stop listening' : 'Speak'}>
+            {state === 'listening' ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+        ) : null}
+        <button type="submit" className="send" disabled={!text.trim() || state === 'processing'} aria-label="Send">
+          <ArrowUp size={18} />
+        </button>
+      </form>
+      </GoldBeam>
+      <p className="muted tiny center">Reads your live data only. It never changes bookings, money or cars.</p>
+    </div>
+  );
+}
+
+export function AssistantLauncher({ unitId }: { unitId?: string }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  return (
+    <>
+      <button className={`fab ${open ? 'fab-hidden' : ''}`} onClick={() => setOpen(true)} aria-label="Open Paradise Assistant" title="Paradise Assistant">
+        <Orb state="idle" size={54} />
+      </button>
+      {open ? (
+        <div className="sheet-root">
+          <div className="modal-backdrop" onClick={() => setOpen(false)} />
+          <div className="sheet glass">
+            <AssistantPanel unitId={unitId} onClose={() => setOpen(false)} />
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function AssistantPage() {
+  return (
+    <div className="page">
+      <AssistantPanel full />
+    </div>
+  );
+}

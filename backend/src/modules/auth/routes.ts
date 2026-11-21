@@ -1,10 +1,10 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { one, pool, tx, PG_UNIQUE_VIOLATION, pgCode } from '../../db/pool.ts';
-import { AppError, badRequest, conflict, forbidden, unauthorized } from '../../lib/errors.ts';
+import { AppError, badRequest, conflict, forbidden, tooMany, unauthorized } from '../../lib/errors.ts';
 import { clientIp, parse, requireAuth } from '../../lib/http.ts';
 import { consume, resetLimit } from '../../lib/rate-limit.ts';
-import { hashPassword, verifyPassword } from '../../lib/security.ts';
+import { hashPassword, needsRehash, verifyPassword } from '../../lib/security.ts';
 import { normalizeEmail, tryNormalizePhone } from '../../lib/format.ts';
 import { audit } from '../../lib/audit.ts';
 import { config } from '../../config.ts';
@@ -33,13 +33,15 @@ const nameSchema = z.string().trim().min(2, 'Enter your full name.').max(80);
 // cookie scoped to /v1/auth, so page scripts (and any XSS) can never read it. The cookie is only honoured
 // together with that custom header, which a cross-site form cannot send and which needs a CORS preflight
 // that only allow-listed origins pass. Apps keep receiving the token in the JSON body.
+// The web admin (`/admin/`) sends `X-Paradise-Client: web-admin` and gets its own cookie, so a staff session and a
+// customer session in the same browser never overwrite each other.
 const WEB_CLIENT_HEADER = 'x-paradise-client';
-const REFRESH_COOKIE = 'paradise_rt';
 
-const isWebClient = (req: Request) => req.header(WEB_CLIENT_HEADER) === 'web';
+const isWebClient = (req: Request) => req.header(WEB_CLIENT_HEADER) === 'web' || req.header(WEB_CLIENT_HEADER) === 'web-admin';
+const cookieName = (req: Request) => (req.header(WEB_CLIENT_HEADER) === 'web-admin' ? 'paradise_admin_rt' : 'paradise_rt');
 
-function refreshCookie(value: string, maxAgeSeconds: number): string {
-  const parts = [`${REFRESH_COOKIE}=${value}`, 'Path=/v1/auth', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAgeSeconds}`];
+function refreshCookie(req: Request, value: string, maxAgeSeconds: number): string {
+  const parts = [`${cookieName(req)}=${value}`, 'Path=/v1/auth', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAgeSeconds}`];
   if (config.isProduction) parts.push('Secure');
   return parts.join('; ');
 }
@@ -49,7 +51,7 @@ function readRefreshCookie(req: Request): string | undefined {
   if (!header) return undefined;
   for (const part of header.split(';')) {
     const [name, ...rest] = part.trim().split('=');
-    if (name === REFRESH_COOKIE) return rest.join('=') || undefined;
+    if (name === cookieName(req)) return rest.join('=') || undefined;
   }
   return undefined;
 }
@@ -62,7 +64,7 @@ function sendAuth(req: Request, res: Response, result: AuthResponse, status = 20
   }
   const { refreshToken, ...tokens } = result.tokens;
   const maxAge = Math.max(0, Math.floor((Date.parse(tokens.refreshExpiresAt) - Date.now()) / 1000));
-  res.setHeader('Set-Cookie', refreshCookie(refreshToken ?? '', maxAge));
+  res.setHeader('Set-Cookie', refreshCookie(req, refreshToken ?? '', maxAge));
   res.setHeader('Cache-Control', 'no-store');
   res.status(status).json({ ...result, tokens });
 }
@@ -75,6 +77,15 @@ function presentedRefreshToken(req: Request, fromBody: string | undefined): stri
 function assertActive(user: UserRow) {
   if (user.status === 'BLOCKED') throw forbidden('This account has been suspended. Please contact support.');
   if (user.status !== 'ACTIVE') throw unauthorized('Account not found.');
+}
+
+/**
+ * Customer and staff sign-in are separate. Staff and admin accounts sign in only with their staff ID and
+ * password at POST /v1/auth/staff/login, never with a phone/email code, a customer password login or Google.
+ * Only someone who already proved control of the account (correct code, password or Google token) sees this.
+ */
+function assertCustomerSignIn(user: UserRow) {
+  if (user.role !== 'CUSTOMER') throw new AppError(403, 'USE_STAFF_SIGN_IN', 'This is a staff account. Please use staff sign-in.');
 }
 
 // POST /v1/auth/otp/request
@@ -112,6 +123,7 @@ authRouter.post('/otp/verify', async (req, res) => {
       await audit(client, { actor: { userId: user.id, role: 'CUSTOMER' }, action: 'user.created', entityType: 'user', entityId: user.id, after: { via: 'otp' }, ip: clientIp(req) });
     } else {
       assertActive(user);
+      assertCustomerSignIn(user);
       const column = verified.channel === 'SMS' ? 'phone_verified_at' : 'email_verified_at';
       user = (await one<UserRow>(client, `UPDATE users SET ${column} = COALESCE(${column}, now()) WHERE id = $1 RETURNING *`, [user.id]))!;
     }
@@ -170,9 +182,66 @@ authRouter.post('/login', async (req, res) => {
   const ok = await verifyPassword(body.password, user?.password_hash ?? null);
   if (!user || !ok) throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect email/phone or password.');
   assertActive(user);
+  assertCustomerSignIn(user);
   await resetLimit(`login:id:${key}`);
+  if (needsRehash(user.password_hash)) await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, await hashPassword(body.password)]);
 
   const tokens = await createSession(pool, user.id, body.device);
+  sendAuth(req, res, { user: toUser(user), tokens, isNewUser: false });
+});
+
+// POST /v1/auth/staff/login  (staff and admin only: staff ID = work email or phone, plus password)
+//
+// Protection, in order: per-network and per-ID rate limits; a persistent per-account lockout after
+// STAFF_LOCKOUT_THRESHOLD consecutive wrong passwords (15 min, then 1 h, then 24 h; only a correct sign-in after
+// the lock ends, or `npm run admin -- unlock`, clears the count). Unknown IDs, customer accounts and wrong
+// passwords all get the same 401, and a locked account gets the same 429 as a rate-limited unknown ID, so the
+// endpoint never reveals who is staff.
+const STAFF_TOO_MANY = 'Too many sign-in attempts for this staff ID. Try again later.';
+function lockMinutes(failures: number): number {
+  const t = config.STAFF_LOCKOUT_THRESHOLD;
+  return failures >= 3 * t ? 24 * 60 : failures >= 2 * t ? 60 : 15;
+}
+
+authRouter.post('/staff/login', async (req, res) => {
+  const body = parse(z.object({ identifier: z.string().trim().min(3).max(254), password: z.string().min(1).max(128), device }), req.body);
+  const phone = tryNormalizePhone(body.identifier);
+  const key = phone ?? normalizeEmail(body.identifier);
+  // Stricter than customer sign-in: staff accounts can see every customer's documents and bookings.
+  await consume(`staff-login:ip:${clientIp(req)}`, 20, 900, 'Too many sign-in attempts from this network. Try again in 15 minutes.');
+  await consume(`staff-login:id:${key}`, config.STAFF_LOCKOUT_THRESHOLD, 900, STAFF_TOO_MANY);
+
+  const found = phone ? await findUserByPhone(pool, phone) : await findUserByEmail(pool, key);
+  const user = found && found.role !== 'CUSTOMER' ? found : undefined;
+  const ok = await verifyPassword(body.password, user?.password_hash ?? null);
+  if (user?.locked_until && user.locked_until.getTime() > Date.now()) {
+    throw tooMany(STAFF_TOO_MANY, Math.ceil((user.locked_until.getTime() - Date.now()) / 1000));
+  }
+  if (!user || !ok) {
+    if (user) {
+      const r = await one<{ failed_logins: number }>(pool, 'UPDATE users SET failed_logins = failed_logins + 1 WHERE id = $1 RETURNING failed_logins', [user.id]);
+      const failures = r!.failed_logins;
+      await audit(pool, { actor: null, action: 'auth.staff_login_failed', entityType: 'user', entityId: user.id, after: { failures }, ip: clientIp(req) });
+      if (failures >= config.STAFF_LOCKOUT_THRESHOLD) {
+        const minutes = lockMinutes(failures);
+        await pool.query(`UPDATE users SET locked_until = now() + make_interval(mins => $2) WHERE id = $1`, [user.id, minutes]);
+        await audit(pool, { actor: null, action: 'auth.staff_locked', entityType: 'user', entityId: user.id, after: { failures, minutes }, ip: clientIp(req) });
+      }
+    }
+    throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect staff ID or password.');
+  }
+  assertActive(user);
+  await resetLimit(`staff-login:id:${key}`);
+  const rehash = needsRehash(user.password_hash) ? await hashPassword(body.password) : null;
+
+  const tokens = await tx(async (client) => {
+    await client.query(
+      `UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now(), password_hash = COALESCE($2, password_hash) WHERE id = $1`,
+      [user.id, rehash],
+    );
+    await audit(client, { actor: { userId: user.id, role: user.role }, action: 'auth.staff_login', entityType: 'user', entityId: user.id, after: { mustChangePassword: user.must_change_password }, ip: clientIp(req) });
+    return createSession(client, user.id, body.device, { staff: true });
+  });
   sendAuth(req, res, { user: toUser(user), tokens, isNewUser: false });
 });
 
@@ -192,7 +261,7 @@ authRouter.post('/logout', async (req, res) => {
   const body = parse(z.object({ refreshToken: z.string().min(20).max(200).optional() }), req.body ?? {});
   const token = presentedRefreshToken(req, body.refreshToken);
   if (token && token.length >= 20 && token.length <= 200) await revokeByRefreshToken(token);
-  if (isWebClient(req)) res.setHeader('Set-Cookie', refreshCookie('', 0));
+  if (isWebClient(req)) res.setHeader('Set-Cookie', refreshCookie(req, '', 0));
   res.status(204).end();
 });
 
@@ -211,10 +280,12 @@ authRouter.post('/google', async (req, res) => {
       let user = await one<UserRow>(client, `SELECT * FROM users WHERE google_sub = $1 AND status <> 'DELETED'`, [google.sub]);
       if (user) {
         assertActive(user);
+        assertCustomerSignIn(user);
       } else {
         const byEmail = await findUserByEmail(client, google.email);
         if (byEmail) {
           assertActive(byEmail);
+          assertCustomerSignIn(byEmail);
           if (byEmail.google_sub) throw conflict('GOOGLE_ACCOUNT_MISMATCH', 'This email is already connected to a different Google account.');
           // Only link automatically when we already know the email belongs to this person. Otherwise someone who
           // registered with another person's email could take over that person's Google sign-in.
@@ -266,18 +337,31 @@ authRouter.post('/password/reset', async (req, res) => {
   res.status(204).end();
 });
 
+/** Staff and admin passwords: longer, and never the temporary password again. */
+export const staffPasswordSchema = z
+  .string()
+  .min(12, 'Use at least 12 characters.')
+  .max(128, 'Use at most 128 characters.')
+  .refine((p) => /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p), 'Use upper- and lower-case letters and at least one number.');
+
 // POST /v1/auth/password/change  (signed in; current password needed only if one is set)
+// For staff this is also how the temporary password from the setup command is replaced (clears must_change_password).
 authRouter.post('/password/change', async (req, res) => {
   const auth = requireAuth(req);
-  const body = parse(z.object({ currentPassword: z.string().max(128).optional(), newPassword: passwordSchema }), req.body);
+  const body = parse(z.object({ currentPassword: z.string().max(128).optional(), newPassword: z.string().max(128) }), req.body);
   await consume(`pwchange:${auth.userId}`, 10, 900);
   const user = (await findUserById(pool, auth.userId))!;
+  const isStaff = user.role !== 'CUSTOMER';
+  parse(z.object({ newPassword: isStaff ? staffPasswordSchema : passwordSchema }), { newPassword: body.newPassword });
   if (user.password_hash && !(await verifyPassword(body.currentPassword ?? '', user.password_hash))) {
     throw badRequest('INVALID_CREDENTIALS', 'Your current password is incorrect.', { currentPassword: 'Your current password is incorrect.' });
   }
+  if (user.password_hash && body.newPassword === body.currentPassword) {
+    throw badRequest('PASSWORD_REUSED', 'Choose a new password that is different from the current one.', { newPassword: 'Choose a different password.' });
+  }
   const hash = await hashPassword(body.newPassword);
   await tx(async (client) => {
-    await client.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [auth.userId, hash]);
+    await client.query('UPDATE users SET password_hash = $2, must_change_password = false, password_changed_at = now(), updated_at = now() WHERE id = $1', [auth.userId, hash]);
     // Sign out every other device.
     await client.query(`UPDATE sessions SET revoked_at = now(), revoke_reason = 'password_change' WHERE user_id = $1 AND revoked_at IS NULL AND family_id <> (SELECT family_id FROM sessions WHERE id = $2)`, [auth.userId, auth.sessionId]);
     await audit(client, { actor: auth, action: 'user.password_changed', entityType: 'user', entityId: auth.userId, ip: clientIp(req) });

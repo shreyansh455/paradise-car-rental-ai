@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable } from 'react-native';
 import { api, ApiError, errorMessage } from '@/api/client';
 import { useAuthFlow } from '@/auth/flow';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Input';
 import { Screen } from '@/components/Screen';
+import { AuthHero } from '@/components/AuthHero';
 import { Text } from '@/components/Text';
 import { space } from '@/theme/tokens';
 import type { OtpChallenge } from '@shared/api-types';
@@ -35,7 +36,8 @@ export default function Register() {
     try {
       const ch = await api.post<OtpChallenge>('/v1/auth/otp/request', { channel: 'SMS', destination: form.phone, purpose: 'VERIFY_CONTACT' }, { auth: false });
       useAuthFlow.getState().setRegister({ name: form.name.trim(), email: form.email.trim(), phone: form.phone, password: form.password });
-      router.push({ pathname: '/verify', params: { mode: 'register', challengeId: ch.challengeId, destination: ch.maskedDestination, raw: form.phone, resendAt: ch.resendAvailableAt } });
+      // devCode: development only (SMS not set up); the code screen fills it in. Without it sign-up could not finish.
+      router.push({ pathname: '/verify', params: { mode: 'register', challengeId: ch.challengeId, destination: ch.maskedDestination, raw: form.phone, resendAt: ch.resendAvailableAt, devCode: ch.devCode ?? '' } });
     } catch (err) {
       setErrors(err instanceof ApiError && err.fields.destination ? { phone: err.fields.destination } : { form: errorMessage(err) });
     } finally {
@@ -44,15 +46,17 @@ export default function Register() {
   };
 
   return (
-    <Screen back footer={<Button label="Verify mobile number" onPress={submit} loading={loading} />}>
-      <View style={{ gap: space.sm, marginTop: space.md }}>
-        <Text variant="hero">Create your account</Text>
-        <Text tone="secondary">We will verify your mobile number with a code.</Text>
-      </View>
-      <Field label="Full name (as on licence)" icon="person-outline" value={form.name} onChangeText={set('name')} autoComplete="name" textContentType="name" error={errors.name} />
-      <Field label="Email" icon="mail-outline" value={form.email} onChangeText={set('email')} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" error={errors.email} />
-      <Field label="Mobile number" prefix="+91" icon="call-outline" value={form.phone} onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel" error={errors.phone} />
-      <Field label="Password" icon="lock-closed-outline" value={form.password} onChangeText={set('password')} secure autoComplete="new-password" textContentType="newPassword" hint="At least 8 characters, with a letter and a number." error={errors.password} />
+    <Screen back footer={<Button label="Verify mobile number" iconRight="arrow-forward" onPress={submit} loading={loading} />}>
+      <AuthHero title="Create your account" subtitle="Four details, then we verify your mobile number with a code." />
+      <Field label="Full name (as on licence)" icon="person-outline" value={form.name} onChangeText={set('name')} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" error={errors.name} />
+      <Field label="Email" icon="mail-outline" value={form.email} onChangeText={set('email')} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" returnKeyType="next" error={errors.email} />
+      <Field label="Mobile number" prefix="+91" icon="call-outline" value={form.phone} onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel" maxLength={14} error={errors.phone} />
+      <Field label="Password" icon="lock-closed-outline" value={form.password} onChangeText={set('password')} secure autoComplete="new-password" textContentType="newPassword" hint="At least 8 characters, with a letter and a number." error={errors.password} returnKeyType="go" onSubmitEditing={submit} />
+      <Pressable accessibilityRole="button" onPress={() => router.replace('/email')} style={{ alignSelf: 'center', padding: space.sm }}>
+        <Text variant="small" tone="secondary">
+          Already have an account? <Text variant="small" tone="accent" weight="bold">Sign in</Text>
+        </Text>
+      </Pressable>
       {errors.form ? (
         <Text variant="small" tone="danger">
           {errors.form}

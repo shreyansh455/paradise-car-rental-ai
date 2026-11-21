@@ -51,6 +51,23 @@ export function rentalDaysFor(pickupAt: Date, dropAt: Date): number {
   return Math.max(1, Math.ceil((dropAt.getTime() - pickupAt.getTime()) / DAY_MS));
 }
 
+/**
+ * Weekend extension offer (settings.pricing.weekendExtension*): for a pickup on Friday, Saturday or Sunday (India
+ * time) on or before the end date, a trip of at least N full days does not pay for up to H extra hours.
+ * Returns the hours given free, or 0 when the offer does not apply.
+ */
+export function weekendExtensionHours(pickupAt: Date, dropAt: Date, p: Settings['pricing']): number {
+  if (!p.weekendExtensionEnabled) return 0;
+  if (p.weekendExtensionEndsOn && istDate(pickupAt) > p.weekendExtensionEndsOn) return 0;
+  const weekday = istWeekday(pickupAt);
+  if (weekday !== 5 && weekday !== 6 && weekday !== 0) return 0;
+  const ms = dropAt.getTime() - pickupAt.getTime();
+  const fullDays = Math.floor(ms / DAY_MS);
+  const extraMs = ms - fullDays * DAY_MS;
+  if (fullDays < p.weekendExtensionMinDays || extraMs <= 0 || extraMs > p.weekendExtensionHours * 3_600_000) return 0;
+  return Math.round((extraMs / 3_600_000) * 10) / 10;
+}
+
 const pct = (bp: number) => Math.round(((bp - BP) / BP) * 1000) / 10;
 const applyBp = (amount: number, bp: number) => Math.round((amount * bp) / BP);
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -58,7 +75,9 @@ const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function calculatePrice(input: PricingInput): PriceBreakdown {
   const { vehicle, pickupAt, dropAt, now, settings, events, demand } = input;
   const p = settings.pricing;
-  const days = rentalDaysFor(pickupAt, dropAt);
+  const freeHours = weekendExtensionHours(pickupAt, dropAt, p);
+  // With the weekend offer the extra hours are not a charged day.
+  const days = freeHours ? rentalDaysFor(pickupAt, dropAt) - 1 : rentalDaysFor(pickupAt, dropAt);
   const base = vehicle.basePricePaise;
   const floor = vehicle.minPricePaise ?? applyBp(base, p.defaultFloorBp);
   const ceiling = vehicle.maxPricePaise ?? applyBp(base, p.defaultCeilingBp);
@@ -129,6 +148,9 @@ export function calculatePrice(input: PricingInput): PriceBreakdown {
     factors.push({ code: 'EVENT', label: name, percent: pct(e.bp), scope: `${e.days} of ${days} ${days === 1 ? 'day' : 'days'}` });
   }
   factors.push(...tripFactors.map((f) => f.factor));
+  if (freeHours) {
+    factors.push({ code: 'WEEKEND_EXTENSION', label: `Weekend offer: ${p.weekendExtensionHours} hours free`, percent: 0, scope: `${freeHours} extra ${freeHours === 1 ? 'hour' : 'hours'} not charged (1 day saved)` });
+  }
   if (floorDays) factors.push({ code: 'FLOOR', label: 'Minimum daily price applied', percent: 0, scope: `${floorDays} of ${days} days` });
   if (ceilingDays) factors.push({ code: 'CEILING', label: 'Maximum daily price applied', percent: 0, scope: `${ceilingDays} of ${days} days` });
 

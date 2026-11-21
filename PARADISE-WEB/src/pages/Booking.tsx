@@ -1,4 +1,5 @@
 
+import { GoldBeam } from '../shared/GoldBeam';
 import React, { useState } from 'react';
 import { 
   Shield, CreditCard, Upload, CheckCircle2, 
@@ -351,7 +352,8 @@ const Booking: React.FC<BookingProps> = ({ car, user, pickupCity, onConfirm, onC
           </div>
 
           <aside className="lg:w-[450px] order-1 lg:order-2">
-            <div className="glass-card rounded-[2.5rem] md:rounded-[3.5rem] overflow-hidden border border-[var(--glass-border)] shadow-3xl sticky top-24 md:top-40 bg-[var(--glass-card-bg)]">
+            <GoldBeam className="sticky top-24 md:top-40" strength={0.9}>
+            <div className="glass-card rounded-[2.5rem] md:rounded-[3.5rem] overflow-hidden border border-[var(--glass-border)] shadow-3xl bg-[var(--glass-card-bg)]">
               <div className="p-10 border-b border-[var(--glass-border)]">
                 <h4 className="text-xs font-black text-amber-500 uppercase tracking-[0.4em] mb-8">Mission Summary</h4>
                 <div className="flex gap-6 items-center">
@@ -385,6 +387,7 @@ const Booking: React.FC<BookingProps> = ({ car, user, pickupCity, onConfirm, onC
                 </div>
               </div>
             </div>
+            </GoldBeam>
           </aside>
         </div>
       </div>

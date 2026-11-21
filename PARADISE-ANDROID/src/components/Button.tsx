@@ -1,7 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ComponentProps, ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { haptic } from '@/lib/haptics';
+import { PressableScale } from './PressableScale';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import { Text } from './Text';
@@ -27,31 +29,66 @@ export function Button({ label, onPress, variant = 'primary', size = 'lg', icon,
   const c = useTheme();
   const inactive = disabled || loading;
   const palette = {
-    primary: { bg: c.accent, pressed: c.accentPressed, fg: c.onAccent, border: 'transparent' },
-    secondary: { bg: c.surfaceRaised, pressed: c.surfaceSunken, fg: c.text, border: c.borderStrong },
-    ghost: { bg: 'transparent', pressed: c.accentSoft, fg: c.accentText, border: 'transparent' },
-    danger: { bg: c.dangerSoft, pressed: c.dangerSoft, fg: c.danger, border: 'transparent' },
+    primary: {
+      bg: c.accent,
+      pressed: c.accentPressed,
+      fg: c.onAccent,
+      border: 'transparent',
+    },
+    secondary: {
+      bg: c.surfaceRaised,
+      pressed: c.surfaceSunken,
+      fg: c.text,
+      border: c.borderStrong,
+    },
+    ghost: {
+      bg: 'transparent',
+      pressed: c.accentSoft,
+      fg: c.accentText,
+      border: 'transparent',
+    },
+    danger: {
+      bg: c.dangerSoft,
+      pressed: c.dangerSoft,
+      fg: c.danger,
+      border: 'transparent',
+    },
   }[variant];
   const height = size === 'lg' ? 54 : size === 'md' ? 46 : 36;
 
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: inactive, busy: loading }}
       disabled={inactive}
+      scaleTo={0.97}
       onPress={() => {
         haptic.press();
         onPress?.();
       }}
-      style={({ pressed }) => [
+      style={[
         styles.base,
-        { height, backgroundColor: pressed ? palette.pressed : palette.bg, borderColor: palette.border, paddingHorizontal: size === 'sm' ? space.md : space.xl, opacity: disabled ? 0.45 : 1 },
+        {
+          height,
+          backgroundColor: palette.bg,
+          borderColor: palette.border,
+          paddingHorizontal: size === 'sm' ? space.md : space.xl,
+          opacity: disabled ? 0.45 : 1,
+        },
+        variant === 'primary' && {
+          shadowColor: c.accent,
+          shadowOpacity: 0.35,
+          shadowRadius: 14,
+          shadowOffset: { width: 0, height: 6 },
+          elevation: disabled ? 0 : 4,
+        },
         fullWidth && { alignSelf: 'stretch' },
         style,
       ]}
     >
+      {variant === 'primary' ? <LinearGradient colors={[c.accent2, c.accent]} start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius: radius.md }]} /> : null}
       {loading ? (
         <ActivityIndicator color={palette.fg} />
       ) : (
@@ -64,24 +101,49 @@ export function Button({ label, onPress, variant = 'primary', size = 'lg', icon,
           {trailing}
         </View>
       )}
-    </Pressable>
+    </PressableScale>
   );
 }
 
-export function IconButton({ icon, onPress, label, tone = 'default', size = 42, badge }: { icon: IconName; onPress: () => void; label: string; tone?: 'default' | 'accent' | 'glass'; size?: number; badge?: number }) {
+export function IconButton({
+  icon,
+  onPress,
+  label,
+  tone = 'default',
+  size = 42,
+  badge,
+}: {
+  icon: IconName;
+  onPress: () => void;
+  label: string;
+  tone?: 'default' | 'accent' | 'glass' | 'clear';
+  size?: number;
+  badge?: number;
+}) {
   const c = useTheme();
-  const bg = tone === 'accent' ? c.accentSoft : tone === 'glass' ? 'rgba(10,10,14,0.55)' : c.surfaceRaised;
-  const fg = tone === 'accent' ? c.accentText : tone === 'glass' ? '#FFFFFF' : c.text;
+  const bg = tone === 'accent' ? c.accentSoft : tone === 'glass' ? 'rgba(12,12,16,0.5)' : tone === 'clear' ? 'transparent' : c.surfaceRaised;
+  const fg = tone === 'accent' ? c.accentText : tone === 'glass' || tone === 'clear' ? '#FFFFFF' : c.text;
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={6}
+      scaleTo={0.88}
+      dimTo={0.8}
       onPress={() => {
         haptic.tap();
         onPress();
       }}
-      style={({ pressed }) => [{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: bg, opacity: pressed ? 0.7 : 1, borderWidth: tone === 'default' ? StyleSheet.hairlineWidth : 0, borderColor: c.border }]}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: bg,
+        borderWidth: tone === 'default' ? StyleSheet.hairlineWidth : tone === 'glass' ? StyleSheet.hairlineWidth : 0,
+        borderColor: tone === 'glass' ? 'rgba(255,255,255,0.18)' : c.border,
+      }}
     >
       <Ionicons name={icon} size={size * 0.48} color={fg} />
       {badge ? (
@@ -91,12 +153,28 @@ export function IconButton({ icon, onPress, label, tone = 'default', size = 42, 
           </Text>
         </View>
       ) : null}
-    </Pressable>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
-  base: { borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  base: {
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  badge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
+  badge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+  },
 });

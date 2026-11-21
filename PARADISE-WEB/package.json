@@ -12,6 +12,7 @@
     "@google/genai": "^1.41.0",
     "axios": "^1.13.6",
     "bcryptjs": "^3.0.3",
+    "border-beam": "1.4.1",
     "crypto": "^1.0.1",
     "express": "^5.2.1",
     "http": "^0.0.1-security",

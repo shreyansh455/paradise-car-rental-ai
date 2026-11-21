@@ -10,7 +10,7 @@
 | ⛔ Blocked | Needs something from outside the code (credentials, approval, data) |
 | ⬜ Not started | — |
 
-Last updated: 21 Nov 2026, session S-07.
+Last updated: 21 Nov 2026, session S-16.
 
 ## WEB: `PARADISE-WEB/`
 
@@ -24,7 +24,7 @@ Last updated: 21 Nov 2026, session S-07.
 | WEB-06 | Replace hot-linked car photos; one returns 403 | ⬜ | BUG-015 |
 | WEB-07 | Replace Tailwind CDN script with build-time Tailwind | ⬜ | Console warning; the CDN is not meant for production |
 | WEB-08 | Remove server-only packages (express, mongoose, socket.io, multer, jsonwebtoken, bcryptjs, `crypto`, `http`) from `PARADISE-WEB/package.json` | ⬜ | Left untouched during the move on purpose |
-| WEB-09 | Staff/admin web panel on the central API | ⬜ | API staff endpoints exist and are tested |
+| WEB-09 | Staff/admin web panel on the central API (`PARADISE-WEB/admin/`) | ✅ | Headless Chrome 38/38 (T-28), build and tsc clean. Voice not testable headless |
 | WEB-10 | Code-split the 698 kB bundle | ⬜ | Vite size warning |
 
 ## ANDROID: `PARADISE-ANDROID/`
@@ -76,15 +76,28 @@ Last updated: 21 Nov 2026, session S-07.
 
 | ID | Task | Status | Evidence / blocker |
 |---|---|---|---|
-| U-01 | Approve the design direction | ⛔ | Waiting for the owner. Preview: `PROJECT-DOCUMENTATION/design-preview/index.html` |
+| U-01 | Approve the design direction | ✅ | 21 Nov 2026: owner asked to implement the most attractive UI and animations in the app (taken as approval of v2) |
 | U-02 | Web: design tokens + build-time Tailwind (closes WEB-07) | ⬜ | After U-01 |
 | U-03 | Web: nav, phone menu, footer, both themes, plain-language copy (fixes BUG-013/014) | ⬜ | |
 | U-04 | Web: Home, Fleet, Car detail | ⬜ | |
 | U-05 | Web: Booking, Sign in, Dashboard | ⬜ | Needs decision D-015 |
-| U-06 | Android: dev build on emulator, first real look (covers AND-03) | ⬜ | |
-| U-07 | Android: tokens, press feedback, glass tab bar, shimmer | ⬜ | |
+| U-06 | Android: dev build on emulator, first real look (covers AND-03) | ✅ | T-17 (emulator), T-18 (Pixel 4a phone over Wi-Fi) |
+| U-07 | Android: tokens, press feedback, glass tab bar, shimmer | ✅ | T-19, T-20: v2 tokens, spring press, real-blur glass tab bar and car-page bars (`expo-blur`), shimmer, Home/Detail/Onboarding/Trips motion |
 | U-08 | Android: gallery, booking sheet, trip timeline, payment block, onboarding/splash | ⬜ | |
 | U-09 | Consistent photos of all 14 cars | ⛔ | Owner supplies photos (WEB-06) |
+| ADMIN-01 | Admin app: fleet, odometer at handover/return, service due, per-car history, monthly revenue (D-022) | 🟡 | API + app built; API tested 73/73 and end to end 11/11 (T-24). Phone screenshots pending |
+
+## ADMIN: secure admin system and fleet finance (owner request S-16, D-023)
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| ADMIN-02 | Secure admin sign-in: Argon2id, setup/reset/unlock command, temporary password + forced change, lockout, staff session lifetime, staff-only guard on all admin APIs, separate web-admin cookie | ✅ | API: `admin-auth.test.ts` 11/11 (T-25), incl. the real setup command. App screen built; phone check pending (ADMIN-08) |
+| ADMIN-03 | Vehicle finance: earned revenue (paid only, refunds off, no deposits/GST), expenses, net earnings, rental days, completed bookings, lifetime km per car | ✅ | `admin-fleet.test.ts` money tests (T-25); dev API e2e (T-26) |
+| ADMIN-04 | km tracking: pickup/return readings with time, condition photos, unusual-reading confirmation, admin corrections with reason, permanent odometer history, frozen completed bookings | ✅ | `admin-fleet.test.ts` (T-25), including direct-SQL tamper attempts |
+| ADMIN-05 | Service management: full service records, receipts, next due km/date, alerts, maintenance blocks, other expenses, void (admin) | ✅ | `admin-fleet.test.ts` (T-25) |
+| ADMIN-06 | Analytics: day/week/month/year/custom, car and branch filters, utilization, most profitable, highest maintenance | ✅ | `admin-fleet.test.ts` (T-25); e2e (T-26) |
+| ADMIN-07 | Admin assistant (EN/HI/Hinglish, read-only, database figures only) + orb UI + voice | 🟡 | API: parser and answers tested (T-25, T-26). App: orb/voice built, needs a native rebuild and a phone test. Web: see WEB-09 |
+| ADMIN-08 | Android admin UI: champagne theme, dashboard, Insights, car profile tabs, services, photos, set-password | 🟡 | tsc, lint, jest 17/17, production bundle exports (T-27). **Not yet seen on a phone** (phone off the network) |
 
 ## Documentation, process, operations
 

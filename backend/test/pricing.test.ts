@@ -90,3 +90,28 @@ test('cancellation preview follows the configured policy', () => {
   assert.equal(cancellationPreview({ ...base, status: 'CONFIRMED' }, paid, settings, new Date('2026-12-10T11:00:00+05:30')), null);
   assert.equal(cancellationPreview({ ...base, status: 'ON_RENT' }, paid, settings), null);
 });
+
+test('weekend offer: Fri/Sat/Sun pickup, 3+ days, up to 12 extra hours are free (until 31 Dec 2026)', () => {
+  const settings = settingsSchema.parse({});
+  const vehicle = { basePricePaise: 200000, minPricePaise: null, maxPricePaise: null, securityDepositPaise: 200000 };
+  const off = { multiplierBp: 10000, active: false, note: '' };
+  const now = new Date('2026-11-21T10:00:00+05:30');
+  const H = 3_600_000;
+  const price = (pickup: string, hours: number, s = settings) => calculatePrice({ vehicle, pickupAt: new Date(pickup), dropAt: new Date(Date.parse(pickup) + hours * H), now, settings: s, events: [], demand: off });
+
+  const fri = price('2026-11-27T10:00:00+05:30', 72 + 12);
+  assert.equal(fri.rentalDays, 3, 'Friday pickup, 3 days 12 hours: charged as 3 days');
+  assert.ok(fri.factors.some((f) => f.code === 'WEEKEND_EXTENSION'));
+  assert.equal(fri.days.length, 3);
+  assert.equal(price('2026-11-29T09:00:00+05:30', 72 + 6).rentalDays, 3, 'Sunday pickup qualifies');
+  assert.equal(price('2026-11-30T10:00:00+05:30', 72 + 12).rentalDays, 4, 'Monday pickup: no offer');
+  assert.equal(price('2026-11-27T10:00:00+05:30', 72 + 13).rentalDays, 4, 'more than 12 extra hours: the extra day is charged');
+  assert.equal(price('2026-11-27T10:00:00+05:30', 48 + 12).rentalDays, 3, 'only 2 full days: no offer, 3 days charged');
+  assert.ok(!price('2026-11-27T10:00:00+05:30', 48 + 12).factors.some((f) => f.code === 'WEEKEND_EXTENSION'));
+  assert.equal(price('2026-11-27T10:00:00+05:30', 72).rentalDays, 3, 'exactly 3 days: nothing extra to give');
+  assert.equal(price('2027-01-01T10:00:00+05:30', 72 + 12).rentalDays, 4, 'pickups after 31 Dec 2026: offer over');
+  // Friday 23:30 IST is still Friday in India even though it is Friday 18:00 UTC.
+  assert.equal(price('2026-11-27T23:30:00+05:30', 72 + 12).rentalDays, 3);
+  const disabled = settingsSchema.parse({ pricing: { weekendExtensionEnabled: false } });
+  assert.equal(price('2026-11-27T10:00:00+05:30', 72 + 12, disabled).rentalDays, 4, 'admins can switch it off');
+});

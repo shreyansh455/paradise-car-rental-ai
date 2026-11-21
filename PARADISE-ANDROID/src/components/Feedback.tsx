@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { onlineManager } from '@tanstack/react-query';
-import { useEffect, useSyncExternalStore } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { FadeInUp, FadeOutUp, useAnimatedStyle, useSharedValue, withRepeat, withTiming, ReduceMotion } from 'react-native-reanimated';
+import Animated, { Easing, FadeInUp, FadeOutUp, useAnimatedStyle, useSharedValue, withRepeat, withTiming, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
 import { errorMessage } from '@/api/client';
@@ -11,15 +12,55 @@ import { radius, space } from '@/theme/tokens';
 import { Button, type IconName } from './Button';
 import { Text } from './Text';
 
-/** Pulsing placeholder block. Respects the system reduce-motion setting. */
+/**
+ * Loading placeholder with a soft light sweeping across it (shimmer).
+ * Runs on the UI thread; with "Remove animations" on it shows a still block.
+ */
 export function Skeleton({ width = '100%', height = 16, rounded = radius.sm, style }: { width?: DimensionValue; height?: number; rounded?: number; style?: StyleProp<ViewStyle> }) {
   const c = useTheme();
-  const o = useSharedValue(0.55);
+  const [w, setW] = useState(0);
+  const x = useSharedValue(0);
   useEffect(() => {
-    o.value = withRepeat(withTiming(1, { duration: 850, reduceMotion: ReduceMotion.System }), -1, true);
-  }, [o]);
-  const anim = useAnimatedStyle(() => ({ opacity: o.value }));
-  return <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[{ width, height, borderRadius: rounded, backgroundColor: c.skeleton }, anim, style]} />;
+    if (!w) return;
+    x.set(0);
+    x.set(
+      withRepeat(
+        withTiming(1, {
+          duration: 1400,
+          easing: Easing.inOut(Easing.quad),
+          reduceMotion: ReduceMotion.System,
+        }),
+        -1,
+        false,
+      ),
+    );
+  }, [w, x]);
+  const sweep = useAnimatedStyle(() => ({
+    transform: [{ translateX: -w + x.value * 2 * w }],
+  }));
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      onLayout={(e) => setW(Math.round(e.nativeEvent.layout.width))}
+      style={[
+        {
+          width,
+          height,
+          borderRadius: rounded,
+          backgroundColor: c.skeleton,
+          overflow: 'hidden',
+        },
+        style,
+      ]}
+    >
+      {w ? (
+        <Animated.View style={[StyleSheet.absoluteFill, { width: w }, sweep]}>
+          <LinearGradient colors={['transparent', c.skeletonHighlight, 'transparent']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
+        </Animated.View>
+      ) : null}
+    </View>
+  );
 }
 
 export function EmptyState({ icon, title, body, action, onAction }: { icon: IconName; title: string; body?: string; action?: string; onAction?: () => void }) {
@@ -71,7 +112,19 @@ export function OfflineBanner() {
   const c = useTheme();
   if (online) return null;
   return (
-    <Animated.View entering={FadeInUp} exiting={FadeOutUp} style={[styles.offline, { paddingTop: insets.top + 6, backgroundColor: c.surfaceRaised, borderColor: c.border }]} accessibilityLiveRegion="polite">
+    <Animated.View
+      entering={FadeInUp}
+      exiting={FadeOutUp}
+      style={[
+        styles.offline,
+        {
+          paddingTop: insets.top + 6,
+          backgroundColor: c.surfaceRaised,
+          borderColor: c.border,
+        },
+      ]}
+      accessibilityLiveRegion="polite"
+    >
       <Ionicons name="cloud-offline-outline" size={16} color={c.warning} />
       <Text variant="small" weight="semibold">
         Offline. Showing saved information.
@@ -105,7 +158,20 @@ export function ToastHost() {
   const icon: IconName = tone === 'success' ? 'checkmark-circle' : tone === 'error' ? 'alert-circle' : 'information-circle';
   const color = tone === 'success' ? c.success : tone === 'error' ? c.danger : c.accentText;
   return (
-    <Animated.View entering={FadeInUp.duration(220)} exiting={FadeOutUp.duration(180)} pointerEvents="none" style={[styles.toast, { top: insets.top + 10, backgroundColor: c.surfaceRaised, borderColor: c.borderStrong }]} accessibilityLiveRegion="assertive">
+    <Animated.View
+      entering={FadeInUp.duration(220)}
+      exiting={FadeOutUp.duration(180)}
+      pointerEvents="none"
+      style={[
+        styles.toast,
+        {
+          top: insets.top + 10,
+          backgroundColor: c.surfaceRaised,
+          borderColor: c.borderStrong,
+        },
+      ]}
+      accessibilityLiveRegion="assertive"
+    >
       <Ionicons name={icon} size={20} color={color} />
       <Text variant="small" weight="semibold" style={{ flex: 1 }}>
         {message}
@@ -115,8 +181,49 @@ export function ToastHost() {
 }
 
 const styles = StyleSheet.create({
-  center: { alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.huge, paddingHorizontal: space.xxl },
-  iconWrap: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm },
-  offline: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  toast: { position: 'absolute', left: space.lg, right: space.lg, zIndex: 100, flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8 },
+  center: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    paddingVertical: space.huge,
+    paddingHorizontal: space.xxl,
+  },
+  iconWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.sm,
+  },
+  offline: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  toast: {
+    position: 'absolute',
+    left: space.lg,
+    right: space.lg,
+    zIndex: 100,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.md,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
+  },
 });

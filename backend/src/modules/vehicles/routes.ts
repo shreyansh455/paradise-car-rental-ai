@@ -6,6 +6,7 @@ import { notFound } from '../../lib/errors.ts';
 import { parse } from '../../lib/http.ts';
 import { addDays, istDate } from '../../lib/format.ts';
 import { getSettings } from '../../lib/settings.ts';
+import { DEV_TEST_ACCOUNTS } from '../../lib/dev-accounts.ts';
 import { availabilityCalendar, getVehicle, LIVE_ALLOCATION, toSummary, VEHICLE_COLUMNS, type VehicleRow } from './repo.ts';
 import { blockedRange, tripSchema, validateTrip } from '../bookings/trip.ts';
 import { priceTrip } from '../pricing/service.ts';
@@ -49,6 +50,7 @@ catalogRouter.get('/config', async (_req, res) => {
         ? { webClientId: config.GOOGLE_WEB_CLIENT_ID ?? null, androidClientId: config.GOOGLE_ANDROID_CLIENT_ID ?? null, iosClientId: config.GOOGLE_IOS_CLIENT_ID ?? null }
         : null,
     },
+    devSignIn: config.devSignIn ? { customerPhone: DEV_TEST_ACCOUNTS[0].phone } : null,
     support: { phone: config.SUPPORT_PHONE ?? null, email: config.SUPPORT_EMAIL ?? null, whatsapp: config.SUPPORT_WHATSAPP ?? null },
   };
   res.set('Cache-Control', 'public, max-age=60').json(body);
@@ -188,6 +190,14 @@ catalogRouter.get('/home', async (req, res) => {
   // Offers are generated from the live pricing rules, so what we advertise is what we charge.
   const offers: Offer[] = [];
   const p = s.pricing;
+  if (p.weekendExtensionEnabled && (!p.weekendExtensionEndsOn || istDate(new Date()) <= p.weekendExtensionEndsOn)) {
+    const until = p.weekendExtensionEndsOn ? ` Offer valid for pickups until ${new Date(`${p.weekendExtensionEndsOn}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}.` : '';
+    offers.push({
+      id: 'weekend-extension',
+      title: `Weekend offer: ${p.weekendExtensionHours} hours free`,
+      body: `Pick up on a Friday, Saturday or Sunday and book ${p.weekendExtensionMinDays} days or more: keep the car up to ${p.weekendExtensionHours} hours longer at no extra cost.${until}`,
+    });
+  }
   if (p.earlyBirdEnabled && p.earlyBirdMultiplierBp < 10000) {
     offers.push({ id: 'early-bird', title: `Plan ahead, save ${pct(p.earlyBirdMultiplierBp)}%`, body: `Book ${p.earlyBirdDays} or more days before pickup and the whole trip costs ${pct(p.earlyBirdMultiplierBp)}% less.` });
   }

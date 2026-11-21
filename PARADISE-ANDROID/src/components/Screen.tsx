@@ -1,10 +1,12 @@
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 import { IconButton } from './Button';
+import { useTabBarSpace } from './FloatingTabBar';
 import { Text } from './Text';
 
 interface ScreenProps {
@@ -26,11 +28,18 @@ interface ScreenProps {
 export function Screen({ children, title, subtitle, back, right, scroll = true, footer, refreshing, onRefresh, contentStyle, inTabs }: ScreenProps) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace(Boolean(inTabs));
   const header = title || back || right;
+  // The app draws edge to edge, so Android no longer resizes the window for the keyboard. The visible screen
+  // follows the keyboard frame by frame on the UI thread instead: the footer button rises with it and the
+  // scroll area shrinks, so nothing is hidden (this replaces KeyboardAvoidingView, which did nothing here).
+  const focused = useIsFocused();
+  const keyboard = useAnimatedKeyboard();
+  const keyboardLift = useAnimatedStyle(() => ({ paddingBottom: focused ? Math.max(0, keyboard.height.value - (footer ? insets.bottom : 0)) : 0 }));
 
   const body = scroll ? (
     <ScrollView
-      contentContainerStyle={[styles.content, { paddingBottom: footer ? space.xl : inTabs ? space.xxl : insets.bottom + space.xxl }, contentStyle]}
+      contentContainerStyle={[styles.content, { paddingBottom: footer ? space.xl : inTabs ? tabSpace : insets.bottom + space.xxl }, contentStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       refreshControl={onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={c.accent} colors={[c.accent]} progressBackgroundColor={c.surface} /> : undefined}
@@ -42,7 +51,7 @@ export function Screen({ children, title, subtitle, back, right, scroll = true, 
   );
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Animated.View style={[{ flex: 1, backgroundColor: c.bg }, keyboardLift]}>
       <View style={{ paddingTop: insets.top, flex: 1 }}>
         {header ? (
           <View style={styles.header}>
@@ -65,7 +74,7 @@ export function Screen({ children, title, subtitle, back, right, scroll = true, 
         {body}
         {footer ? <View style={[styles.footer, { paddingBottom: insets.bottom + space.md, borderColor: c.border, backgroundColor: c.bg }]}>{footer}</View> : null}
       </View>
-    </KeyboardAvoidingView>
+    </Animated.View>
   );
 }
 

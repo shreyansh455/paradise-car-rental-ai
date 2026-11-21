@@ -41,9 +41,31 @@ Festival and holiday pricing: add date ranges with `POST /v1/staff/pricing-event
 
 The database starts with the website's 14 cars and prices, one physical unit each. Add more units of a model with `POST /v1/staff/vehicles/:id/units` (registration number optional), block a car for servicing with `POST /v1/staff/units/:id/blocks`. **Replace the car photos** (currently hot-linked from third-party sites) with your own before launch.
 
+## Admin accounts: setup, sign-in, recovery
+
+There is no public admin sign-up. Admin accounts are made on the server, by someone with shell and database access, with the setup command in `backend/`:
+
+| Task | Command |
+|---|---|
+| Create the first Super Admin | `npm run admin -- create --email owner@yourdomain.in --name "Owner" --out ~/paradise-admin.txt` |
+| Forgotten password (new temporary password) | `npm run admin -- reset-password --id owner@yourdomain.in --out ~/paradise-admin-reset.txt` |
+| Unlock after too many wrong passwords | `npm run admin -- unlock --id owner@yourdomain.in` |
+| List staff and admin accounts | `npm run admin -- list` |
+
+- **Temporary password:** `create` and `reset-password` generate a strong random temporary password and write it, once, to the `--out` file. The file is new and readable only by you (mode 600); an existing file is never overwritten. Without `--out` the password is printed only in an interactive terminal, never into a pipe or log.
+- **First sign-in:** sign in with the login ID and temporary password. The app and the web admin then ask for a new password (at least 12 characters, upper- and lower-case letters and a number). Nothing else works until it is changed. Then **delete the file**.
+- **Where to sign in:**
+  - **Android app:** on the sign-in screen, press and hold the PARADISE name for about a second, then sign in as staff.
+  - **Website:** `<website address>/admin/` (on this computer: http://localhost:3000/admin/).
+- **Recovery:**
+  - A **reset** also signs the account out on every device.
+  - A **lock** clears by itself (15 min, then 1 h, then 24 h for repeated failures), or immediately with `unlock`.
+  - If the server itself is lost, restore the database backup. Admin passwords are only stored as Argon2id hashes, so they cannot be read back from a backup, only reset.
+- **After the first admin exists:** remove `BOOTSTRAP_ADMIN_PASSWORD` from the server's `.env`. The setup command replaces it.
+
 ## Running in production
 
-- API: `cd backend && npm ci && npm start` (Node 22.18+). Migrations run automatically on start. Run several instances behind a load balancer if needed; scheduled jobs use a database lock so only one runs them.
+- API: `cd backend && npm ci && npm start` (Node 24.7+, for built-in Argon2id). Migrations run automatically on start. Run several instances behind a load balancer if needed; scheduled jobs use a database lock so only one runs them.
 - Pricing service (optional): `cd services/pricing && pip install -r requirements.txt && uvicorn app:app --host 127.0.0.1 --port 8100`; run `python train.py` weekly; set `PRICING_SERVICE_URL`.
 - Backups: daily PostgreSQL backups with point-in-time recovery, plus the document storage volume and the `DOCUMENT_ENCRYPTION_KEY` (stored separately).
 - Monitoring: `/health` for uptime checks; add Sentry for errors.

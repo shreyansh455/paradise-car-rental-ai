@@ -2,6 +2,16 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from './client';
 import { useSession } from '@/auth/session';
 import type {
+  AdminAssistantResponse,
+  AnalyticsGranularity,
+  AnalyticsReport,
+  BookingPhoto,
+  ExpenseCategory,
+  FleetUnit,
+  FleetUnitDetail,
+  RevenueReport,
+  ServiceOverview,
+  ServiceType,
   AppNotification,
   AssistantMessage,
   AssistantReply,
@@ -271,9 +281,175 @@ export function useStaffAction(id: string) {
     onSuccess: (b) => {
       qc.setQueryData(['staff-booking', id], b);
       void qc.invalidateQueries({ queryKey: ['staff-bookings'] });
+      void qc.invalidateQueries({ queryKey: ['fleet'] });
+      void qc.invalidateQueries({ queryKey: ['unit', b.unitId] });
+      void qc.invalidateQueries({ queryKey: ['revenue'] });
+      void qc.invalidateQueries({ queryKey: ['analytics'] });
     },
   });
 }
+
+// ---------------------------------------------------------------- admin: fleet & revenue
+
+export const useFleet = () => useQuery({ queryKey: ['fleet'], queryFn: () => api.get<FleetUnit[]>('/v1/staff/fleet'), refetchInterval: 60_000 });
+
+export const useUnit = (id: string | undefined) => useQuery({ queryKey: ['unit', id], enabled: Boolean(id), queryFn: () => api.get<FleetUnitDetail>(`/v1/staff/units/${id}`) });
+
+export const useRevenue = (months = 12) => useQuery({ queryKey: ['revenue', months], queryFn: () => api.get<RevenueReport>(`/v1/staff/reports/revenue?months=${months}`) });
+
+export interface UnitPatch {
+  registrationNumber?: string | null;
+  color?: string | null;
+  notes?: string | null;
+  homeCity?: string | null;
+  serviceIntervalKm?: number;
+  nextServiceDueKm?: number | null;
+  nextServiceDueOn?: string | null;
+  odometerKm?: number;
+  odometerReason?: string;
+  status?: 'ACTIVE' | 'RETIRED';
+}
+
+/** After any change to a car: refresh it, the fleet list and the money views. */
+function useAfterUnitChange(id: string) {
+  const qc = useQueryClient();
+  return (u?: FleetUnitDetail) => {
+    if (u) qc.setQueryData(['unit', id], u);
+    else void qc.invalidateQueries({ queryKey: ['unit', id] });
+    void qc.invalidateQueries({ queryKey: ['fleet'] });
+    void qc.invalidateQueries({ queryKey: ['analytics'] });
+    void qc.invalidateQueries({ queryKey: ['services'] });
+    void qc.invalidateQueries({ queryKey: ['revenue'] });
+  };
+}
+
+export function useUpdateUnit(id: string) {
+  const done = useAfterUnitChange(id);
+  return useMutation({ mutationFn: (body: UnitPatch) => api.patch<FleetUnitDetail>(`/v1/staff/units/${id}`, body), onSuccess: (u) => done(u) });
+}
+
+export interface ServiceBody {
+  serviceType: ServiceType;
+  odometerKm: number;
+  servicedOn: string;
+  costPaise: number;
+  additionalCostPaise?: number;
+  partsReplaced?: string;
+  serviceCentre?: string;
+  nextDueKm?: number;
+  nextDueOn?: string;
+  note?: string;
+}
+
+/** A local photo or PDF picked on the phone, sent as a multipart file part. */
+export interface PickedFile {
+  uri: string;
+  name: string;
+  type: string;
+}
+
+const filePart = (f: PickedFile) => ({ uri: f.uri, name: f.name, type: f.type }) as unknown as Blob;
+
+export function useRecordService(id: string) {
+  const done = useAfterUnitChange(id);
+  return useMutation({
+    mutationFn: async ({ body, receipt }: { body: ServiceBody; receipt?: PickedFile }) => {
+      const r = await api.post<{ serviceId: string; unit: FleetUnitDetail }>(`/v1/staff/units/${id}/services`, body);
+      if (receipt) {
+        const form = new FormData();
+        form.append('file', filePart(receipt));
+        await api.post(`/v1/staff/services/${r.serviceId}/receipt`, undefined, { form, timeoutMs: 60_000 });
+        return null;
+      }
+      return r.unit;
+    },
+    onSuccess: (u) => done(u ?? undefined),
+  });
+}
+
+export interface ExpenseBody {
+  category: ExpenseCategory;
+  amountPaise: number;
+  spentOn: string;
+  description?: string;
+  vendor?: string;
+}
+
+export function useAddExpense(id: string) {
+  const done = useAfterUnitChange(id);
+  return useMutation({
+    mutationFn: async ({ body, receipt }: { body: ExpenseBody; receipt?: PickedFile }) => {
+      const r = await api.post<{ expenseId: string; unit: FleetUnitDetail }>(`/v1/staff/units/${id}/expenses`, body);
+      if (receipt) {
+        const form = new FormData();
+        form.append('file', filePart(receipt));
+        await api.post(`/v1/staff/expenses/${r.expenseId}/receipt`, undefined, { form, timeoutMs: 60_000 });
+        return null;
+      }
+      return r.unit;
+    },
+    onSuccess: (u) => done(u ?? undefined),
+  });
+}
+
+/** Admin only: void a wrong service or expense entry (kept for the record, no longer counted). */
+export function useVoidEntry(unitId: string) {
+  const done = useAfterUnitChange(unitId);
+  return useMutation({
+    mutationFn: ({ kind, entryId, reason }: { kind: 'services' | 'expenses'; entryId: string; reason: string }) => api.post<FleetUnitDetail>(`/v1/staff/${kind}/${entryId}/void`, { reason }),
+    onSuccess: (u) => done(u),
+  });
+}
+
+/** Under maintenance: blocks the car (no bookings can be made for that period). */
+export function useMaintenance(unitId: string) {
+  const done = useAfterUnitChange(unitId);
+  return {
+    block: useMutation({ mutationFn: (body: { from: string; to: string; note: string }) => api.post(`/v1/staff/units/${unitId}/blocks`, body), onSuccess: () => done() }),
+    release: useMutation({ mutationFn: (allocationId: string) => api.del(`/v1/staff/blocks/${allocationId}`), onSuccess: () => done() }),
+  };
+}
+
+export const useServiceOverview = () => useQuery({ queryKey: ['services'], queryFn: () => api.get<ServiceOverview>('/v1/staff/services'), refetchInterval: 120_000 });
+
+export interface AnalyticsParams {
+  from: string;
+  to: string;
+  granularity?: AnalyticsGranularity;
+  unitId?: string;
+  city?: string;
+}
+
+export const useAnalytics = (p: AnalyticsParams, enabled = true) =>
+  useQuery({ queryKey: ['analytics', p], enabled, queryFn: () => api.get<AnalyticsReport>(`/v1/staff/analytics${qs({ ...p })}`), placeholderData: (prev) => prev });
+
+export function useUploadBookingPhoto(bookingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ stage, file }: { stage: 'PICKUP' | 'RETURN'; file: PickedFile }) => {
+      const form = new FormData();
+      form.append('stage', stage);
+      form.append('file', filePart(file));
+      return api.post<BookingPhoto>(`/v1/staff/bookings/${bookingId}/photos`, undefined, { form, timeoutMs: 60_000 });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['staff-booking', bookingId] }),
+  });
+}
+
+export function useOdometerCorrection(bookingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { reading: 'PICKUP' | 'RETURN'; km: number; reason: string }) => api.post<StaffBooking>(`/v1/staff/bookings/${bookingId}/odometer-correction`, { ...body, confirm: true }),
+    onSuccess: (b) => {
+      qc.setQueryData(['staff-booking', bookingId], b);
+      void qc.invalidateQueries({ queryKey: ['unit', b.unitId] });
+      void qc.invalidateQueries({ queryKey: ['fleet'] });
+      void qc.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
+
+export const useAdminAssistant = () => useMutation({ mutationFn: (body: { message: string; unitId?: string }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 30_000 }) });
 
 export function useCreateManualBooking() {
   const qc = useQueryClient();

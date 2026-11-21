@@ -71,7 +71,7 @@ export default function Profile() {
 
       {isStaff ? (
         <Card padded={false}>
-          <ListRow icon="briefcase-outline" title="Staff console" subtitle="Review requests, manage bookings, record walk-ins" onPress={() => router.push('/staff')} />
+          <ListRow icon="briefcase-outline" title="Staff console" subtitle="Review requests, manage bookings, record walk-ins" onPress={() => router.push('/admin')} />
         </Card>
       ) : null}
 

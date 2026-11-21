@@ -9,6 +9,7 @@ import { IconButton } from '@/components/Button';
 import { EmptyState } from '@/components/Feedback';
 import { Text } from '@/components/Text';
 import { VehicleTile } from '@/components/VehicleCard';
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { haptic } from '@/lib/haptics';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
@@ -25,6 +26,7 @@ const SUGGESTIONS = ['7-seater SUV for this weekend?', 'Booking ke liye kaunse d
 export default function Assistant() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const config = useConfig();
   const chat = useAssistant();
   const [input, setInput] = useState('');
@@ -56,7 +58,7 @@ export default function Assistant() {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg, paddingBottom: tabSpace }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={{ paddingTop: insets.top + space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
         <View style={[styles.avatar, { backgroundColor: c.accentSoft }]}>
           <Ionicons name="sparkles" size={20} color={c.accentText} />

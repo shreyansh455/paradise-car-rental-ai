@@ -25,9 +25,19 @@ async function signAccessToken(userId: string, sessionId: string): Promise<strin
     .sign(secret);
 }
 
-async function insertSession(db: Db, userId: string, familyId: string, device?: DeviceInfo): Promise<{ id: string; refreshToken: string; expiresAt: Date }> {
+/**
+ * How long a refresh token lives. Customers: REFRESH_TOKEN_TTL_DAYS. Staff and admins: a sliding idle window of
+ * STAFF_SESSION_IDLE_HOURS, never beyond STAFF_SESSION_MAX_DAYS after the original sign-in.
+ */
+function refreshExpiry(isStaff: boolean, familyStartedAt: Date): Date {
+  if (!isStaff) return new Date(Date.now() + config.REFRESH_TOKEN_TTL_DAYS * 86_400_000);
+  const idle = Date.now() + config.STAFF_SESSION_IDLE_HOURS * 3_600_000;
+  const hardStop = familyStartedAt.getTime() + config.STAFF_SESSION_MAX_DAYS * 86_400_000;
+  return new Date(Math.min(idle, hardStop));
+}
+
+async function insertSession(db: Db, userId: string, familyId: string, expiresAt: Date, device?: DeviceInfo): Promise<{ id: string; refreshToken: string; expiresAt: Date }> {
   const refreshToken = randomToken(32);
-  const expiresAt = new Date(Date.now() + config.REFRESH_TOKEN_TTL_DAYS * 86_400_000);
   const row = await one<{ id: string }>(
     db,
     `INSERT INTO sessions (user_id, family_id, refresh_token_hash, expires_at, platform, device_name)
@@ -46,9 +56,9 @@ async function tokensFor(userId: string, session: { id: string; refreshToken: st
   };
 }
 
-/** Starts a new session family (a fresh sign-in on one device). */
-export async function createSession(db: Db, userId: string, device?: DeviceInfo): Promise<AuthTokens> {
-  const session = await insertSession(db, userId, randomUUID(), device);
+/** Starts a new session family (a fresh sign-in on one device). Staff sessions are short-lived (see refreshExpiry). */
+export async function createSession(db: Db, userId: string, device?: DeviceInfo, opts: { staff?: boolean } = {}): Promise<AuthTokens> {
+  const session = await insertSession(db, userId, randomUUID(), refreshExpiry(Boolean(opts.staff), new Date()), device);
   return tokensFor(userId, session);
 }
 
@@ -60,9 +70,10 @@ export async function rotateSession(refreshToken: string): Promise<{ userId: str
   const ended = () => unauthorized('Your session has ended. Please sign in again.', 'SESSION_INVALID');
   // The transaction returns an outcome instead of throwing, so a theft-triggered family revocation is committed.
   const outcome = await tx(async (client) => {
-    const s = await one<{ id: string; user_id: string; family_id: string; expires_at: Date; revoked_at: Date | null; revoke_reason: string | null; platform: string | null; device_name: string | null; status: string }>(
+    const s = await one<{ id: string; user_id: string; family_id: string; expires_at: Date; revoked_at: Date | null; revoke_reason: string | null; platform: string | null; device_name: string | null; status: string; role: UserRole; family_started_at: Date }>(
       client,
-      `SELECT s.id, s.user_id, s.family_id, s.expires_at, s.revoked_at, s.revoke_reason, s.platform, s.device_name, u.status
+      `SELECT s.id, s.user_id, s.family_id, s.expires_at, s.revoked_at, s.revoke_reason, s.platform, s.device_name, u.status, u.role,
+              (SELECT min(f.created_at) FROM sessions f WHERE f.family_id = s.family_id) AS family_started_at
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.refresh_token_hash = $1 FOR UPDATE OF s`,
       [sha256Hex(refreshToken)],
@@ -79,7 +90,9 @@ export async function rotateSession(refreshToken: string): Promise<{ userId: str
     }
     if (s.expires_at.getTime() <= Date.now() || s.status !== 'ACTIVE') return { error: 'ended' } as const;
 
-    const next = await insertSession(client, s.user_id, s.family_id, s.platform ? { platform: s.platform as DeviceInfo['platform'], name: s.device_name ?? undefined } : undefined);
+    const expiresAt = refreshExpiry(s.role !== 'CUSTOMER', s.family_started_at);
+    if (expiresAt.getTime() <= Date.now()) return { error: 'ended' } as const;
+    const next = await insertSession(client, s.user_id, s.family_id, expiresAt, s.platform ? { platform: s.platform as DeviceInfo['platform'], name: s.device_name ?? undefined } : undefined);
     await client.query(`UPDATE sessions SET revoked_at = now(), revoke_reason = 'rotated', replaced_by = $2 WHERE id = $1`, [s.id, next.id]);
     return { ok: { userId: s.user_id, tokens: await tokensFor(s.user_id, next) } } as const;
   });
@@ -115,9 +128,9 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   try {
     const { payload } = await jwtVerify(token, secret, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['HS256'] });
     if (payload.typ !== 'access' || typeof payload.sid !== 'string' || !payload.sub) throw unauthorized();
-    const row = await one<{ role: UserRole; permissions: StaffPermission[]; status: string; revoked_at: Date | null; expires_at: Date }>(
+    const row = await one<{ role: UserRole; permissions: StaffPermission[]; status: string; must_change_password: boolean; revoked_at: Date | null; expires_at: Date }>(
       pool,
-      `SELECT u.role, u.permissions, u.status, s.revoked_at, s.expires_at
+      `SELECT u.role, u.permissions, u.status, u.must_change_password, s.revoked_at, s.expires_at
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.id = $1 AND s.user_id = $2`,
       [payload.sid, payload.sub],
@@ -125,7 +138,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     if (!row || row.revoked_at || row.expires_at.getTime() <= Date.now() || row.status !== 'ACTIVE') {
       throw unauthorized('Your session has ended. Please sign in again.', 'SESSION_INVALID');
     }
-    req.auth = { userId: payload.sub, sessionId: payload.sid, role: row.role, permissions: row.permissions };
+    req.auth = { userId: payload.sub, sessionId: payload.sid, role: row.role, permissions: row.permissions, mustChangePassword: row.must_change_password };
     next();
   } catch (err) {
     if (err instanceof AppError) return next(err);

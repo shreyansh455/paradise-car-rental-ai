@@ -1,21 +1,27 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { one, pool, query, tx, pgCode, PG_EXCLUSION_VIOLATION } from '../../db/pool.ts';
-import { badRequest, conflict, notFound } from '../../lib/errors.ts';
-import { clientIp, parse, requirePermission } from '../../lib/http.ts';
+import { one, pool, query, tx, pgCode, PG_EXCLUSION_VIOLATION, type Db } from '../../db/pool.ts';
+import multer from 'multer';
+import { AppError, badRequest, conflict, notFound } from '../../lib/errors.ts';
+import { clientIp, hasPermission, parse, requireAuth, requirePermission } from '../../lib/http.ts';
+import { consume } from '../../lib/rate-limit.ts';
+import { sha256Hex } from '../../lib/security.ts';
 import { audit } from '../../lib/audit.ts';
 import { clearSettingsCache, getSettings, settingsSchema } from '../../lib/settings.ts';
-import { formatIst, formatRupees } from '../../lib/format.ts';
-import { getDocument } from '../../integrations/storage.ts';
+import { formatIst, formatRupees, istDate } from '../../lib/format.ts';
+import { getDocument, putDocument } from '../../integrations/storage.ts';
 import { validateTrip, tripSchema } from '../bookings/trip.ts';
 import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, queueRefund, transition, type BookingRow } from '../bookings/service.ts';
 import { toBookings } from '../bookings/view.ts';
 import { customerSchema } from '../bookings/routes.ts';
-import { currentDocuments, toDocument } from '../documents/service.ts';
+import { currentDocuments, MAX_DOCUMENT_BYTES, sniffImage, toDocument } from '../documents/service.ts';
 import { priceTrip } from '../pricing/service.ts';
 import { processRefunds, recordOfflinePayment } from '../payments/service.ts';
 import { notify } from '../notifications/service.ts';
 import { findUserByPhone, type UserRow } from '../users/repo.ts';
+import { EXPENSE_COLUMNS, listFleet, odometerHistory, revenueReport, serviceOverview, toExpense, unitDetail } from './fleet.ts';
+import { analytics } from './analytics.ts';
+import { answer } from './assistant.ts';
 import type { Paginated, StaffBooking } from '../../../../shared/api-types.ts';
 
 export const staffRouter = Router();
@@ -24,12 +30,39 @@ const idParam = z.uuid('Booking not found.');
 async function toStaffBookings(rows: BookingRow[]): Promise<StaffBooking[]> {
   const settings = await getSettings();
   const base = await toBookings(pool, rows, settings);
-  const units = await query<{ id: string; registration_number: string | null }>(pool, 'SELECT id, registration_number FROM vehicle_units WHERE id = ANY($1)', [rows.map((r) => r.unit_id)]);
+  const ids = rows.map((r) => r.id);
+  const [units, photos, readings, people] = await Promise.all([
+    query<{ id: string; registration_number: string | null; odometer_km: number }>(pool, 'SELECT id, registration_number, odometer_km FROM vehicle_units WHERE id = ANY($1)', [rows.map((r) => r.unit_id)]),
+    query<{ id: string; booking_id: string; stage: 'PICKUP' | 'RETURN'; created_at: Date }>(pool, 'SELECT id, booking_id, stage, created_at FROM booking_photos WHERE booking_id = ANY($1) ORDER BY created_at', [ids]),
+    rows.length === 1 ? odometerHistory(pool, { bookingId: rows[0]!.id }) : Promise.resolve([]),
+    query<{ id: string; name: string | null }>(pool, 'SELECT id, name FROM users WHERE id = ANY($1)', [rows.flatMap((r) => [r.handed_over_by, r.returned_by]).filter(Boolean)]),
+  ]);
+  const nameOf = (id: string | null) => (id ? (people.find((p) => p.id === id)?.name ?? 'Staff') : null);
   return Promise.all(
     base.map(async (b, i) => {
       const row = rows[i]!;
       const docs = (await currentDocuments(pool, row.user_id)).map((d) => ({ ...toDocument(d), filePath: `/v1/staff/documents/${d.id}/file` }));
-      return { ...b, userId: row.user_id, unitRegistration: units.find((u) => u.id === row.unit_id)?.registration_number ?? null, documents: docs };
+      const unit = units.find((u) => u.id === row.unit_id);
+      return {
+        ...b,
+        userId: row.user_id,
+        unitId: row.unit_id,
+        unitRegistration: unit?.registration_number ?? null,
+        documents: docs,
+        handover: {
+          odometerOutKm: row.odometer_out_km,
+          odometerInKm: row.odometer_in_km,
+          kmDriven: row.odometer_in_km !== null && row.odometer_out_km !== null ? row.odometer_in_km - row.odometer_out_km : null,
+          drivenBy: row.driven_by,
+          handedOverAt: row.handed_over_at?.toISOString() ?? null,
+          returnedAt: row.returned_at?.toISOString() ?? null,
+          handedOverBy: nameOf(row.handed_over_by),
+          returnedBy: nameOf(row.returned_by),
+          unitOdometerKm: unit?.odometer_km ?? 0,
+          photos: photos.filter((p) => p.booking_id === row.id).map((p) => ({ id: p.id, stage: p.stage, filePath: `/v1/staff/booking-photos/${p.id}/file`, createdAt: p.created_at.toISOString() })),
+          readings,
+        },
+      };
     }),
   );
 }
@@ -132,24 +165,60 @@ staffRouter.post('/bookings/:id/reject', async (req, res) => {
   res.json((await toStaffBookings([updated]))[0]);
 });
 
-// POST /v1/staff/bookings/:id/start  (car handed over)
+const odometer = z.number({ error: 'Enter the odometer reading in km.' }).int('Enter whole km.').min(0).max(2_000_000);
+/** When the car actually went out / came back, if not right now: up to 7 days back, never in the future. */
+const eventTime = z.iso
+  .datetime({ offset: true })
+  .optional()
+  .refine((v) => !v || (Date.parse(v) <= Date.now() + 5 * 60_000 && Date.parse(v) >= Date.now() - 7 * 86_400_000), 'Pick a time in the last 7 days.');
+
+/** A jump bigger than this since the car's last reading, at handover, needs an explicit confirmation. */
+const UNUSUAL_JUMP_KM = 3000;
+/** km per rental day above which a return reading needs an explicit confirmation. */
+const UNUSUAL_KM_PER_DAY = 1000;
+
+export async function logReading(db: Db, r: { unitId: string; bookingId?: string | null; serviceId?: string | null; kind: 'PICKUP' | 'RETURN' | 'SERVICE' | 'CORRECTION' | 'MANUAL'; km: number; previousKm?: number | null; reason?: string | null; by: string | null; at?: Date }) {
+  await db.query(
+    `INSERT INTO odometer_readings (unit_id, booking_id, service_id, kind, reading_km, previous_km, reason, recorded_by, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, now()))`,
+    [r.unitId, r.bookingId ?? null, r.serviceId ?? null, r.kind, r.km, r.previousKm ?? null, r.reason ?? null, r.by, r.at ?? null],
+  );
+}
+
+// POST /v1/staff/bookings/:id/start  (car handed over: odometer, who is driving, when; photos are uploaded separately)
 staffRouter.post('/bookings/:id/start', async (req, res) => {
   const auth = requirePermission(req, 'bookings:manage');
   const id = parse(idParam, req.params.id);
+  const body = parse(z.object({ odometerOutKm: odometer, drivenBy: z.string().trim().min(2).max(80).optional(), handedOverAt: eventTime, confirmUnusual: z.boolean().default(false) }), req.body ?? {});
   const updated = await tx(async (db) => {
     const b = await lockBooking(db, id);
     if (!b) throw notFound('Booking');
     if (b.pickup_at.getTime() - Date.now() > 3 * 3_600_000) throw conflict('TOO_EARLY', 'The car can be handed over from 3 hours before pickup time.');
-    return transition(db, b, 'ON_RENT', auth, 'Car handed over.', {}, clientIp(req));
+    const unit = await one<{ odometer_km: number }>(db, 'SELECT odometer_km FROM vehicle_units WHERE id = $1 FOR UPDATE', [b.unit_id]);
+    const last = unit!.odometer_km;
+    if (body.odometerOutKm < last) {
+      throw badRequest('ODOMETER_TOO_LOW', `The car last showed ${last.toLocaleString('en-IN')} km. The reading cannot go down.`, { odometerOutKm: `At least ${last} km.` });
+    }
+    const jump = body.odometerOutKm - last;
+    if (last > 0 && jump > UNUSUAL_JUMP_KM && !body.confirmUnusual) {
+      throw new AppError(409, 'ODOMETER_UNUSUAL', `That is ${jump.toLocaleString('en-IN')} km more than the car's last reading (${last.toLocaleString('en-IN')} km). Check the meter. If the reading is right, confirm it.`, { odometerOutKm: 'Unusual jump: confirm to continue.' });
+    }
+    const at = body.handedOverAt ? new Date(body.handedOverAt) : new Date();
+    await db.query('UPDATE vehicle_units SET odometer_km = $2, updated_at = now() WHERE id = $1', [b.unit_id, body.odometerOutKm]);
+    await logReading(db, { unitId: b.unit_id, bookingId: b.id, kind: 'PICKUP', km: body.odometerOutKm, previousKm: last, reason: jump > UNUSUAL_JUMP_KM && last > 0 ? 'Unusual jump confirmed by staff' : null, by: auth.userId, at });
+    const drivenBy = body.drivenBy ?? b.customer_name;
+    return transition(db, b, 'ON_RENT', auth, `Car handed over at ${body.odometerOutKm.toLocaleString('en-IN')} km to ${drivenBy}.`, { odometer_out_km: body.odometerOutKm, driven_by: drivenBy, handed_over_at: at, handed_over_by: auth.userId }, clientIp(req));
   });
   res.json((await toStaffBookings([updated]))[0]);
 });
 
-// POST /v1/staff/bookings/:id/complete  (car returned; settles the deposit)
+// POST /v1/staff/bookings/:id/complete  (car returned: odometer, when; settles the deposit)
 staffRouter.post('/bookings/:id/complete', async (req, res) => {
   const auth = requirePermission(req, 'bookings:manage');
   const id = parse(idParam, req.params.id);
-  const body = parse(z.object({ deductionPaise: z.number().int().min(0).default(0), deductionReason: z.string().trim().max(300).optional() }), req.body ?? {});
+  const body = parse(
+    z.object({ odometerInKm: odometer, returnedAt: eventTime, confirmUnusual: z.boolean().default(false), deductionPaise: z.number().int().min(0).default(0), deductionReason: z.string().trim().max(300).optional() }),
+    req.body ?? {},
+  );
   if (body.deductionPaise > 0 && !body.deductionReason) throw badRequest('REASON_REQUIRED', 'Explain the deposit deduction.', { deductionReason: 'Explain the deduction.' });
   let refundIds: string[] = [];
   const updated = await tx(async (db) => {
@@ -158,13 +227,110 @@ staffRouter.post('/bookings/:id/complete', async (req, res) => {
     if (body.deductionPaise > b.deposit_paise) throw badRequest('DEDUCTION_TOO_HIGH', `The deduction cannot exceed the deposit of ${formatRupees(b.deposit_paise)}.`);
     const refund = b.deposit_paise - body.deductionPaise;
     const depositStatus = refund === 0 ? 'FORFEITED' : body.deductionPaise > 0 ? 'PARTIALLY_REFUNDED' : 'REFUNDED';
-    const next = await transition(db, b, 'COMPLETED', auth, body.deductionPaise ? `Returned. Deposit deduction ${formatRupees(body.deductionPaise)}: ${body.deductionReason}` : 'Returned. Full deposit refunded.', { deposit_status: depositStatus }, clientIp(req));
-    refundIds = await queueRefund(db, b.id, refund, 'Security deposit refund', auth);
+    const unit = await one<{ odometer_km: number }>(db, 'SELECT odometer_km FROM vehicle_units WHERE id = $1 FOR UPDATE', [b.unit_id]);
+    const floor = Math.max(b.odometer_out_km ?? 0, unit!.odometer_km);
+    if (body.odometerInKm < floor) {
+      throw badRequest('ODOMETER_TOO_LOW', `The car went out at ${floor.toLocaleString('en-IN')} km. The return reading cannot be lower.`, { odometerInKm: `At least ${floor} km.` });
+    }
+    const at = body.returnedAt ? new Date(body.returnedAt) : new Date();
+    const driven = b.odometer_out_km !== null ? body.odometerInKm - b.odometer_out_km : null;
+    const days = Math.max(1, Math.ceil((at.getTime() - (b.handed_over_at ?? b.pickup_at).getTime()) / 86_400_000));
+    const unusual = driven !== null && driven > UNUSUAL_KM_PER_DAY * days;
+    if (unusual && !body.confirmUnusual) {
+      throw new AppError(409, 'ODOMETER_UNUSUAL', `That is ${driven.toLocaleString('en-IN')} km in ${days} ${days === 1 ? 'day' : 'days'}, more than usual. Check the meter. If the reading is right, confirm it.`, { odometerInKm: 'Unusual distance: confirm to continue.' });
+    }
+    await db.query('UPDATE vehicle_units SET odometer_km = $2, updated_at = now() WHERE id = $1', [b.unit_id, body.odometerInKm]);
+    await logReading(db, { unitId: b.unit_id, bookingId: b.id, kind: 'RETURN', km: body.odometerInKm, previousKm: b.odometer_out_km, reason: unusual ? 'Unusual distance confirmed by staff' : null, by: auth.userId, at });
+    const next = await transition(
+      db,
+      b,
+      'COMPLETED',
+      auth,
+      `Returned at ${body.odometerInKm.toLocaleString('en-IN')} km${driven !== null ? ` after ${driven.toLocaleString('en-IN')} km` : ''}. ` + (body.deductionPaise ? `Deposit deduction ${formatRupees(body.deductionPaise)}: ${body.deductionReason}` : 'Full deposit refunded.'),
+      { deposit_status: depositStatus, odometer_in_km: body.odometerInKm, returned_at: at, returned_by: auth.userId },
+      clientIp(req),
+    );
+    refundIds = await queueRefund(db, b.id, refund, 'Security deposit refund', auth, 'DEPOSIT');
     return next;
   });
   await processRefunds(refundIds);
   await notify(updated.user_id, { type: 'BOOKING_COMPLETED', title: 'Trip complete', body: `Thanks for driving with Paradise. Your deposit refund for ${updated.reference} has been started.`, link: `/booking/${updated.id}` });
   res.json((await toStaffBookings([updated]))[0]);
+});
+
+// POST /v1/staff/bookings/:id/odometer-correction  (Super Admin only; reason required; the old value stays in history)
+staffRouter.post('/bookings/:id/odometer-correction', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can correct a recorded odometer reading.');
+  const id = parse(idParam, req.params.id);
+  const body = parse(
+    z.object({ reading: z.enum(['PICKUP', 'RETURN']), km: odometer, reason: z.string().trim().min(10, 'Explain the correction (at least 10 characters).').max(300), confirm: z.literal(true, { error: 'Confirm the correction.' }) }),
+    req.body ?? {},
+  );
+  const updated = await tx(async (db) => {
+    const b = await lockBooking(db, id);
+    if (!b) throw notFound('Booking');
+    const field = body.reading === 'PICKUP' ? 'odometer_out_km' : 'odometer_in_km';
+    const previous = b[field];
+    if (previous === null) throw badRequest('NO_READING', 'There is no recorded reading to correct yet.');
+    const out = body.reading === 'PICKUP' ? body.km : b.odometer_out_km;
+    const inn = body.reading === 'RETURN' ? body.km : b.odometer_in_km;
+    if (out !== null && inn !== null && inn < out) throw badRequest('ODOMETER_ORDER', `The return reading (${inn.toLocaleString('en-IN')} km) cannot be lower than the pickup reading (${out.toLocaleString('en-IN')} km).`, { km: 'Return must be at least the pickup reading.' });
+    if (previous === body.km) throw badRequest('NO_CHANGE', 'That is the reading already recorded.');
+    await db.query(`SET LOCAL paradise.correction = 'on'`);
+    const next = (await one<BookingRow>(db, `UPDATE bookings SET ${field} = $2, updated_at = now() WHERE id = $1 RETURNING *`, [b.id, body.km]))!;
+    await logReading(db, { unitId: b.unit_id, bookingId: b.id, kind: 'CORRECTION', km: body.km, previousKm: previous, reason: `${body.reading === 'PICKUP' ? 'Pickup' : 'Return'} reading corrected: ${body.reason}`, by: auth.userId });
+    // If this was the car's latest reading, the car's current odometer follows the correction.
+    await db.query('UPDATE vehicle_units SET odometer_km = $3, updated_at = now() WHERE id = $1 AND odometer_km = $2', [b.unit_id, previous, body.km]);
+    await db.query(`INSERT INTO booking_events (booking_id, from_status, to_status, actor_id, note) VALUES ($1, $2, $2, $3, $4)`, [b.id, b.status, auth.userId, `Odometer ${body.reading.toLowerCase()} reading corrected from ${previous} to ${body.km} km: ${body.reason}`]);
+    await audit(db, { actor: auth, action: 'booking.odometer_corrected', entityType: 'booking', entityId: b.id, before: { [field]: previous }, after: { [field]: body.km, reason: body.reason }, ip: clientIp(req) });
+    return next;
+  });
+  res.json((await toStaffBookings([updated]))[0]);
+});
+
+// ---------------------------------------------------------------- condition photos
+
+const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1, fields: 4 } });
+const MAX_PHOTOS_PER_STAGE = 16;
+
+// POST /v1/staff/bookings/:id/photos  (multipart: stage=PICKUP|RETURN, file)
+staffRouter.post('/bookings/:id/photos', photoUpload.single('file'), async (req, res) => {
+  const auth = requirePermission(req, 'bookings:manage');
+  const id = parse(idParam, req.params.id);
+  const { stage } = parse(z.object({ stage: z.enum(['PICKUP', 'RETURN']) }), req.body ?? {});
+  if (!req.file) throw badRequest('FILE_REQUIRED', 'Choose a photo to upload.');
+  const mime = sniffImage(req.file.buffer);
+  if (!mime) throw badRequest('UNSUPPORTED_FILE', 'Upload a JPEG, PNG or WebP photo.');
+  await consume(`photos:${auth.userId}`, 120, 3600, 'Too many uploads. Please try again later.');
+  const b = await one<{ id: string; status: string }>(pool, 'SELECT id, status FROM bookings WHERE id = $1', [id]);
+  if (!b) throw notFound('Booking');
+  if (!['CONFIRMED', 'ON_RENT', 'COMPLETED'].includes(b.status)) throw conflict('WRONG_STATUS', 'Photos can be added once the booking is confirmed.');
+  const count = await one<{ n: number }>(pool, 'SELECT count(*)::int AS n FROM booking_photos WHERE booking_id = $1 AND stage = $2', [id, stage]);
+  if (count!.n >= MAX_PHOTOS_PER_STAGE) throw conflict('TOO_MANY_PHOTOS', `Up to ${MAX_PHOTOS_PER_STAGE} photos per stage.`);
+  const key = await putDocument(req.file.buffer);
+  const photo = await tx(async (db) => {
+    const p = await one<{ id: string; created_at: Date }>(db, 'INSERT INTO booking_photos (booking_id, stage, storage_key, mime_type, size_bytes, sha256, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, created_at', [
+      id,
+      stage,
+      key,
+      mime,
+      req.file!.size,
+      sha256Hex(req.file!.buffer),
+      auth.userId,
+    ]);
+    await audit(db, { actor: auth, action: 'booking.photo_added', entityType: 'booking', entityId: id, after: { photoId: p!.id, stage }, ip: clientIp(req) });
+    return p!;
+  });
+  res.status(201).json({ id: photo.id, stage, filePath: `/v1/staff/booking-photos/${photo.id}/file`, createdAt: photo.created_at.toISOString() });
+});
+
+// GET /v1/staff/booking-photos/:id/file
+staffRouter.get('/booking-photos/:id/file', async (req, res) => {
+  requirePermission(req, 'bookings:review');
+  const p = await one<{ storage_key: string; mime_type: string }>(pool, 'SELECT storage_key, mime_type FROM booking_photos WHERE id = $1', [parse(z.uuid(), req.params.id)]);
+  if (!p) throw notFound('Photo');
+  res.set({ 'Content-Type': p.mime_type, 'Cache-Control': 'private, max-age=3600', 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' }).send(await getDocument(p.storage_key));
 });
 
 // POST /v1/staff/bookings/:id/cancel  (staff-initiated, e.g. car breakdown: full refund by default)
@@ -180,7 +346,7 @@ staffRouter.post('/bookings/:id/cancel', async (req, res) => {
     const paid = await netPaid(db, b.id);
     const amount = body.refund === 'FULL' ? paid : (cancellationPreview(b, paid, settings)?.refundPaise ?? 0);
     const next = await transition(db, b, 'CANCELLED', auth, body.reason, { cancelled_at: new Date(), cancelled_by: auth.userId, cancellation_reason: body.reason }, clientIp(req));
-    refundIds = await queueRefund(db, b.id, amount, `Cancelled by Paradise: ${body.reason}`, auth);
+    refundIds = await queueRefund(db, b.id, amount, `Cancelled by Paradise: ${body.reason}`, auth, 'CANCELLATION');
     return next;
   });
   await processRefunds(refundIds);
@@ -372,6 +538,294 @@ staffRouter.post('/vehicles/:id/units', async (req, res) => {
   const u = await one<{ id: string }>(pool, 'INSERT INTO vehicle_units (vehicle_id, registration_number) VALUES ($1, $2) RETURNING id', [id, body.registrationNumber ?? null]);
   await audit(pool, { actor: auth, action: 'unit.created', entityType: 'vehicle', entityId: id, after: { unitId: u!.id, registration: body.registrationNumber }, ip: clientIp(req) });
   res.status(201).json(u);
+});
+
+// ---------------------------------------------------------------- fleet (admin app)
+
+// GET /v1/staff/fleet  (every physical car: live state, odometer, service due, revenue)
+staffRouter.get('/fleet', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  res.json(await listFleet(pool, hasPermission(auth, 'reports:view')));
+});
+
+// GET /v1/staff/units/:id  (one car: every booking, km out/in, who drove, services, 12 months of revenue)
+staffRouter.get('/units/:id', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid('Car not found.'), req.params.id);
+  const detail = await unitDetail(pool, id, hasPermission(auth, 'reports:view'));
+  if (!detail) throw notFound('Car');
+  res.json(detail);
+});
+
+const registration = z.string().trim().toUpperCase().regex(/^[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}$/, 'Enter a registration number like CG 07 AB 1234.');
+
+// PATCH /v1/staff/units/:id
+staffRouter.patch('/units/:id', async (req, res) => {
+  const auth = requirePermission(req, 'vehicles:manage');
+  const id = parse(z.uuid('Car not found.'), req.params.id);
+  const body = parse(
+    z.object({
+      registrationNumber: registration.nullable().optional(),
+      color: z.string().trim().max(30).nullable().optional(),
+      notes: z.string().trim().max(1000).nullable().optional(),
+      homeCity: z.string().regex(/^[A-Z_]{2,32}$/).nullable().optional(),
+      serviceIntervalKm: z.number().int().min(500).max(100_000).optional(),
+      /** Next service due, set by hand (otherwise: last service + interval, or what the last service recorded). */
+      nextServiceDueKm: odometer.nullable().optional(),
+      nextServiceDueOn: z.iso.date().nullable().optional(),
+      /** Correction of the stored odometer (e.g. meter replaced, typo). Needs a reason; lowering it needs an admin. */
+      odometerKm: odometer.optional(),
+      odometerReason: z.string().trim().min(10, 'Explain the odometer change (at least 10 characters).').max(300).optional(),
+      status: z.enum(['ACTIVE', 'RETIRED']).optional(),
+    }),
+    req.body,
+  );
+  await tx(async (db) => {
+    const before = await one<Record<string, unknown> & { odometer_km: number }>(db, 'SELECT * FROM vehicle_units WHERE id = $1 FOR UPDATE', [id]);
+    if (!before) throw notFound('Car');
+    if (body.status === 'RETIRED') {
+      const live = await one(db, `SELECT 1 FROM bookings WHERE unit_id = $1 AND status IN ('IN_REVIEW', 'APPROVED', 'CONFIRMED', 'ON_RENT') LIMIT 1`, [id]);
+      if (live) throw conflict('UNIT_IN_USE', 'This car has open bookings. Finish, move or cancel them before retiring it.');
+    }
+    if (body.homeCity && !(await one(db, 'SELECT 1 FROM cities WHERE code = $1', [body.homeCity]))) throw badRequest('UNKNOWN_CITY', 'Pick one of the branches.');
+    const odometerChanges = body.odometerKm !== undefined && body.odometerKm !== before.odometer_km;
+    if (odometerChanges) {
+      const firstReading = before.odometer_km === 0;
+      if (!firstReading && !body.odometerReason) throw badRequest('REASON_REQUIRED', 'Explain why the odometer is being changed.', { odometerReason: 'Explain the change.' });
+      if (body.odometerKm! < before.odometer_km && auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can lower a car’s odometer reading.');
+      const onRent = await one(db, `SELECT 1 FROM bookings WHERE unit_id = $1 AND status = 'ON_RENT'`, [id]);
+      if (onRent) throw conflict('UNIT_ON_RENT', 'The car is out on a trip. Record its reading when it comes back.');
+    }
+    const cols: Record<string, string> = {
+      registrationNumber: 'registration_number', color: 'color', notes: 'notes', homeCity: 'home_city', serviceIntervalKm: 'service_interval_km',
+      nextServiceDueKm: 'next_service_due_km', nextServiceDueOn: 'next_service_due_on', status: 'status',
+    };
+    const sets: string[] = [];
+    const params: unknown[] = [id];
+    for (const [k, col] of Object.entries(cols)) {
+      const v = (body as Record<string, unknown>)[k];
+      if (v === undefined) continue;
+      params.push(v);
+      sets.push(`${col} = $${params.length}`);
+    }
+    if (odometerChanges) {
+      params.push(body.odometerKm);
+      sets.push(`odometer_km = $${params.length}`);
+    }
+    if (!sets.length) return;
+    try {
+      await db.query(`UPDATE vehicle_units SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, params);
+    } catch (err) {
+      if (pgCode(err) === '23505') throw conflict('REGISTRATION_IN_USE', 'Another car already has this registration number.');
+      throw err;
+    }
+    if (odometerChanges) {
+      await logReading(db, { unitId: id, kind: before.odometer_km === 0 ? 'MANUAL' : 'CORRECTION', km: body.odometerKm!, previousKm: before.odometer_km, reason: body.odometerReason ?? 'First reading entered', by: auth.userId });
+    }
+    await audit(db, { actor: auth, action: odometerChanges ? 'unit.updated_with_odometer' : 'unit.updated', entityType: 'unit', entityId: id, before, after: body, ip: clientIp(req) });
+  });
+  res.json(await unitDetail(pool, id, hasPermission(auth, 'reports:view')));
+});
+
+const money = z.number().int().min(0).max(100_000_000);
+const pastDate = (msg: string) => z.iso.date(msg).refine((d) => d <= istDate(new Date()), 'Pick today or an earlier date.');
+
+/** Re-points the car's service-due counters at its newest non-voided service. */
+async function refreshServiceDue(db: Db, unitId: string) {
+  await db.query(
+    `UPDATE vehicle_units u SET last_service_km = s.odometer_km, last_service_on = s.serviced_on, next_service_due_km = s.next_due_km, next_service_due_on = s.next_due_on, updated_at = now()
+       FROM (SELECT odometer_km, serviced_on, next_due_km, next_due_on FROM unit_services WHERE unit_id = $1 AND voided_at IS NULL ORDER BY serviced_on DESC, created_at DESC LIMIT 1) s
+      WHERE u.id = $1`,
+    [unitId],
+  );
+  await db.query(
+    `UPDATE vehicle_units SET last_service_km = NULL, last_service_on = NULL, next_service_due_km = NULL, next_service_due_on = NULL, updated_at = now()
+      WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM unit_services WHERE unit_id = $1 AND voided_at IS NULL)`,
+    [unitId],
+  );
+}
+
+// POST /v1/staff/units/:id/services  (record a service; the newest one sets the next-service-due km and date)
+staffRouter.post('/units/:id/services', async (req, res) => {
+  const auth = requirePermission(req, 'vehicles:manage');
+  const id = parse(z.uuid('Car not found.'), req.params.id);
+  const body = parse(
+    z.object({
+      serviceType: z.enum(['ROUTINE', 'REPAIR', 'TYRES', 'BATTERY', 'ACCIDENT', 'INSPECTION', 'OTHER']).default('ROUTINE'),
+      odometerKm: odometer,
+      servicedOn: pastDate('Enter the service date.'),
+      costPaise: money.default(0),
+      additionalCostPaise: money.default(0),
+      partsReplaced: z.string().trim().max(500).optional(),
+      serviceCentre: z.string().trim().max(120).optional(),
+      nextDueKm: odometer.optional(),
+      nextDueOn: z.iso.date().optional(),
+      note: z.string().trim().max(300).optional(),
+    }),
+    req.body,
+  );
+  if (body.nextDueKm !== undefined && body.nextDueKm <= body.odometerKm) throw badRequest('INVALID_NEXT_DUE', 'The next service must be due after this service’s reading.', { nextDueKm: `More than ${body.odometerKm} km.` });
+  if (body.nextDueOn && body.nextDueOn <= body.servicedOn) throw badRequest('INVALID_NEXT_DUE', 'The next service date must be after this service.', { nextDueOn: 'Pick a later date.' });
+  const created = await tx(async (db) => {
+    const unit = await one<{ odometer_km: number; last_service_on: string | null; service_interval_km: number }>(db, 'SELECT odometer_km, last_service_on::text AS last_service_on, service_interval_km FROM vehicle_units WHERE id = $1 FOR UPDATE', [id]);
+    if (!unit) throw notFound('Car');
+    const s = await one<{ id: string }>(
+      db,
+      `INSERT INTO unit_services (unit_id, service_type, odometer_km, serviced_on, cost_paise, additional_cost_paise, parts_replaced, service_centre, next_due_km, next_due_on, note, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      [id, body.serviceType, body.odometerKm, body.servicedOn, body.costPaise, body.additionalCostPaise, body.partsReplaced ?? null, body.serviceCentre ?? null, body.nextDueKm ?? null, body.nextDueOn ?? null, body.note ?? null, auth.userId],
+    );
+    await logReading(db, { unitId: id, serviceId: s!.id, kind: 'SERVICE', km: body.odometerKm, previousKm: unit.odometer_km, by: auth.userId });
+    if (body.odometerKm > unit.odometer_km) await db.query('UPDATE vehicle_units SET odometer_km = $2, updated_at = now() WHERE id = $1', [id, body.odometerKm]);
+    await refreshServiceDue(db, id);
+    await audit(db, { actor: auth, action: 'unit.serviced', entityType: 'unit', entityId: id, after: { serviceId: s!.id, ...body }, ip: clientIp(req) });
+    return s!;
+  });
+  res.status(201).json({ serviceId: created.id, unit: await unitDetail(pool, id, hasPermission(auth, 'reports:view')) });
+});
+
+// POST /v1/staff/services/:id/void  (admin; a wrong entry is voided, never deleted)
+staffRouter.post('/services/:id/void', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can void a service entry.');
+  const id = parse(z.uuid(), req.params.id);
+  const { reason } = parse(z.object({ reason: z.string().trim().min(5, 'Explain why (at least 5 characters).').max(300) }), req.body ?? {});
+  const unitId = await tx(async (db) => {
+    const s = await one<{ unit_id: string; voided_at: Date | null }>(db, 'SELECT unit_id, voided_at FROM unit_services WHERE id = $1 FOR UPDATE', [id]);
+    if (!s) throw notFound('Service entry');
+    if (s.voided_at) throw conflict('ALREADY_VOIDED', 'This entry is already voided.');
+    await db.query('UPDATE unit_services SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1', [id, auth.userId, reason]);
+    await refreshServiceDue(db, s.unit_id);
+    await audit(db, { actor: auth, action: 'unit.service_voided', entityType: 'unit', entityId: s.unit_id, after: { serviceId: id, reason }, ip: clientIp(req) });
+    return s.unit_id;
+  });
+  res.json(await unitDetail(pool, unitId, true));
+});
+
+// POST /v1/staff/units/:id/expenses  (insurance, road tax, permit, fuel, cleaning, ...)
+staffRouter.post('/units/:id/expenses', async (req, res) => {
+  const auth = requirePermission(req, 'vehicles:manage');
+  const id = parse(z.uuid('Car not found.'), req.params.id);
+  const body = parse(
+    z.object({
+      category: z.enum(['INSURANCE', 'ROAD_TAX', 'PERMIT', 'PUC_FITNESS', 'FUEL', 'CLEANING', 'PARKING_TOLL', 'FINE', 'ACCESSORIES', 'OTHER']),
+      amountPaise: z.number().int().min(100, 'Enter the amount.').max(100_000_000),
+      spentOn: pastDate('Enter the date.'),
+      description: z.string().trim().max(300).optional(),
+      vendor: z.string().trim().max(120).optional(),
+    }),
+    req.body,
+  );
+  if (!(await one(pool, 'SELECT 1 FROM vehicle_units WHERE id = $1', [id]))) throw notFound('Car');
+  const e = await tx(async (db) => {
+    const row = await one<{ id: string }>(db, 'INSERT INTO vehicle_expenses (unit_id, category, amount_paise, spent_on, description, vendor, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id', [
+      id,
+      body.category,
+      body.amountPaise,
+      body.spentOn,
+      body.description ?? null,
+      body.vendor ?? null,
+      auth.userId,
+    ]);
+    await audit(db, { actor: auth, action: 'unit.expense_added', entityType: 'unit', entityId: id, after: { expenseId: row!.id, ...body }, ip: clientIp(req) });
+    return row!;
+  });
+  res.status(201).json({ expenseId: e.id, unit: await unitDetail(pool, id, hasPermission(auth, 'reports:view')) });
+});
+
+// GET /v1/staff/expenses?unitId=&from=&to=
+staffRouter.get('/expenses', async (req, res) => {
+  requirePermission(req, 'reports:view');
+  const q = parse(z.object({ unitId: z.uuid().optional(), from: z.iso.date().optional(), to: z.iso.date().optional() }), req.query);
+  const rows = await query<Parameters<typeof toExpense>[0]>(
+    pool,
+    `SELECT ${EXPENSE_COLUMNS} FROM vehicle_expenses WHERE ($1::uuid IS NULL OR unit_id = $1) AND ($2::date IS NULL OR spent_on >= $2) AND ($3::date IS NULL OR spent_on <= $3) ORDER BY spent_on DESC, created_at DESC LIMIT 500`,
+    [q.unitId ?? null, q.from ?? null, q.to ?? null],
+  );
+  res.json(rows.map(toExpense));
+});
+
+// POST /v1/staff/expenses/:id/void  (admin)
+staffRouter.post('/expenses/:id/void', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can void an expense.');
+  const id = parse(z.uuid(), req.params.id);
+  const { reason } = parse(z.object({ reason: z.string().trim().min(5, 'Explain why (at least 5 characters).').max(300) }), req.body ?? {});
+  const unitId = await tx(async (db) => {
+    const e = await one<{ unit_id: string; voided_at: Date | null }>(db, 'SELECT unit_id, voided_at FROM vehicle_expenses WHERE id = $1 FOR UPDATE', [id]);
+    if (!e) throw notFound('Expense');
+    if (e.voided_at) throw conflict('ALREADY_VOIDED', 'This entry is already voided.');
+    await db.query('UPDATE vehicle_expenses SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1', [id, auth.userId, reason]);
+    await audit(db, { actor: auth, action: 'unit.expense_voided', entityType: 'unit', entityId: e.unit_id, after: { expenseId: id, reason }, ip: clientIp(req) });
+    return e.unit_id;
+  });
+  res.json(await unitDetail(pool, unitId, true));
+});
+
+// Receipts: POST /v1/staff/{services|expenses}/:id/receipt (multipart file: photo or PDF), GET the same path to view.
+const receiptUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 2 } });
+const isPdf = (b: Buffer) => b.subarray(0, 5).toString('ascii') === '%PDF-';
+for (const kind of ['services', 'expenses'] as const) {
+  const table = kind === 'services' ? 'unit_services' : 'vehicle_expenses';
+  staffRouter.post(`/${kind}/:id/receipt`, receiptUpload.single('file'), async (req, res) => {
+    const auth = requirePermission(req, 'vehicles:manage');
+    const id = parse(z.uuid(), req.params.id);
+    if (!req.file) throw badRequest('FILE_REQUIRED', 'Choose the invoice or receipt.');
+    const mime = sniffImage(req.file.buffer) ?? (isPdf(req.file.buffer) ? 'application/pdf' : null);
+    if (!mime) throw badRequest('UNSUPPORTED_FILE', 'Upload a photo (JPEG, PNG, WebP) or a PDF.');
+    const row = await one<{ unit_id: string; receipt_key: string | null }>(pool, `SELECT unit_id, receipt_key FROM ${table} WHERE id = $1`, [id]);
+    if (!row) throw notFound(kind === 'services' ? 'Service entry' : 'Expense');
+    if (row.receipt_key) throw conflict('RECEIPT_EXISTS', 'A receipt is already attached. Records keep their original receipt.');
+    const key = await putDocument(req.file.buffer);
+    await tx(async (db) => {
+      await db.query(`UPDATE ${table} SET receipt_key = $2, receipt_mime = $3 WHERE id = $1`, [id, key, mime]);
+      await audit(db, { actor: auth, action: `unit.${kind === 'services' ? 'service' : 'expense'}_receipt_added`, entityType: 'unit', entityId: row.unit_id, after: { id, mime, sizeBytes: req.file!.size }, ip: clientIp(req) });
+    });
+    res.status(201).json({ receiptPath: `/v1/staff/${kind}/${id}/receipt` });
+  });
+  staffRouter.get(`/${kind}/:id/receipt`, async (req, res) => {
+    requirePermission(req, 'vehicles:manage');
+    const row = await one<{ receipt_key: string | null; receipt_mime: string | null }>(pool, `SELECT receipt_key, receipt_mime FROM ${table} WHERE id = $1`, [parse(z.uuid(), req.params.id)]);
+    if (!row?.receipt_key) throw notFound('Receipt');
+    res.set({ 'Content-Type': row.receipt_mime ?? 'application/octet-stream', 'Cache-Control': 'no-store, private', 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' }).send(await getDocument(row.receipt_key));
+  });
+}
+
+// GET /v1/staff/services  (fleet-wide: overdue, due soon, in the workshop, recent entries)
+staffRouter.get('/services', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  res.json(await serviceOverview(pool, hasPermission(auth, 'reports:view')));
+});
+
+// GET /v1/staff/analytics?from=YYYY-MM-DD&to=YYYY-MM-DD&granularity=day|week|month|year&unitId=&city=
+staffRouter.get('/analytics', async (req, res) => {
+  requirePermission(req, 'reports:view');
+  const q = parse(
+    z.object({
+      from: z.iso.date('Pick a start date.'),
+      to: z.iso.date('Pick an end date.'),
+      granularity: z.enum(['day', 'week', 'month', 'year']).optional(),
+      unitId: z.uuid().optional(),
+      city: z.string().regex(/^[A-Z_]{2,32}$/).optional(),
+    }),
+    req.query,
+  );
+  res.json(await analytics(pool, q));
+});
+
+// POST /v1/staff/assistant  (read-only answers from the database, English / Hindi / Hinglish)
+staffRouter.post('/assistant', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const body = parse(z.object({ message: z.string().trim().min(1, 'Ask a question.').max(300), unitId: z.uuid().optional() }), req.body ?? {});
+  await consume(`admin-assistant:${auth.userId}`, 60, 300, 'Too many questions at once. Please wait a moment.');
+  res.json(await answer(pool, auth, body));
+});
+
+// GET /v1/staff/reports/revenue?months=12
+staffRouter.get('/reports/revenue', async (req, res) => {
+  requirePermission(req, 'reports:view');
+  const q = parse(z.object({ months: z.coerce.number().int().min(1).max(36).default(12) }), req.query);
+  res.json(await revenueReport(pool, q.months));
 });
 
 // ---------------------------------------------------------------- settings & pricing

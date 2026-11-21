@@ -125,7 +125,7 @@ async function confirmAfterPayment(db: Db, booking: BookingRow, amountPaise: num
       // The payment arrived after the window closed and the car was booked by someone else.
     }
   }
-  const ids = await queueRefund(db, booking.id, amountPaise, booking.status === 'CONFIRMED' ? 'Duplicate payment' : 'Booking could not be confirmed', null);
+  const ids = await queueRefund(db, booking.id, amountPaise, booking.status === 'CONFIRMED' ? 'Duplicate payment' : 'Booking could not be confirmed', null, 'ADJUSTMENT');
   followUps.push(async () => {
     await processRefunds(ids);
     await notify(booking.user_id, { type: 'REFUND_STARTED', title: 'Refund on its way', body: `We could not confirm ${booking.reference}, so ${formatRupees(amountPaise)} is being refunded to your original payment method.`, link: `/booking/${booking.id}` });

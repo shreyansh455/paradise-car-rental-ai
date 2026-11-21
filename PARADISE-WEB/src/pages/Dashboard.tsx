@@ -1,4 +1,5 @@
 
+import { GoldBeam } from '../shared/GoldBeam';
 import React, { useEffect, useState } from 'react';
 import { 
   User as UserIcon, Calendar, Clock, MapPin, 
@@ -279,6 +280,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
           {activeTab === 'rewards' && (
              <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4">
                 {/* Hero Card */}
+                <GoldBeam>
                 <div className="glass-slab p-10 md:p-14 rounded-[3rem] border border-amber-500/20 bg-gradient-to-br from-amber-500/10 to-transparent relative overflow-hidden">
                    <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/20 blur-[100px] rounded-full -mr-20 -mt-20"></div>
                    <div className="relative z-10">
@@ -301,6 +303,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
                       </div>
                    </div>
                 </div>
+                </GoldBeam>
 
                 {/* Tiers Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -310,7 +313,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
                       { count: '05', label: 'Friends', reward: 'HATCHBACK', sub: 'Free 1 Day Access', icon: Car, color: 'text-amber-500' },
                       { count: '10', label: 'Friends', reward: 'SUV CLASS', sub: 'Free 1 Day Access', icon: ShieldCheck, color: 'text-emerald-500' },
                   ].map((tier, i) => (
-                      <div key={i} className="glass-slab p-8 rounded-[2.5rem] border-[var(--glass-border)] relative group hover:border-amber-500/30 transition-all duration-500 overflow-hidden bg-[var(--glass-card-bg)]">
+                      <GoldBeam key={i} hover size="sm" className="h-full">
+                      <div className="glass-slab p-8 rounded-[2.5rem] border-[var(--glass-border)] relative group hover:border-amber-500/30 transition-all duration-500 overflow-hidden bg-[var(--glass-card-bg)] h-full">
                         <div className="absolute top-6 right-6 opacity-30 group-hover:opacity-100 transition-opacity">
                             <tier.icon size={24} className={tier.color} />
                         </div>
@@ -325,6 +329,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
                            <div className="h-full bg-amber-500 w-[0%]"></div>
                         </div>
                       </div>
+                      </GoldBeam>
                   ))}
                 </div>
              </div>

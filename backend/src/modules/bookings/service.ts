@@ -43,6 +43,13 @@ export interface BookingRow {
   client_request_id: string | null;
   reminders_sent: string[];
   notes: string | null;
+  odometer_out_km: number | null;
+  odometer_in_km: number | null;
+  driven_by: string | null;
+  handed_over_at: Date | null;
+  handed_over_by: string | null;
+  returned_at: Date | null;
+  returned_by: string | null;
   created_at: Date;
 }
 
@@ -261,7 +268,9 @@ export function cancellationPreview(b: Pick<BookingRow, 'status' | 'pickup_at' |
  * Records refunds (PENDING) against a booking's captured payments, newest first.
  * The provider call happens after commit (see payments/refunds.ts) so a slow gateway never holds a lock.
  */
-export async function queueRefund(db: Db, bookingId: string, amountPaise: number, reason: string, actor: Actor): Promise<string[]> {
+export type RefundPurpose = 'DEPOSIT' | 'CANCELLATION' | 'ADJUSTMENT';
+
+export async function queueRefund(db: Db, bookingId: string, amountPaise: number, reason: string, actor: Actor, purpose: RefundPurpose): Promise<string[]> {
   if (amountPaise <= 0) return [];
   const payments = await query<{ id: string; amount_paise: number; refunded: number }>(
     db,
@@ -275,7 +284,7 @@ export async function queueRefund(db: Db, bookingId: string, amountPaise: number
     const available = p.amount_paise - p.refunded;
     if (available <= 0 || remaining <= 0) continue;
     const amount = Math.min(available, remaining);
-    const r = await one<{ id: string }>(db, `INSERT INTO refunds (payment_id, booking_id, amount_paise, reason, status, created_by) VALUES ($1, $2, $3, $4, 'PENDING', $5) RETURNING id`, [p.id, bookingId, amount, reason, actor?.userId ?? null]);
+    const r = await one<{ id: string }>(db, `INSERT INTO refunds (payment_id, booking_id, amount_paise, reason, status, created_by, purpose) VALUES ($1, $2, $3, $4, 'PENDING', $5, $6) RETURNING id`, [p.id, bookingId, amount, reason, actor?.userId ?? null, purpose]);
     await audit(db, { actor, action: 'refund.queued', entityType: 'booking', entityId: bookingId, after: { refundId: r!.id, amountPaise: amount, reason } });
     ids.push(r!.id);
     remaining -= amount;

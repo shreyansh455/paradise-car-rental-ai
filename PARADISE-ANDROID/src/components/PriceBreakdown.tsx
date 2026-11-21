@@ -28,6 +28,11 @@ export function PriceBreakdown({ b, title = 'Price breakdown' }: { b: Breakdown;
                   {f.scope}
                 </Text>
               </View>
+              {f.code === 'WEEKEND_EXTENSION' && (
+                <Text variant="small" weight="bold" tone="success">
+                  1 day free
+                </Text>
+              )}
               {f.percent !== 0 && (
                 <Text variant="small" weight="bold" tone={f.percent < 0 ? 'success' : 'warning'} tabular>
                   {f.percent > 0 ? '+' : ''}

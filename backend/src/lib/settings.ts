@@ -40,6 +40,15 @@ export const settingsSchema = z.object({
       /** Discount for trips of at least 3 days and at least 7 days. */
       duration3MultiplierBp: z.number().int().min(7000).max(10000).default(9500),
       duration7MultiplierBp: z.number().int().min(7000).max(10000).default(9000),
+      /**
+       * Weekend extension offer: pick up on a Friday, Saturday or Sunday (India time), book at least
+       * `weekendExtensionMinDays` full days, and up to `weekendExtensionHours` extra hours are not charged
+       * (3 days 12 hours is charged as 3 days). Applies to pickups on or before `weekendExtensionEndsOn`.
+       */
+      weekendExtensionEnabled: z.boolean().default(true),
+      weekendExtensionHours: z.number().int().min(1).max(23).default(12),
+      weekendExtensionMinDays: z.number().int().min(1).max(30).default(3),
+      weekendExtensionEndsOn: z.iso.date().nullable().default('2026-12-31'),
       demandEnabled: z.boolean().default(true),
       demandMinBp: z.number().int().min(7000).max(10000).default(9000),
       demandMaxBp: z.number().int().min(10000).max(15000).default(12000),

@@ -67,9 +67,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     [
       'expo-image-picker',
       {
-        photosPermission: 'Paradise uses your photos to upload your driving licence and Aadhaar for booking verification.',
-        cameraPermission: 'Paradise uses the camera to photograph your driving licence and Aadhaar for booking verification.',
-        microphonePermission: false,
+        photosPermission: 'Paradise uses your photos to upload your driving licence and Aadhaar for booking verification, and (for staff) car condition photos and receipts.',
+        cameraPermission: 'Paradise uses the camera to photograph your driving licence and Aadhaar for booking verification, and (for staff) the car at pickup and return.',
+        // Microphone: only the staff assistant's voice input uses it (expo-speech-recognition).
+        microphonePermission: 'Staff can ask the Paradise Assistant questions by voice.',
       },
     ],
     ['expo-local-authentication', { faceIDPermission: 'Paradise uses Face ID to unlock your account.' }],
@@ -78,6 +79,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-sharing',
     'expo-web-browser',
     '@react-native-community/datetimepicker',
+    [
+      'expo-speech-recognition',
+      {
+        microphonePermission: 'Staff can ask the Paradise Assistant questions by voice. Audio is used only while you hold the microphone button.',
+        speechRecognitionPermission: 'Staff can ask the Paradise Assistant questions by voice.',
+        androidSpeechServicePackages: ['com.google.android.googlequicksearchbox'],
+      },
+    ],
     [
       'expo-build-properties',
       {

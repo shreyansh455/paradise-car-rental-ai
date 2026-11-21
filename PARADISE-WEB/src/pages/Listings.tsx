@@ -1,4 +1,5 @@
 
+import { GoldBeam } from '../shared/GoldBeam';
 import React, { useState, useMemo, useEffect, memo } from 'react';
 import { Search, SlidersHorizontal, Users, Zap, ChevronRight, Cog, Info, CreditCard, Sparkles, Fan, CheckCircle2, Disc, X, Filter } from 'lucide-react';
 import { MOCK_CARS, CITIES, CAR_TYPES } from '../constants';
@@ -12,6 +13,7 @@ interface ListingsProps {
 
 const CarCard = memo(({ car, onViewCar, onBookNow, index }: { car: any, onViewCar: (id: string) => void, onBookNow: (id: string) => void, index: number }) => {
   return (
+    <GoldBeam hover className="h-full">
     <div 
       className="glass-card group flex flex-col w-full h-full overflow-hidden border border-[var(--glass-border)] hover:border-amber-500/40 stagger-item rounded-[2.5rem] shadow-lg" 
       style={{ animationDelay: `${index * 0.1}s` }}
@@ -67,6 +69,7 @@ const CarCard = memo(({ car, onViewCar, onBookNow, index }: { car: any, onViewCa
         </div>
       </div>
     </div>
+    </GoldBeam>
   );
 });
 

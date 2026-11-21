@@ -5,44 +5,69 @@ import { haptic } from '@/lib/haptics';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { IconName } from './Button';
+import { PressableScale } from './PressableScale';
 import { Text } from './Text';
 
-export function Card({ children, style, onPress, padded = true, accessibilityLabel }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; padded?: boolean; accessibilityLabel?: string }) {
+export function Card({
+  children,
+  style,
+  onPress,
+  padded = true,
+  accessibilityLabel,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  onPress?: () => void;
+  padded?: boolean;
+  accessibilityLabel?: string;
+}) {
   const c = useTheme();
   const base = [styles.card, { backgroundColor: c.surface, borderColor: c.border }, padded && { padding: space.lg }, style];
   if (!onPress) return <View style={base}>{children}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} style={({ pressed }) => [base, pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] }]}>
+    <PressableScale accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} scaleTo={0.98} dimTo={0.95} style={base}>
       {children}
-    </Pressable>
+    </PressableScale>
   );
 }
 
 export function Divider({ inset = 0 }: { inset?: number }) {
   const c = useTheme();
-  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.borderStrong, marginLeft: inset }} />;
+  return (
+    <View
+      style={{
+        height: StyleSheet.hairlineWidth,
+        backgroundColor: c.borderStrong,
+        marginLeft: inset,
+      }}
+    />
+  );
 }
 
 export function Chip({ label, selected, onPress, icon }: { label: string; selected?: boolean; onPress?: () => void; icon?: IconName }) {
   const c = useTheme();
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityState={{ selected }}
+      scaleTo={0.94}
       onPress={() => {
         haptic.tap();
         onPress?.();
       }}
-      style={({ pressed }) => [
+      style={[
         styles.chip,
-        { backgroundColor: selected ? c.accent : c.surface, borderColor: selected ? c.accent : c.border, opacity: pressed ? 0.8 : 1 },
+        {
+          backgroundColor: selected ? c.accent : c.surface,
+          borderColor: selected ? c.accent : c.border,
+        },
       ]}
     >
       {icon && <Ionicons name={icon} size={15} color={selected ? c.onAccent : c.textSecondary} />}
       <Text variant="small" weight="semibold" style={{ color: selected ? c.onAccent : c.text }}>
         {label}
       </Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -86,7 +111,21 @@ export function SectionHeader({ title, action, onAction }: { title: string; acti
   );
 }
 
-export function ListRow({ icon, title, subtitle, onPress, trailing, destructive }: { icon?: IconName; title: string; subtitle?: string; onPress?: () => void; trailing?: ReactNode; destructive?: boolean }) {
+export function ListRow({
+  icon,
+  title,
+  subtitle,
+  onPress,
+  trailing,
+  destructive,
+}: {
+  icon?: IconName;
+  title: string;
+  subtitle?: string;
+  onPress?: () => void;
+  trailing?: ReactNode;
+  destructive?: boolean;
+}) {
   const c = useTheme();
   return (
     <Pressable accessibilityRole={onPress ? 'button' : undefined} onPress={onPress} disabled={!onPress} style={({ pressed }) => [styles.row, pressed && { backgroundColor: c.surfaceSunken }]}>
@@ -124,11 +163,53 @@ export function KeyValue({ label, value, strong, tone }: { label: string; value:
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: 1 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, paddingHorizontal: space.lg, minHeight: 60 },
-  rowIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  kv: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 6 },
+  card: {
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+  },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.md,
+    paddingHorizontal: space.lg,
+    minHeight: 60,
+  },
+  rowIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kv: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: 6,
+  },
 });

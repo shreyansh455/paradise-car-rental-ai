@@ -1,7 +1,7 @@
 import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBookings } from '@/api/hooks';
 import { useSession } from '@/auth/session';
@@ -9,9 +9,10 @@ import { BookingCard, BookingCardSkeleton } from '@/components/BookingCard';
 import { EmptyState, ErrorState } from '@/components/Feedback';
 import { SignInPrompt } from '@/components/SignInPrompt';
 import { Text } from '@/components/Text';
-import { haptic } from '@/lib/haptics';
+import { useTabBarSpace } from '@/components/FloatingTabBar';
+import { SegmentedControl } from '@/components/SegmentedControl';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius, space } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 import type { BookingScope } from '@shared/api-types';
 
 const TABS: { key: BookingScope; label: string }[] = [
@@ -23,6 +24,7 @@ const TABS: { key: BookingScope; label: string }[] = [
 export default function Trips() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const signedIn = useSession((s) => s.status === 'signedIn');
   const [scope, setScope] = useState<BookingScope>('upcoming');
   const q = useBookings(scope);
@@ -34,24 +36,7 @@ export default function Trips() {
         <Text variant="title" accessibilityRole="header">
           Trips
         </Text>
-        <View style={[styles.segment, { backgroundColor: c.surfaceSunken }]} accessibilityRole="tablist">
-          {TABS.map((t) => (
-            <Pressable
-              key={t.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: scope === t.key }}
-              onPress={() => {
-                haptic.tap();
-                setScope(t.key);
-              }}
-              style={[styles.segItem, scope === t.key && { backgroundColor: c.surface }]}
-            >
-              <Text variant="small" weight={scope === t.key ? 'bold' : 'medium'} tone={scope === t.key ? 'primary' : 'secondary'}>
-                {t.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <SegmentedControl options={TABS} value={scope} onChange={setScope} />
       </View>
       {!signedIn ? (
         <SignInPrompt icon="calendar-outline" title="Your trips live here" body="Sign in to book a car and follow every step, from approval to drop-off." />
@@ -61,7 +46,7 @@ export default function Trips() {
           keyExtractor={(b) => b.id}
           renderItem={({ item }) => <BookingCard b={item} />}
           ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
-          contentContainerStyle={{ padding: space.lg }}
+          contentContainerStyle={{ padding: space.lg, paddingBottom: tabSpace }}
           onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && void q.fetchNextPage()}
           refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} tintColor={c.accent} colors={[c.accent]} />}
           ListFooterComponent={q.isFetchingNextPage ? <ActivityIndicator color={c.accent} /> : null}
@@ -89,7 +74,3 @@ export default function Trips() {
   );
 }
 
-const styles = StyleSheet.create({
-  segment: { flexDirection: 'row', padding: 4, borderRadius: radius.md },
-  segItem: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: radius.sm },
-});

@@ -10,6 +10,7 @@ import { EmptyState, ErrorState } from '@/components/Feedback';
 import { Chip } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { VehicleCard, VehicleCardSkeleton } from '@/components/VehicleCard';
+import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { dateTime } from '@/lib/format';
 import { usePrefs } from '@/store/prefs';
 import { activeFilterCount, useSearch } from '@/store/search';
@@ -21,6 +22,7 @@ const CATEGORIES = ['Hatchback', 'Sedan', 'SUV', 'Luxury'];
 export default function Explore() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
+  const tabSpace = useTabBarSpace();
   const { filters, setFilters, pickupAt, dropAt } = useSearch();
   const city = usePrefs((s) => s.cityCode);
   const [q, setQ] = useState(filters.q);
@@ -125,7 +127,7 @@ export default function Explore() {
         renderItem={({ item }) => <VehicleCard v={item} />}
         ItemSeparatorComponent={() => <View style={{ height: space.lg }} />}
         ListHeaderComponent={header}
-        contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xxl }}
+        contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabSpace }}
         onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage()}
         onEndReachedThreshold={0.6}
         keyboardDismissMode="on-drag"

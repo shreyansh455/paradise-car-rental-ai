@@ -7,6 +7,7 @@ import { pool } from './db/pool.ts';
 import { AppError } from './lib/errors.ts';
 import { log } from './lib/logger.ts';
 import { ipThrottle } from './lib/rate-limit.ts';
+import { staffOnly } from './lib/http.ts';
 import { authenticate } from './modules/auth/sessions.ts';
 import { authRouter } from './modules/auth/routes.ts';
 import { catalogRouter } from './modules/vehicles/routes.ts';
@@ -85,7 +86,7 @@ export function createApp() {
   app.use('/v1/bookings', bookingsRouter);
   app.use('/v1/me', meRouter);
   app.use('/v1/support', supportRouter);
-  app.use('/v1/staff', staffRouter);
+  app.use('/v1/staff', staffOnly, staffRouter);
   app.use('/v1/assistant', assistantRouter);
 
   app.use((req, _res, next) => next(new AppError(404, 'NOT_FOUND', `No route for ${req.method} ${req.path}.`)));

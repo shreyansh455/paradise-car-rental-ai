@@ -1,6 +1,6 @@
 /**
- * Paradise design tokens, derived from the website (index.html): deep near-black ground,
- * amber accent (#FBBF24 on dark, #D97706/#B45309 on light), Plus Jakarta Sans for text and
+ * Paradise design tokens (design system v2, PROJECT-DOCUMENTATION/DESIGN_SYSTEM.md): "quiet luxury".
+ * Near-black ground with layered surfaces, one warm amber accent, Plus Jakarta Sans for text and
  * Syncopate for the wordmark only.
  */
 
@@ -17,6 +17,8 @@ export interface Palette {
   textTertiary: string;
   accent: string;
   accentPressed: string;
+  /** Lighter amber for the top of the primary-button gradient. */
+  accent2: string;
   /** Text/icon colour on top of `accent`. */
   onAccent: string;
   accentSoft: string;
@@ -34,66 +36,79 @@ export interface Palette {
   skeleton: string;
   skeletonHighlight: string;
   tabBar: string;
+  /** Floating "glass" surfaces (used where real blur is unavailable). */
+  glass: string;
+  glassBorder: string;
+  /** Shadow colour for floating elements. */
+  shadow: string;
 }
 
 export const dark: Palette = {
   scheme: 'dark',
-  bg: '#07070A',
-  surface: '#111116',
-  surfaceRaised: '#1A1A21',
-  surfaceSunken: '#0C0C10',
+  bg: '#0B0B0D',
+  surface: '#151518',
+  surfaceRaised: '#1E1E22',
+  surfaceSunken: '#101013',
   border: 'rgba(255,255,255,0.08)',
-  borderStrong: 'rgba(255,255,255,0.16)',
-  text: '#F8FAFC',
-  textSecondary: '#B4BCC8',
-  textTertiary: '#7C8594',
-  accent: '#FBBF24',
-  accentPressed: '#F59E0B',
-  onAccent: '#121212',
-  accentSoft: 'rgba(251,191,36,0.14)',
-  accentText: '#FBBF24',
-  success: '#34D399',
-  successSoft: 'rgba(52,211,153,0.14)',
-  danger: '#F87171',
-  dangerSoft: 'rgba(248,113,113,0.14)',
-  warning: '#FBBF24',
-  warningSoft: 'rgba(251,191,36,0.14)',
+  borderStrong: 'rgba(255,255,255,0.14)',
+  text: '#F5F5F7',
+  textSecondary: '#A1A1A9',
+  textTertiary: '#8A8A93',
+  accent: '#F2B544',
+  accentPressed: '#E0A030',
+  accent2: '#FFD27A',
+  onAccent: '#1A1206',
+  accentSoft: 'rgba(242,181,68,0.14)',
+  accentText: '#F2B544',
+  success: '#30D158',
+  successSoft: 'rgba(48,209,88,0.14)',
+  danger: '#FF6961',
+  dangerSoft: 'rgba(255,105,97,0.14)',
+  warning: '#F2B544',
+  warningSoft: 'rgba(242,181,68,0.14)',
   info: '#7DD3FC',
   infoSoft: 'rgba(125,211,252,0.14)',
   overlay: 'rgba(0,0,0,0.6)',
-  skeleton: '#16161C',
-  skeletonHighlight: '#22222A',
-  tabBar: '#0B0B0F',
+  skeleton: '#18181C',
+  skeletonHighlight: '#26262C',
+  tabBar: '#0B0B0D',
+  glass: 'rgba(30,30,35,0.985)',
+  glassBorder: 'rgba(255,255,255,0.10)',
+  shadow: '#000000',
 };
 
 export const light: Palette = {
   scheme: 'light',
-  bg: '#F3F4F6',
+  bg: '#F5F5F7',
   surface: '#FFFFFF',
-  surfaceRaised: '#FFFFFF',
-  surfaceSunken: '#E9EBEF',
-  border: 'rgba(2,6,23,0.08)',
-  borderStrong: 'rgba(2,6,23,0.16)',
-  text: '#0B0D12',
-  textSecondary: '#475162',
-  textTertiary: '#7A8394',
-  accent: '#D97706',
-  accentPressed: '#B45309',
-  onAccent: '#FFFFFF',
-  accentSoft: 'rgba(217,119,6,0.12)',
-  accentText: '#B45309',
-  success: '#047857',
-  successSoft: 'rgba(4,120,87,0.10)',
-  danger: '#B91C1C',
-  dangerSoft: 'rgba(185,28,28,0.08)',
-  warning: '#B45309',
-  warningSoft: 'rgba(217,119,6,0.12)',
+  surfaceRaised: '#F2F2F5',
+  surfaceSunken: '#ECECEF',
+  border: 'rgba(0,0,0,0.07)',
+  borderStrong: 'rgba(0,0,0,0.12)',
+  text: '#111114',
+  textSecondary: '#5B5B63',
+  textTertiary: '#6E6E76',
+  accent: '#E9A332',
+  accentPressed: '#D48F1F',
+  accent2: '#F6C566',
+  onAccent: '#1A1206',
+  accentSoft: 'rgba(233,163,50,0.16)',
+  accentText: '#9A6100',
+  success: '#1E8E3E',
+  successSoft: 'rgba(30,142,62,0.12)',
+  danger: '#D93025',
+  dangerSoft: 'rgba(217,48,37,0.10)',
+  warning: '#9A6100',
+  warningSoft: 'rgba(233,163,50,0.16)',
   info: '#0369A1',
   infoSoft: 'rgba(3,105,161,0.10)',
-  overlay: 'rgba(2,6,23,0.45)',
-  skeleton: '#E4E7EC',
-  skeletonHighlight: '#F1F3F6',
-  tabBar: '#FFFFFF',
+  overlay: 'rgba(17,17,20,0.45)',
+  skeleton: '#E6E6EA',
+  skeletonHighlight: '#F4F4F7',
+  tabBar: '#F5F5F7',
+  glass: 'rgba(255,255,255,0.985)',
+  glassBorder: 'rgba(0,0,0,0.06)',
+  shadow: '#14141E',
 };
 
 export const font = {
@@ -108,7 +123,7 @@ export const font = {
 /** 4-pt spacing scale. */
 export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32, huge: 48 } as const;
 
-export const radius = { sm: 8, md: 12, lg: 16, xl: 22, pill: 999 } as const;
+export const radius = { sm: 10, md: 14, lg: 20, xl: 24, xxl: 28, pill: 999 } as const;
 
 /** Type scale: size / line height / family. */
 export const type = {
@@ -125,3 +140,40 @@ export const type = {
 } as const;
 
 export type TypeVariant = keyof typeof type;
+
+/**
+ * Admin app: the same dark charcoal ground with champagne-gold accents (softer and cooler than the customer
+ * app's amber), plus an elegant warm light alternative. Only the admin area uses these.
+ */
+export const adminDark: Palette = {
+  ...dark,
+  bg: '#0C0C0E',
+  surface: '#161618',
+  surfaceRaised: '#1F1F22',
+  surfaceSunken: '#0F0F11',
+  accent: '#D9BC86',
+  accentPressed: '#C6A46A',
+  accent2: '#F3DDAE',
+  onAccent: '#1B1509',
+  accentSoft: 'rgba(217,188,134,0.14)',
+  accentText: '#E2C792',
+  warning: '#E7B45A',
+  warningSoft: 'rgba(231,180,90,0.14)',
+  tabBar: '#0C0C0E',
+  glass: 'rgba(28,28,31,0.985)',
+};
+
+export const adminLight: Palette = {
+  ...light,
+  bg: '#F6F4EF',
+  surface: '#FFFFFF',
+  surfaceRaised: '#F1EEE7',
+  surfaceSunken: '#ECE8DF',
+  accent: '#B48A4E',
+  accentPressed: '#9C7640',
+  accent2: '#D9BC86',
+  onAccent: '#FFFFFF',
+  accentSoft: 'rgba(180,138,78,0.14)',
+  accentText: '#85612D',
+  tabBar: '#F6F4EF',
+};

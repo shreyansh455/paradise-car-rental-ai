@@ -8,18 +8,21 @@ import { Button } from '@/components/Button';
 import { toast } from '@/components/Feedback';
 import { OtpInput } from '@/components/OtpInput';
 import { Screen } from '@/components/Screen';
+import { AuthHero } from '@/components/AuthHero';
 import { Text } from '@/components/Text';
 import { haptic } from '@/lib/haptics';
-import { space } from '@/theme/tokens';
 import type { AuthResponse, OtpChallenge, OtpPurpose } from '@shared/api-types';
 
 type Mode = 'login' | 'register';
 
 export default function Verify() {
-  const p = useLocalSearchParams<{ mode: Mode; challengeId: string; destination: string; raw: string; resendAt: string }>();
+  const p = useLocalSearchParams<{ mode: Mode; challengeId: string; destination: string; raw: string; resendAt: string; devCode?: string }>();
   const [challengeId, setChallengeId] = useState(p.challengeId);
   const [resendAt, setResendAt] = useState(new Date(p.resendAt).getTime());
-  const [code, setCode] = useState('');
+  // Development only: the API returns the code only while SMS is not set up (config.devSignIn, which production
+  // refuses to start with), so it is filled in for you. Production builds never receive one.
+  const [devCode, setDevCode] = useState(p.devCode || '');
+  const [code, setCode] = useState(devCode);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -62,6 +65,10 @@ export default function Verify() {
       const ch = await api.post<OtpChallenge>('/v1/auth/otp/request', { channel: 'SMS', destination: p.raw, purpose }, { auth: false });
       setChallengeId(ch.challengeId);
       setResendAt(new Date(ch.resendAvailableAt).getTime());
+      if (ch.devCode) {
+        setDevCode(ch.devCode);
+        setCode(ch.devCode);
+      }
       setError(undefined);
       toast('New code sent', 'success');
     } catch (err) {
@@ -71,12 +78,14 @@ export default function Verify() {
 
   return (
     <Screen back footer={<Button label={p.mode === 'register' ? 'Create account' : 'Verify and continue'} onPress={() => submit()} loading={loading} disabled={code.length !== 6} />}>
-      <View style={{ gap: space.sm, marginTop: space.md }}>
-        <Text variant="hero">Enter the code</Text>
-        <Text tone="secondary">
-          Sent to <Text weight="bold">{p.destination}</Text>. It expires in 5 minutes.
-        </Text>
-      </View>
+      <AuthHero
+        title="Enter the code"
+        subtitle={
+          <>
+            Sent to <Text weight="bold">{p.destination}</Text>. It expires in 5 minutes.
+          </>
+        }
+      />
       <OtpInput
         value={code}
         error={Boolean(error)}
@@ -86,6 +95,11 @@ export default function Verify() {
           if (v.length === 6) void submit(v);
         }}
       />
+      {devCode ? (
+        <Text variant="caption" tone="accent" weight="semibold">
+          Development code {devCode} filled in (SMS is not set up yet). Tap “{p.mode === 'register' ? 'Create account' : 'Verify and continue'}”.
+        </Text>
+      ) : null}
       {error ? (
         <Text variant="small" tone="danger" accessibilityLiveRegion="polite">
           {error}

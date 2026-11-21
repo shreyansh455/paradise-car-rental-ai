@@ -68,6 +68,47 @@ Sentence case for everything. Prices use tabular figures and Indian grouping (�
 - **Screens and sheets:** 280 ms ease-out `cubic-bezier(0.2, 0.8, 0.2, 1)`, or a spring (damping 20, stiffness 220).
 - **Content:** fades in and up by 8 px once. No looping animations. Reduced motion disables all of it.
 
+## Glass material (app, v3, 21 Nov 2026)
+
+Owner request: "iOS type glass UI". This is an original Paradise material inspired by modern system glass, not a copy of any platform's components.
+
+| Layer | Night | Day |
+|---|---|---|
+| Real blur of the content underneath (`expo-blur`, Dimezis on Android) | intensity 50–80 | same |
+| Tint | `rgba(20,20,24,0.55)` | `rgba(255,255,255,0.62)` |
+| Sheen, top to bottom | white 10% → 2% → 0 | white 55% → 10% → 0 |
+| Rim | 1 px `rgba(255,255,255,0.10)`, plus a brighter 1 px highlight along the top edge | 1 px `rgba(0,0,0,0.06)`, white top highlight |
+| "Clear" variant (small buttons over photos) | tint 28% | tint 30% |
+
+**Where it's used:**
+- the floating tab bar
+- the car detail price bar
+- the car detail title bar
+- the back and favourite buttons over photos
+
+**Rules:**
+- Glass only floats; it never sits inside cards.
+- On Android the blurred content must be inside a `BlurTargetView` (`<GlassTarget>`), and the glass must be outside it.
+- Without a blur target, glass falls back to a dense solid tint (`glass` token), so text stays readable.
+- No drop shadow under glass on Android: it would show through the tint.
+
+## Motion tokens (app)
+
+| Token | Spring (damping / stiffness / mass) | Use |
+|---|---|---|
+| `press` | 22 / 520 / 0.6 | Press and release on anything tappable (scale 0.97 for buttons and cards, 0.88 for icons) |
+| `snappy` | 18 / 280 / 0.8 | Tab highlight, toggles |
+| `gentle` | 20 / 160 / 1 | Content entering; staggered 60 ms per block, capped at 8 blocks |
+| `pop` | 9 / 320 / 0.6 | Active tab icon "pop" |
+
+**Scroll-driven effects:**
+- hero parallax at 0.45×
+- title bar fade between 160 and 70 px before the hero ends
+- carousel neighbours at 0.93 scale and 0.75 opacity
+- photo drift ±12%
+
+All motion follows the system's "Remove animations" setting.
+
 ## Icons
 
 - **Style:** outline, 1.75 stroke, rounded joins, 24 px.

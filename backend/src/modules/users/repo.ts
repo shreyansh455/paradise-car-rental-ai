@@ -16,6 +16,10 @@ export interface UserRow {
   address: string | null;
   city_code: string | null;
   emergency_contact: string | null;
+  failed_logins: number;
+  locked_until: Date | null;
+  must_change_password: boolean;
+  last_login_at: Date | null;
   created_at: Date;
 }
 
@@ -45,6 +49,7 @@ export function toUser(r: UserRow): User {
     emergencyContact: r.emergency_contact,
     hasPassword: Boolean(r.password_hash),
     googleLinked: Boolean(r.google_sub),
+    ...(r.role !== 'CUSTOMER' ? { mustChangePassword: r.must_change_password } : {}),
     createdAt: r.created_at.toISOString(),
   };
 }

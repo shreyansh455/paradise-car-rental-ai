@@ -3,6 +3,7 @@ import { migrate } from './migrate.ts';
 import { hashPassword } from '../lib/security.ts';
 import { normalizeEmail, normalizePhone } from '../lib/format.ts';
 import { ALL_PERMISSIONS } from '../modules/users/repo.ts';
+import { DEV_TEST_ACCOUNTS } from '../lib/dev-accounts.ts';
 
 /**
  * Seeds reference data. Idempotent: existing rows are left alone, so admins' later edits survive re-runs.
@@ -70,10 +71,22 @@ export async function seed(): Promise<void> {
       if (!exists.rowCount) {
         if (password && password.length < 12) throw new Error('BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters.');
         await db.query(
-          `INSERT INTO users (name, email, phone, password_hash, role, permissions, phone_verified_at) VALUES ($1, $2, $3, $4, 'ADMIN', $5, $6)`,
-          [process.env.BOOTSTRAP_ADMIN_NAME ?? 'Paradise Admin', normEmail, normPhone, password ? await hashPassword(password) : null, ALL_PERMISSIONS, normPhone ? new Date() : null],
+          `INSERT INTO users (name, email, phone, password_hash, role, permissions, phone_verified_at, must_change_password) VALUES ($1, $2, $3, $4, 'ADMIN', $5, $6, $7)`,
+          [process.env.BOOTSTRAP_ADMIN_NAME ?? 'Paradise Admin', normEmail, normPhone, password ? await hashPassword(password) : null, ALL_PERMISSIONS, normPhone ? new Date() : null, Boolean(password)],
         );
         console.log(`Created admin account for ${normEmail ?? normPhone}.`);
+      }
+    }
+
+    // Development-only test accounts for the temporary sign-in (config.devSignIn). Never in production.
+    if (process.env.NODE_ENV !== 'production' && (process.env.SMS_PROVIDER ?? 'console') === 'console') {
+      for (const t of DEV_TEST_ACCOUNTS) {
+        const phone = normalizePhone(t.phone);
+        const done = await db.query(
+          `INSERT INTO users (name, phone, role, permissions, phone_verified_at) VALUES ($1, $2, $3, $4, now()) ON CONFLICT (phone) DO NOTHING`,
+          [t.name, phone, t.role, []],
+        );
+        if (done.rowCount) console.log(`Created development test ${t.role.toLowerCase()} ${phone}.`);
       }
     }
   });

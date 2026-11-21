@@ -1,0 +1,524 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Camera, CarFront, Check, ImagePlus, KeyRound, Search, Undo2, X } from 'lucide-react';
+import type { BookingPhoto, BookingStatus, Paginated, StaffBooking, User } from '../../../../shared/api-types';
+import { ApiError, fileUrl, get, post, qs, upload } from '../api';
+import { BOOKING_STATUS, dateIst, errorText, km, localInputNow, localInputToIso, navigate, rupees, toInt, toPaise, useLoad } from '../lib';
+import { Button, Card, Empty, ErrorBox, Field, Input, Modal, Pill, Segmented, Skeleton, TextArea, toast } from '../ui';
+import { openFile } from './Car';
+
+type Filter = 'ACTIVE' | BookingStatus | 'ALL';
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: 'IN_REVIEW', label: 'To review' },
+  { key: 'CONFIRMED', label: 'Confirmed' },
+  { key: 'ON_RENT', label: 'On trip' },
+  { key: 'APPROVED', label: 'Awaiting payment' },
+  { key: 'COMPLETED', label: 'Completed' },
+  { key: 'ALL', label: 'All' },
+];
+
+export function Bookings({ user, openId }: { user: User; openId?: string }) {
+  const [filter, setFilter] = useState<Filter>('IN_REVIEW');
+  const [q, setQ] = useState('');
+  const [term, setTerm] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setTerm(q.trim()), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const list = useLoad<Paginated<StaffBooking>>(`b:${filter}:${term}`, () => get(`/v1/staff/bookings${qs({ status: filter === 'ALL' || filter === 'ACTIVE' ? undefined : filter, q: term || undefined, limit: 50 })}`));
+  const close = () => navigate('/bookings');
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Operations</p>
+          <h1>Bookings</h1>
+        </div>
+        <div className="search">
+          <Search size={16} />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Reference, name or phone" aria-label="Search bookings" />
+        </div>
+      </div>
+      <div className="chips">
+        {FILTERS.map((f) => (
+          <button key={f.key} className={`chip ${filter === f.key ? 'on' : ''}`} onClick={() => setFilter(f.key)}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+      {list.error && !list.data ? (
+        <ErrorBox error={list.error} onRetry={list.reload} />
+      ) : !list.data ? (
+        <Skeleton h={300} />
+      ) : list.data.items.length ? (
+        <div className="list cards">
+          {list.data.items.map((b) => (
+            <button key={b.id} className="list-row booking-row" onClick={() => navigate(`/bookings/${b.id}`)}>
+              <div className="booking-ref">
+                <div className="strong">{b.reference}</div>
+                <div className="muted small">{b.channel.replace('_', '-').toLowerCase()}</div>
+              </div>
+              <div className="grow">
+                <div className="strong truncate">
+                  {b.vehicle.name} {b.unitRegistration ? <span className="muted">· {b.unitRegistration}</span> : null}
+                </div>
+                <div className="muted small truncate">
+                  {b.customer.name} · {dateIst(b.pickupAt, true)} → {dateIst(b.dropAt, true)}
+                </div>
+              </div>
+              <div className="booking-right">
+                <Pill tone={BOOKING_STATUS[b.status].tone}>{BOOKING_STATUS[b.status].label}</Pill>
+                <span className="num small muted">{rupees(b.breakdown.payablePaise)}</span>
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <Card>
+          <Empty title="No bookings here" body={filter === 'IN_REVIEW' ? 'Nothing is waiting for review.' : 'Try another filter.'} />
+        </Card>
+      )}
+      {openId ? <BookingDrawer id={openId} user={user} onClose={close} onChanged={list.reload} /> : null}
+    </div>
+  );
+}
+
+function Photo({ p }: { p: BookingPhoto }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null;
+    fileUrl(p.filePath)
+      .then((u) => {
+        url = u;
+        setSrc(u);
+      })
+      .catch(() => setSrc(null));
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [p.filePath]);
+  return <div className="photo">{src ? <img src={src} alt={`${p.stage.toLowerCase()} photo`} onClick={() => window.open(src)} /> : <Camera size={18} />}</div>;
+}
+
+function PhotoStrip({ booking, stage, canAdd, onAdded }: { booking: StaffBooking; stage: 'PICKUP' | 'RETURN'; canAdd: boolean; onAdded: (p: BookingPhoto) => void }) {
+  const [busy, setBusy] = useState(false);
+  const photos = booking.handover.photos.filter((p) => p.stage === stage);
+  async function add(files: FileList | null) {
+    if (!files?.length) return;
+    setBusy(true);
+    for (const f of Array.from(files)) {
+      try {
+        onAdded(await upload<BookingPhoto>(`/v1/staff/bookings/${booking.id}/photos`, { stage }, f));
+      } catch (e) {
+        toast(errorText(e), 'bad');
+      }
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="photos">
+      {photos.map((p) => (
+        <Photo key={p.id} p={p} />
+      ))}
+      {canAdd ? (
+        <label className={`photo photo-add ${busy ? 'busy' : ''}`} title="Add condition photos">
+          <ImagePlus size={18} />
+          <span className="small">{busy ? 'Uploading…' : 'Add'}</span>
+          <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden onChange={(e) => void add(e.target.files)} />
+        </label>
+      ) : null}
+      {!photos.length && !canAdd ? <span className="muted small">No photos</span> : null}
+    </div>
+  );
+}
+
+function BookingDrawer({ id, user, onClose, onChanged }: { id: string; user: User; onClose: () => void; onChanged: () => void }) {
+  const b = useLoad<StaffBooking>(`bk:${id}`, () => get(`/v1/staff/bookings/${id}`));
+  const [mode, setMode] = useState<'none' | 'start' | 'complete' | 'reject' | 'correct'>('none');
+  const data = b.data;
+  const isAdmin = user.role === 'ADMIN';
+  const canManage = isAdmin || user.permissions.includes('bookings:manage');
+  const update = (s: StaffBooking) => {
+    b.setData(s);
+    onChanged();
+  };
+
+  return (
+    <Modal open onClose={onClose} title={data ? `${data.reference} · ${data.vehicle.name}` : 'Booking'} subtitle={data ? `${BOOKING_STATUS[data.status].label} · ${data.channel.replace('_', '-').toLowerCase()}` : undefined} wide>
+      {b.error && !data ? (
+        <ErrorBox error={b.error} onRetry={b.reload} />
+      ) : !data ? (
+        <Skeleton h={300} />
+      ) : (
+        <div className="drawer">
+          <div className="drawer-grid">
+            <div className="subcard">
+              <div className="eyebrow">Customer</div>
+              <div className="strong">{data.customer.name}</div>
+              <div className="small">{data.customer.phone}</div>
+              {data.customer.email ? <div className="small muted">{data.customer.email}</div> : null}
+              <div className="small muted">{data.customer.address}</div>
+              <div className="small muted">Emergency: {data.customer.emergencyContact}</div>
+              {data.documents.length ? (
+                <div className="row gap-xs wrap mt">
+                  {data.documents.map((d) => (
+                    <button key={d.id} className="chip" onClick={() => void openFile(d.filePath)}>
+                      {d.type.replace('_', ' ').toLowerCase()} · {d.status.toLowerCase()}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            <div className="subcard">
+              <div className="eyebrow">Trip</div>
+              <div className="small">
+                {dateIst(data.pickupAt, true)} → {dateIst(data.dropAt, true)}
+              </div>
+              <div className="small muted">
+                {data.breakdown.rentalDays} days · {data.pickupCity.toLowerCase()} · car{' '}
+                <a className="link" href={`#/car/${data.unitId}`}>
+                  {data.unitRegistration ?? 'unit'}
+                </a>
+              </div>
+              <div className="money-lines">
+                <span>Rental</span>
+                <b className="num">{rupees(data.breakdown.rentalPaise)}</b>
+                <span>GST</span>
+                <b className="num">{rupees(data.breakdown.gstPaise)}</b>
+                <span>Deposit</span>
+                <b className="num">{rupees(data.breakdown.securityDepositPaise)}</b>
+                <span>Total</span>
+                <b className="num">{rupees(data.breakdown.payablePaise)}</b>
+              </div>
+            </div>
+          </div>
+
+          <div className="handover">
+            <div className="handover-col">
+              <div className="row spread">
+                <div className="eyebrow">
+                  <CarFront size={13} /> Pickup
+                </div>
+                {data.handover.handedOverAt ? <span className="small muted">{dateIst(data.handover.handedOverAt, true)}</span> : null}
+              </div>
+              <div className="big-num num">{data.handover.odometerOutKm !== null ? km(data.handover.odometerOutKm) : '—'}</div>
+              <div className="small muted">
+                {data.handover.drivenBy ? `Driven by ${data.handover.drivenBy}` : 'Not handed over yet'}
+                {data.handover.handedOverAt && data.handover.handedOverBy ? ` · handed over by ${data.handover.handedOverBy}` : ''}
+              </div>
+              <PhotoStrip booking={data} stage="PICKUP" canAdd={canManage && ['CONFIRMED', 'ON_RENT', 'COMPLETED'].includes(data.status)} onAdded={(p) => b.setData({ ...data, handover: { ...data.handover, photos: [...data.handover.photos, p] } })} />
+            </div>
+            <div className="handover-col">
+              <div className="row spread">
+                <div className="eyebrow">
+                  <Undo2 size={13} /> Return
+                </div>
+                {data.handover.returnedAt ? <span className="small muted">{dateIst(data.handover.returnedAt, true)}</span> : null}
+              </div>
+              <div className="big-num num">{data.handover.odometerInKm !== null ? km(data.handover.odometerInKm) : '—'}</div>
+              <div className="small muted">
+                {data.handover.kmDriven !== null ? <b className="gold-text">{km(data.handover.kmDriven)} driven</b> : 'Not returned yet'}
+                {data.handover.returnedAt && data.handover.returnedBy ? ` · received by ${data.handover.returnedBy}` : ''}
+              </div>
+              <PhotoStrip booking={data} stage="RETURN" canAdd={canManage && ['ON_RENT', 'COMPLETED'].includes(data.status)} onAdded={(p) => b.setData({ ...data, handover: { ...data.handover, photos: [...data.handover.photos, p] } })} />
+            </div>
+          </div>
+
+          {canManage ? (
+            <div className="row gap-xs wrap">
+              {data.status === 'IN_REVIEW' ? (
+                <Button
+                  variant="primary"
+                  onClick={async () => {
+                    try {
+                      update(await post<StaffBooking>(`/v1/staff/bookings/${data.id}/approve`, {}));
+                      toast('Approved. The customer can now pay.');
+                    } catch (e) {
+                      toast(errorText(e), 'bad');
+                    }
+                  }}
+                >
+                  <Check size={15} /> Approve
+                </Button>
+              ) : null}
+              {data.status === 'IN_REVIEW' || data.status === 'APPROVED' ? (
+                <Button variant="danger" onClick={() => setMode('reject')}>
+                  <X size={15} /> Reject
+                </Button>
+              ) : null}
+              {data.status === 'CONFIRMED' ? (
+                <Button variant="primary" onClick={() => setMode('start')}>
+                  <KeyRound size={15} /> Hand over car
+                </Button>
+              ) : null}
+              {data.status === 'ON_RENT' ? (
+                <Button variant="primary" onClick={() => setMode('complete')}>
+                  <Undo2 size={15} /> Car returned
+                </Button>
+              ) : null}
+              {isAdmin && (data.handover.odometerOutKm !== null || data.handover.odometerInKm !== null) ? (
+                <Button variant="ghost" onClick={() => setMode('correct')}>
+                  Correct a reading
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {mode === 'start' ? <HandoverForm booking={data} onDone={(s) => { update(s); setMode('none'); }} onCancel={() => setMode('none')} /> : null}
+          {mode === 'complete' ? <ReturnForm booking={data} onDone={(s) => { update(s); setMode('none'); }} onCancel={() => setMode('none')} /> : null}
+          {mode === 'reject' ? <RejectForm booking={data} onDone={(s) => { update(s); setMode('none'); }} onCancel={() => setMode('none')} /> : null}
+          {mode === 'correct' ? <CorrectionForm booking={data} onDone={(s) => { update(s); setMode('none'); }} onCancel={() => setMode('none')} /> : null}
+
+          {data.handover.readings.length ? (
+            <div className="subcard">
+              <div className="eyebrow">Odometer readings</div>
+              <div className="list">
+                {data.handover.readings.map((r) => (
+                  <div className="list-row static small" key={r.id}>
+                    <Pill tone={r.kind === 'CORRECTION' ? 'warn' : 'muted'}>{r.kind.toLowerCase()}</Pill>
+                    <span className="num strong">{km(r.readingKm)}</span>
+                    {r.previousKm !== null ? <span className="muted num">was {km(r.previousKm)}</span> : null}
+                    <span className="grow muted truncate">{r.reason ?? ''}</span>
+                    <span className="muted">{r.recordedBy ?? ''} · {dateIst(r.recordedAt, true)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="subcard">
+            <div className="eyebrow">Timeline</div>
+            <ol className="timeline">
+              {data.timeline.map((t, i) => (
+                <li key={i}>
+                  <span className="dot" />
+                  <div>
+                    <div className="small strong">{BOOKING_STATUS[t.status].label}</div>
+                    <div className="small muted">
+                      {dateIst(t.at, true)}
+                      {t.note ? ` · ${t.note}` : ''}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
+    setBusy(true);
+    setError(null);
+    try {
+      return await fn();
+    } catch (e) {
+      setError(e instanceof ApiError ? e : new ApiError(0, 'ERROR', String(e)));
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, run, setError };
+}
+
+function HandoverForm({ booking, onDone, onCancel }: { booking: StaffBooking; onDone: (b: StaffBooking) => void; onCancel: () => void }) {
+  const a = useAction();
+  const [odo, setOdo] = useState(booking.handover.unitOdometerKm ? String(booking.handover.unitOdometerKm) : '');
+  const [driver, setDriver] = useState(booking.customer.name);
+  const [at, setAt] = useState(localInputNow());
+  const send = (confirmUnusual = false) =>
+    void a
+      .run(() => post<StaffBooking>(`/v1/staff/bookings/${booking.id}/start`, { odometerOutKm: toInt(odo), drivenBy: driver.trim() || undefined, handedOverAt: localInputToIso(at), confirmUnusual }))
+      .then((r) => {
+        if (r) {
+          toast('Car handed over');
+          onDone(r);
+        }
+      });
+  return (
+    <form className="subcard form accent-card" onSubmit={(e: FormEvent) => (e.preventDefault(), send())}>
+      <div className="eyebrow">Hand over the car</div>
+      <div className="form-grid">
+        <Field label="Odometer now (km)" hint={`Last reading ${km(booking.handover.unitOdometerKm)}`} error={a.error?.fields?.odometerOutKm}>
+          <Input inputMode="numeric" value={odo} onChange={(e) => setOdo(e.target.value)} required autoFocus />
+        </Field>
+        <Field label="Who is driving">
+          <Input value={driver} onChange={(e) => setDriver(e.target.value)} maxLength={80} />
+        </Field>
+        <Field label="Handed over at">
+          <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
+        </Field>
+      </div>
+      <p className="small muted">Add pickup condition photos above, before or after handing over.</p>
+      <ActionError a={a} onConfirm={() => send(true)} />
+      <div className="form-actions">
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" busy={a.busy}>
+          Hand over
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ReturnForm({ booking, onDone, onCancel }: { booking: StaffBooking; onDone: (b: StaffBooking) => void; onCancel: () => void }) {
+  const a = useAction();
+  const [odo, setOdo] = useState('');
+  const [at, setAt] = useState(localInputNow());
+  const [deduct, setDeduct] = useState('');
+  const [reason, setReason] = useState('');
+  const out = booking.handover.odometerOutKm;
+  const driven = odo && out !== null ? toInt(odo) - out : null;
+  const send = (confirmUnusual = false) =>
+    void a
+      .run(() =>
+        post<StaffBooking>(`/v1/staff/bookings/${booking.id}/complete`, {
+          odometerInKm: toInt(odo),
+          returnedAt: localInputToIso(at),
+          confirmUnusual,
+          deductionPaise: toPaise(deduct),
+          deductionReason: reason.trim() || undefined,
+        }),
+      )
+      .then((r) => {
+        if (r) {
+          toast('Return recorded; deposit refund started');
+          onDone(r);
+        }
+      });
+  return (
+    <form className="subcard form accent-card" onSubmit={(e: FormEvent) => (e.preventDefault(), send())}>
+      <div className="eyebrow">Car returned</div>
+      <div className="form-grid">
+        <Field label="Odometer now (km)" hint={out !== null ? `Went out at ${km(out)}` : undefined} error={a.error?.fields?.odometerInKm}>
+          <Input inputMode="numeric" value={odo} onChange={(e) => setOdo(e.target.value)} required autoFocus />
+        </Field>
+        <Field label="Returned at">
+          <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
+        </Field>
+        <Field label="Deposit deduction (₹)" hint={`Deposit ${rupees(booking.breakdown.securityDepositPaise)}`} error={a.error?.fields?.deductionPaise}>
+          <Input inputMode="decimal" value={deduct} onChange={(e) => setDeduct(e.target.value)} placeholder="0" />
+        </Field>
+        {toPaise(deduct) > 0 ? (
+          <Field label="Reason for deduction" error={a.error?.fields?.deductionReason}>
+            <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required />
+          </Field>
+        ) : null}
+      </div>
+      <div className={`km-live ${driven !== null && driven < 0 ? 'bad-text' : ''}`}>{driven === null ? 'Enter the reading to see the distance' : driven < 0 ? 'Lower than the pickup reading' : `${km(driven)} driven`}</div>
+      <ActionError a={a} onConfirm={() => send(true)} />
+      <div className="form-actions">
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" busy={a.busy}>
+          Record return
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ActionError({ a, onConfirm }: { a: ReturnType<typeof useAction>; onConfirm: () => void }) {
+  if (!a.error) return null;
+  if (a.error.code === 'ODOMETER_UNUSUAL') {
+    return (
+      <div className="note note-warn">
+        <span>{a.error.message}</span>
+        <Button type="button" onClick={onConfirm} busy={a.busy}>
+          Reading is correct — confirm
+        </Button>
+      </div>
+    );
+  }
+  return <div className="note note-bad">{a.error.message}</div>;
+}
+
+function RejectForm({ booking, onDone, onCancel }: { booking: StaffBooking; onDone: (b: StaffBooking) => void; onCancel: () => void }) {
+  const a = useAction();
+  const [reason, setReason] = useState('');
+  return (
+    <form
+      className="subcard form"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void a.run(() => post<StaffBooking>(`/v1/staff/bookings/${booking.id}/reject`, { reason: reason.trim() })).then((r) => r && (toast('Booking rejected'), onDone(r)));
+      }}
+    >
+      <Field label="Reason (shown to the customer)" error={a.error?.fields?.reason}>
+        <TextArea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required />
+      </Field>
+      {a.error ? <div className="note note-bad">{a.error.message}</div> : null}
+      <div className="form-actions">
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="danger" busy={a.busy}>
+          Reject booking
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function CorrectionForm({ booking, onDone, onCancel }: { booking: StaffBooking; onDone: (b: StaffBooking) => void; onCancel: () => void }) {
+  const a = useAction();
+  const [reading, setReading] = useState<'PICKUP' | 'RETURN'>(booking.handover.odometerInKm !== null ? 'RETURN' : 'PICKUP');
+  const current = reading === 'PICKUP' ? booking.handover.odometerOutKm : booking.handover.odometerInKm;
+  const [kmv, setKm] = useState(current !== null ? String(current) : '');
+  const [reason, setReason] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <form
+      className="subcard form"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void a
+          .run(() => post<StaffBooking>(`/v1/staff/bookings/${booking.id}/odometer-correction`, { reading, km: toInt(kmv), reason: reason.trim(), confirm }))
+          .then((r) => r && (toast('Reading corrected; the old value stays in the history'), onDone(r)));
+      }}
+    >
+      <div className="eyebrow">Correct an odometer reading (admin)</div>
+      <Segmented
+        options={[
+          ...(booking.handover.odometerOutKm !== null ? [{ key: 'PICKUP' as const, label: 'Pickup reading' }] : []),
+          ...(booking.handover.odometerInKm !== null ? [{ key: 'RETURN' as const, label: 'Return reading' }] : []),
+        ]}
+        value={reading}
+        onChange={(r) => {
+          setReading(r);
+          const v = r === 'PICKUP' ? booking.handover.odometerOutKm : booking.handover.odometerInKm;
+          setKm(v !== null ? String(v) : '');
+        }}
+      />
+      <div className="form-grid">
+        <Field label="Correct reading (km)" hint={current !== null ? `Recorded: ${km(current)}` : undefined} error={a.error?.fields?.km}>
+          <Input inputMode="numeric" value={kmv} onChange={(e) => setKm(e.target.value)} required />
+        </Field>
+        <Field label="Reason (kept permanently)" error={a.error?.fields?.reason}>
+          <Input value={reason} onChange={(e) => setReason(e.target.value)} minLength={10} maxLength={300} required />
+        </Field>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I confirm this correction. The original reading stays in the history.
+      </label>
+      {a.error ? <div className="note note-bad">{a.error.message}</div> : null}
+      <div className="form-actions">
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" busy={a.busy} disabled={!confirm}>
+          Save correction
+        </Button>
+      </div>
+    </form>
+  );
+}

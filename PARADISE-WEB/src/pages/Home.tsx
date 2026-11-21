@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, memo } from 'react';
+import { GoldBeam } from '../shared/GoldBeam';
 import { Calendar, MapPin, ArrowRight, Zap, ChevronRight, Search, Activity, Shield, Sparkles, Globe, Radar, Smartphone, ShieldCheck, Gauge, Gift, Users, CreditCard, Car } from 'lucide-react';
 import { CITIES, MOCK_CARS } from '../constants';
 import { City } from '../types';
@@ -127,6 +128,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
       {/* Booking Form */}
       <section className="py-24 px-6 relative z-30 -mt-24 reveal-on-scroll">
         <div className="max-w-[1200px] mx-auto">
+          <GoldBeam size="md">
           <div className="p-[2px] rounded-[3.5rem] bg-gradient-to-br from-[var(--glass-border)] to-transparent shadow-3xl">
             <div className="glass-slab !bg-[var(--glass-card-bg)] !rounded-[3.4rem] p-10 md:p-14 flex flex-col lg:flex-row items-center gap-10 shadow-2xl backdrop-blur-3xl border border-[var(--glass-border)]">
               <div className="flex-1 w-full space-y-4">
@@ -165,6 +167,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
               </button>
             </div>
           </div>
+          </GoldBeam>
         </div>
       </section>
 
@@ -308,7 +311,8 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
              {featuredCars.map((car, i) => (
-               <div key={i} className="glass-slab !rounded-[4rem] group cursor-pointer overflow-hidden transition-all duration-700 hover:shadow-[0_0_80px_rgba(245,158,11,0.15)] bg-[var(--glass-card-bg)]" onClick={() => onViewCar(car.id)}>
+               <GoldBeam key={i} hover>
+               <div className="glass-slab !rounded-[4rem] group cursor-pointer overflow-hidden transition-all duration-700 hover:shadow-[0_0_80px_rgba(245,158,11,0.15)] bg-[var(--glass-card-bg)]" onClick={() => onViewCar(car.id)}>
                   <div className="relative h-[450px]">
                      <img src={car.image} className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-1000" alt={car.name} />
                      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent"></div>
@@ -337,6 +341,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                      </button>
                   </div>
                </div>
+               </GoldBeam>
              ))}
           </div>
         </div>

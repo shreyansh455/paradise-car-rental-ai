@@ -1,0 +1,270 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import Animated, { FadeInDown, useAnimatedKeyboard, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { errorMessage } from '@/api/client';
+import { useAdminAssistant, useFleet } from '@/api/hooks';
+import { AssistantOrb, VoiceWave, type OrbState } from '@/components/AssistantOrb';
+import { IconButton } from '@/components/Button';
+import { PressableScale } from '@/components/PressableScale';
+import { Text } from '@/components/Text';
+import { haptic } from '@/lib/haptics';
+import { spring } from '@/lib/motion';
+import { canListen, canSpeak, listen, speak, stopSpeaking, type VoiceLang } from '@/lib/voice';
+import { useTheme } from '@/theme/ThemeProvider';
+import { font, radius, space } from '@/theme/tokens';
+import type { AdminAssistantResponse } from '@shared/api-types';
+
+type Turn = { id: number; role: 'you'; text: string } | { id: number; role: 'assistant'; answer: AdminAssistantResponse } | { id: number; role: 'error'; text: string };
+
+const STARTERS = ["Show today's revenue", 'Kaunsi car sabse zyada profit de rahi hai?', 'Show vehicles due for servicing', 'सबसे ज़्यादा किलोमीटर वाली बुकिंग दिखाओ'];
+const STATE_LABEL: Record<OrbState, string> = { idle: 'Ask about revenue, cars, services or bookings', listening: 'Listening…', processing: 'Looking it up…', speaking: 'Speaking…' };
+
+/**
+ * Paradise Assistant for admins. Answers come only from the database (POST /v1/staff/assistant); it never
+ * changes anything. Voice: tap the mic and speak English, Hindi or Hinglish; replies can be read aloud.
+ */
+export default function AdminAssistant() {
+  const c = useTheme();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ unitId?: string }>();
+  const fleet = useFleet();
+  const ask = useAdminAssistant();
+  const [unitId, setUnitId] = useState<string | undefined>(params.unitId);
+  const [text, setText] = useState('');
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [orb, setOrb] = useState<OrbState>('idle');
+  const [lang, setLang] = useState<VoiceLang>('en-IN');
+  const [voiceOut, setVoiceOut] = useState(canSpeak());
+  const level = useSharedValue(0);
+  const stopRef = useRef<(() => void) | null>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const nextId = useRef(1);
+  const car = fleet.data?.find((u) => u.unitId === unitId);
+  const micAvailable = canListen();
+  // The input bar rides on top of the keyboard, frame by frame (edge-to-edge: the window is not resized).
+  const keyboard = useAnimatedKeyboard();
+  const keyboardLift = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, keyboard.height.value - insets.bottom) }));
+
+  useEffect(
+    () => () => {
+      stopRef.current?.();
+      stopSpeaking();
+    },
+    [],
+  );
+
+  const send = async (message: string) => {
+    const m = message.trim();
+    if (!m || ask.isPending) return;
+    haptic.tap();
+    setText('');
+    stopSpeaking();
+    setTurns((t) => [...t, { id: nextId.current++, role: 'you', text: m }]);
+    setOrb('processing');
+    try {
+      const answer = await ask.mutateAsync({ message: m, unitId });
+      setTurns((t) => [...t, { id: nextId.current++, role: 'assistant', answer }]);
+      haptic.success();
+      if (voiceOut) speak(answer.speech, answer.language, { start: () => setOrb('speaking'), done: () => setOrb('idle') });
+      else setOrb('idle');
+    } catch (err) {
+      setTurns((t) => [...t, { id: nextId.current++, role: 'error', text: errorMessage(err) }]);
+      setOrb('idle');
+    }
+    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 120);
+  };
+
+  const toggleMic = async () => {
+    if (orb === 'listening') {
+      stopRef.current?.();
+      return;
+    }
+    stopSpeaking();
+    haptic.tap();
+    let heard = '';
+    setOrb('listening');
+    stopRef.current = await listen(lang, {
+      onPartial: (t) => {
+        heard = t;
+        setText(t);
+      },
+      onFinal: (t) => {
+        heard = t;
+        setText(t);
+      },
+      onLevel: (v) => level.set(withTiming(v, { duration: 90 })),
+      onEnd: () => {
+        stopRef.current = null;
+        setOrb((s) => (s === 'listening' ? 'idle' : s));
+        if (heard.trim()) void send(heard);
+      },
+      onError: (msg) => {
+        setOrb('idle');
+        setTurns((t) => [...t, { id: nextId.current++, role: 'error', text: msg }]);
+      },
+    });
+  };
+
+  return (
+    <Animated.View style={[{ flex: 1, backgroundColor: c.bg }, keyboardLift]}>
+      <LinearGradient colors={c.scheme === 'dark' ? ['#17131F', c.bg, c.bg] : ['#EFE6D6', c.bg, c.bg]} locations={[0, 0.45, 1]} style={StyleSheet.absoluteFill} />
+      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
+        <IconButton icon="chevron-back" label="Go back" tone={c.scheme === 'dark' ? 'clear' : 'default'} onPress={() => router.back()} />
+        <Text variant="heading" style={{ flex: 1, textAlign: 'center' }}>
+          Paradise Assistant
+        </Text>
+        <IconButton
+          icon={voiceOut ? 'volume-high-outline' : 'volume-mute-outline'}
+          label={voiceOut ? 'Stop reading replies aloud' : 'Read replies aloud'}
+          tone={c.scheme === 'dark' ? 'clear' : 'default'}
+          onPress={() => {
+            if (!canSpeak()) return;
+            stopSpeaking();
+            setVoiceOut((v) => !v);
+          }}
+        />
+      </View>
+
+      <ScrollView ref={scroll} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.md }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <View style={{ alignItems: 'center', marginTop: turns.length ? -space.xl : space.md }}>
+          <AssistantOrb state={orb} level={level} size={turns.length ? 104 : 150} />
+          <VoiceWave state={orb} level={level} />
+          <Text tone="secondary" align="center" style={{ marginTop: space.sm }}>
+            {STATE_LABEL[orb]}
+          </Text>
+        </View>
+
+        {car ? (
+          <View style={[styles.context, { backgroundColor: c.accentSoft, borderColor: c.border }]}>
+            <Ionicons name="car-sport-outline" size={16} color={c.accentText} />
+            <Text variant="small" weight="semibold" style={{ flex: 1 }} numberOfLines={1}>
+              About {car.name}
+              {car.registrationNumber ? ` · ${car.registrationNumber}` : ''}
+            </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Stop asking about this car" hitSlop={10} onPress={() => setUnitId(undefined)}>
+              <Ionicons name="close-circle" size={18} color={c.textTertiary} />
+            </Pressable>
+          </View>
+        ) : null}
+
+        {turns.map((t) =>
+          t.role === 'you' ? (
+            <Animated.View key={t.id} entering={FadeInDown.springify().damping(spring.snappy.damping)} style={[styles.you, { backgroundColor: c.accent }]}>
+              <Text tone="onAccent" weight="semibold">
+                {t.text}
+              </Text>
+            </Animated.View>
+          ) : t.role === 'error' ? (
+            <Animated.View key={t.id} entering={FadeInDown} style={[styles.reply, { backgroundColor: c.dangerSoft, borderColor: c.border }]}>
+              <Text tone="danger">{t.text}</Text>
+            </Animated.View>
+          ) : (
+            <Animated.View key={t.id} entering={FadeInDown.springify().damping(spring.gentle.damping)} style={[styles.reply, { backgroundColor: c.surface, borderColor: c.glassBorder }]}>
+              <Text style={{ lineHeight: 22 }}>{t.answer.reply}</Text>
+              {t.answer.period ? (
+                <Text variant="caption" tone="tertiary">
+                  {t.answer.period.from === t.answer.period.to ? t.answer.period.from : `${t.answer.period.from} → ${t.answer.period.to}`}
+                </Text>
+              ) : null}
+              {t.answer.rows?.map((r, i) => (
+                <PressableScale
+                  key={`${t.id}-${i}`}
+                  accessibilityRole="button"
+                  scaleTo={0.98}
+                  disabled={!r.unitId && !r.bookingId}
+                  onPress={() => {
+                    if (r.bookingId) router.push({ pathname: '/staff/booking/[id]', params: { id: r.bookingId } });
+                    else if (r.unitId) router.push({ pathname: '/admin/car/[id]', params: { id: r.unitId } });
+                  }}
+                  style={[styles.row, { backgroundColor: c.surfaceRaised, borderColor: c.border }]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text variant="small" weight="semibold" numberOfLines={1}>
+                      {r.title}
+                    </Text>
+                    {r.subtitle ? (
+                      <Text variant="caption" tone="tertiary" numberOfLines={1}>
+                        {r.subtitle}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {r.value ? (
+                    <Text variant="small" weight="bold" tone="accent" tabular>
+                      {r.value}
+                    </Text>
+                  ) : null}
+                </PressableScale>
+              ))}
+            </Animated.View>
+          ),
+        )}
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }} style={{ marginHorizontal: -space.lg }} keyboardShouldPersistTaps="handled">
+          {(turns.findLast((t) => t.role === 'assistant') as Extract<Turn, { role: 'assistant' }> | undefined)?.answer.suggestions.concat().map((s) => (
+            <Suggestion key={s} label={s} onPress={() => void send(s)} />
+          )) ?? STARTERS.map((s) => <Suggestion key={s} label={s} onPress={() => void send(s)} />)}
+        </ScrollView>
+        <Text variant="caption" tone="tertiary" align="center">
+          Figures come straight from your bookings, services and expenses. The assistant only reads data; it never changes anything.
+        </Text>
+      </ScrollView>
+
+      <View style={[styles.bar, { paddingBottom: insets.bottom + space.sm, backgroundColor: c.glass, borderColor: c.glassBorder }]}>
+        {micAvailable ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Voice language: ${lang === 'en-IN' ? 'English' : 'Hindi'}. Tap to switch.`}
+            onPress={() => setLang((l) => (l === 'en-IN' ? 'hi-IN' : 'en-IN'))}
+            style={[styles.lang, { borderColor: c.border }]}
+          >
+            <Text variant="caption" weight="bold" tone="accent">
+              {lang === 'en-IN' ? 'EN' : 'हिं'}
+            </Text>
+          </Pressable>
+        ) : null}
+        <TextInput
+          value={text}
+          onChangeText={setText}
+          placeholder="Ask in English, Hindi or Hinglish"
+          placeholderTextColor={c.textTertiary}
+          style={[styles.input, { color: c.text, backgroundColor: c.surfaceSunken, fontFamily: font.medium }]}
+          returnKeyType="send"
+          onSubmitEditing={() => void send(text)}
+          accessibilityLabel="Question for the assistant"
+        />
+        {text.trim() ? (
+          <IconButton icon="arrow-up" label="Ask" tone="accent" onPress={() => void send(text)} />
+        ) : micAvailable ? (
+          <IconButton icon={orb === 'listening' ? 'stop' : 'mic'} label={orb === 'listening' ? 'Stop listening' : 'Ask by voice'} tone="accent" onPress={() => void toggleMic()} />
+        ) : null}
+      </View>
+    </Animated.View>
+  );
+}
+
+function Suggestion({ label, onPress }: { label: string; onPress: () => void }) {
+  const c = useTheme();
+  return (
+    <PressableScale accessibilityRole="button" onPress={onPress} scaleTo={0.96} style={[styles.suggestion, { borderColor: c.borderStrong, backgroundColor: c.surface }]}>
+      <Text variant="small" weight="semibold">
+        {label}
+      </Text>
+    </PressableScale>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, gap: space.sm },
+  context: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.md, paddingVertical: space.sm },
+  you: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: radius.lg, borderBottomRightRadius: 6, paddingHorizontal: space.md, paddingVertical: space.sm },
+  reply: { alignSelf: 'stretch', borderRadius: radius.xl, borderBottomLeftRadius: 8, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.sm },
+  suggestion: { borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.md, paddingVertical: space.sm },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
+  lang: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  input: { flex: 1, minHeight: 44, borderRadius: radius.pill, paddingHorizontal: space.lg, fontSize: 15 },
+});

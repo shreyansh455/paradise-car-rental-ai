@@ -82,6 +82,8 @@ export interface User {
   hasPassword: boolean;
   /** A Google account is connected and can be used to sign in. */
   googleLinked: boolean;
+  /** Staff and admins only: still using a temporary password; the admin tools stay locked until it is changed. */
+  mustChangePassword?: boolean;
   createdAt: string;
 }
 
@@ -118,6 +120,12 @@ export interface OtpChallenge {
   resendAvailableAt: string;
   /** Masked destination for display, e.g. "+91 ••••• •3210". */
   maskedDestination: string;
+  /**
+   * DEVELOPMENT ONLY: the code itself, returned while the API runs with console (printed) delivery
+   * because no SMS/email provider is configured. Never present in production: the API refuses to
+   * start in production with console delivery.
+   */
+  devCode?: string;
 }
 
 export interface DeviceInfo {
@@ -195,7 +203,7 @@ export interface Announcement {
 // ---------------------------------------------------------------- Pricing
 
 export interface PriceFactor {
-  code: 'WEEKEND' | 'EVENT' | 'LEAD_TIME_EARLY' | 'LEAD_TIME_LAST_MINUTE' | 'DURATION' | 'DEMAND' | 'FLOOR' | 'CEILING';
+  code: 'WEEKEND' | 'EVENT' | 'LEAD_TIME_EARLY' | 'LEAD_TIME_LAST_MINUTE' | 'DURATION' | 'DEMAND' | 'FLOOR' | 'CEILING' | 'WEEKEND_EXTENSION';
   label: string;
   /** Percentage change applied, e.g. 10 for +10%, -5 for -5%. */
   percent: number;
@@ -417,6 +425,8 @@ export interface PublicConfig {
   assistantEnabled: boolean;
   /** Which sign-in methods the apps should offer. */
   signIn: SignInOptions;
+  /** DEVELOPMENT ONLY: phone number of the seeded test customer. Always null in production. */
+  devSignIn: { customerPhone: string } | null;
   support: { phone: string | null; email: string | null; whatsapp: string | null };
 }
 
@@ -429,8 +439,339 @@ export interface StaffBookingDocument extends UserDocument {
 
 export interface StaffBooking extends Booking {
   userId: string;
+  unitId: string;
   unitRegistration: string | null;
   documents: StaffBookingDocument[];
+  /** Handover and return records (filled in by staff at the counter). */
+  handover: BookingHandover;
+}
+
+export interface BookingHandover {
+  odometerOutKm: number | null;
+  odometerInKm: number | null;
+  /** km driven on this trip, once both readings exist. */
+  kmDriven: number | null;
+  /** Who actually took the car (defaults to the customer). */
+  drivenBy: string | null;
+  handedOverAt: string | null;
+  returnedAt: string | null;
+  handedOverBy: string | null;
+  returnedBy: string | null;
+  /** Current odometer of the assigned car: the minimum allowed for the next reading. */
+  unitOdometerKm: number;
+  /** Vehicle condition photos taken at pickup and at return. */
+  photos: BookingPhoto[];
+  /** Every odometer reading recorded for this booking, newest first (single-booking responses only). */
+  readings: OdometerReading[];
+}
+
+// ---------------------------------------------------------------- Fleet (admin)
+
+/**
+ * Live state of one physical car right now.
+ * AVAILABLE · BOOKED (a confirmed or approved booking starts within 24 hours) · ON_RENT (rented) ·
+ * OVERDUE (rented and past its drop-off time) · MAINTENANCE (blocked for servicing: cannot be booked) ·
+ * RETIRED (inactive: no longer rented out).
+ */
+export type FleetUnitState = 'AVAILABLE' | 'BOOKED' | 'ON_RENT' | 'OVERDUE' | 'MAINTENANCE' | 'RETIRED';
+
+/** OK, DUE_SOON (within 1,000 km or 14 days) or OVERDUE (past the due km or date). */
+export type ServiceAlert = 'OK' | 'DUE_SOON' | 'OVERDUE';
+export type ServiceType = 'ROUTINE' | 'REPAIR' | 'TYRES' | 'BATTERY' | 'ACCIDENT' | 'INSPECTION' | 'OTHER';
+export type ExpenseCategory = 'INSURANCE' | 'ROAD_TAX' | 'PERMIT' | 'PUC_FITNESS' | 'FUEL' | 'CLEANING' | 'PARKING_TOLL' | 'FINE' | 'ACCESSORIES' | 'OTHER';
+
+export interface FleetUnit {
+  unitId: string;
+  vehicleId: string;
+  name: string;
+  brand: string;
+  category: string;
+  fuel: string;
+  transmission: string;
+  seats: number;
+  imageUrl: string | null;
+  registrationNumber: string | null;
+  color: string | null;
+  notes: string | null;
+  /** Home branch of the car (used by the branch filter). */
+  homeCity: CityCode | null;
+  status: 'ACTIVE' | 'RETIRED';
+  odometerKm: number;
+  serviceIntervalKm: number;
+  lastServiceKm: number | null;
+  lastServiceOn: string | null;
+  nextServiceDueKm: number;
+  /** Date the next service is due, when the last service set one. */
+  nextServiceDueOn: string | null;
+  /** km left until the next service; negative when overdue. */
+  kmToService: number;
+  serviceAlert: ServiceAlert;
+  state: FleetUnitState;
+  /** The trip or maintenance block happening now. */
+  current: { bookingId: string | null; reference: string | null; customerName: string | null; drivenBy: string | null; from: string; to: string; note: string | null; allocationId: string | null } | null;
+  nextBooking: { bookingId: string; reference: string; customerName: string; pickupAt: string } | null;
+  /** Paid bookings that count as earned: confirmed, on rent or completed. */
+  trips: number;
+  completedBookings: number;
+  /** Rental days of those bookings. */
+  rentalDays: number;
+  /** Lifetime km driven on rentals (return minus pickup reading). */
+  totalKmDriven: number;
+  /** Money: rental income excluding GST and deposits, after refunds. All null without the reports:view permission. */
+  revenueThisMonthPaise: number | null;
+  revenueTotalPaise: number | null;
+  /** Service and repair costs plus other recorded expenses (insurance, tax, ...). */
+  expensesTotalPaise: number | null;
+  /** revenueTotalPaise − expensesTotalPaise. */
+  netEarningsPaise: number | null;
+}
+
+export interface BookingPhoto {
+  id: string;
+  stage: 'PICKUP' | 'RETURN';
+  /** Relative API path that streams the image (staff only). */
+  filePath: string;
+  createdAt: string;
+}
+
+export interface OdometerReading {
+  id: string;
+  kind: 'PICKUP' | 'RETURN' | 'SERVICE' | 'CORRECTION' | 'MANUAL';
+  readingKm: number;
+  /** For corrections: the value it replaced. */
+  previousKm: number | null;
+  reason: string | null;
+  bookingId: string | null;
+  bookingReference: string | null;
+  recordedBy: string | null;
+  recordedAt: string;
+}
+
+export interface UnitBookingHistory {
+  bookingId: string;
+  reference: string;
+  status: BookingStatus;
+  channel: BookingChannel;
+  customerName: string;
+  customerPhone: string;
+  drivenBy: string | null;
+  pickupAt: string;
+  dropAt: string;
+  rentalDays: number;
+  handedOverAt: string | null;
+  returnedAt: string | null;
+  odometerOutKm: number | null;
+  odometerInKm: number | null;
+  kmDriven: number | null;
+  /** Rental excluding GST and deposit, as booked. Null without reports:view. */
+  rentalPaise: number | null;
+  /** What the booking actually earned after refunds (0 when cancelled, unpaid or rejected). Null without reports:view. */
+  earnedPaise: number | null;
+  photoCount: number;
+}
+
+export interface UnitService {
+  id: string;
+  unitId: string;
+  serviceType: ServiceType;
+  odometerKm: number;
+  servicedOn: string;
+  costPaise: number;
+  additionalCostPaise: number;
+  partsReplaced: string | null;
+  serviceCentre: string | null;
+  nextDueKm: number | null;
+  nextDueOn: string | null;
+  note: string | null;
+  /** Relative API path of the uploaded invoice or receipt. */
+  receiptPath: string | null;
+  voided: boolean;
+  voidReason: string | null;
+  createdAt: string;
+}
+
+export interface VehicleExpense {
+  id: string;
+  unitId: string;
+  category: ExpenseCategory;
+  amountPaise: number;
+  spentOn: string;
+  description: string | null;
+  vendor: string | null;
+  receiptPath: string | null;
+  voided: boolean;
+  voidReason: string | null;
+  createdAt: string;
+}
+
+export interface MaintenanceBlock {
+  id: string;
+  from: string;
+  to: string;
+  note: string | null;
+}
+
+export interface UnitMonth {
+  /** YYYY-MM in India time. */
+  month: string;
+  trips: number;
+  kmDriven: number;
+  revenuePaise: number | null;
+  expensesPaise: number | null;
+  netPaise: number | null;
+}
+
+export interface FleetUnitDetail extends FleetUnit {
+  bookings: UnitBookingHistory[];
+  services: UnitService[];
+  expenses: VehicleExpense[];
+  odometer: OdometerReading[];
+  /** Current and upcoming maintenance blocks (the car cannot be booked during them). */
+  maintenance: MaintenanceBlock[];
+  /** Last 12 months, newest first. */
+  months: UnitMonth[];
+  /** Service and repair cost per km driven on rentals, lifetime. Null when no km yet or without reports:view. */
+  maintenanceCostPerKmPaise: number | null;
+}
+
+export interface RevenueReport {
+  months: { month: string; revenuePaise: number; trips: number; kmDriven: number; byUnit: { unitId: string; name: string; registrationNumber: string | null; revenuePaise: number; trips: number }[] }[];
+  totalPaise: number;
+}
+
+/** Fleet-wide service alerts. */
+export interface ServiceOverview {
+  overdue: FleetUnit[];
+  dueSoon: FleetUnit[];
+  inMaintenance: FleetUnit[];
+  recent: (UnitService & { unitName: string; registrationNumber: string | null })[];
+}
+
+export type AnalyticsGranularity = 'day' | 'week' | 'month' | 'year';
+
+export interface AnalyticsQuery {
+  /** India-time dates, inclusive. */
+  from: string;
+  to: string;
+  granularity?: AnalyticsGranularity;
+  unitId?: string;
+  city?: CityCode;
+}
+
+export interface AnalyticsTotals {
+  /** Rental (excluding GST and deposit) of paid bookings, as booked. */
+  grossRentalPaise: number;
+  /** Rental given back through cancellation and adjustment refunds (deposit refunds are not revenue and are excluded). */
+  refundsPaise: number;
+  /** Earned rental revenue = gross − refunds. Cancelled-before-payment, unpaid and rejected bookings earn nothing. */
+  rentalRevenuePaise: number;
+  /** Long-trip and other discounts already taken off the rental. */
+  discountsPaise: number;
+  bookings: number;
+  rentalDays: number;
+  kmDriven: number;
+  routineMaintenancePaise: number;
+  repairsPaise: number;
+  /** Insurance, road tax, permits, fuel, cleaning and other recorded expenses. */
+  otherExpensesPaise: number;
+  totalExpensesPaise: number;
+  /** rentalRevenuePaise − totalExpensesPaise. */
+  netEarningsPaise: number;
+  /** Share of available car-time that was rented, 0–1. */
+  utilization: number;
+}
+
+export interface AnalyticsPoint {
+  /** Period start, YYYY-MM-DD (India time). */
+  period: string;
+  label: string;
+  revenuePaise: number;
+  expensesPaise: number;
+  netPaise: number;
+  bookings: number;
+  kmDriven: number;
+}
+
+export interface AnalyticsUnitRow {
+  unitId: string;
+  name: string;
+  registrationNumber: string | null;
+  homeCity: CityCode | null;
+  bookings: number;
+  rentalDays: number;
+  kmDriven: number;
+  revenuePaise: number;
+  maintenancePaise: number;
+  otherExpensesPaise: number;
+  netPaise: number;
+  utilization: number;
+  /** Maintenance and repair cost per rental km in the period. Null when no km. */
+  maintenanceCostPerKmPaise: number | null;
+}
+
+export interface FleetSnapshot {
+  size: number;
+  available: number;
+  booked: number;
+  rented: number;
+  overdue: number;
+  maintenance: number;
+  inactive: number;
+  serviceOverdue: number;
+  serviceDueSoon: number;
+  /** Odometer total across active cars. */
+  totalOdometerKm: number;
+}
+
+export interface AnalyticsReport {
+  query: Required<Pick<AnalyticsQuery, 'from' | 'to' | 'granularity'>> & { unitId: string | null; city: CityCode | null };
+  totals: AnalyticsTotals;
+  series: AnalyticsPoint[];
+  byUnit: AnalyticsUnitRow[];
+  expensesByCategory: { category: ExpenseCategory | ServiceType; kind: 'service' | 'expense'; amountPaise: number }[];
+  mostProfitable: AnalyticsUnitRow | null;
+  highestMaintenance: AnalyticsUnitRow | null;
+  fleet: FleetSnapshot;
+  generatedAt: string;
+}
+
+// ---------------------------------------------------------------- Admin assistant
+
+export type AdminAssistantIntent =
+  | 'REVENUE'
+  | 'MOST_PROFITABLE'
+  | 'LEAST_PROFITABLE'
+  | 'HIGHEST_MAINTENANCE'
+  | 'SERVICE_DUE'
+  | 'CAR_MAINTENANCE_COST'
+  | 'CAR_SUMMARY'
+  | 'TOP_KM_BOOKINGS'
+  | 'FLEET_STATUS'
+  | 'AVAILABLE_CARS'
+  | 'OVERDUE_RETURNS'
+  | 'TODAY_SCHEDULE'
+  | 'WRITE_REFUSED'
+  | 'HELP';
+
+export interface AdminAssistantRequest {
+  message: string;
+  /** The car the admin is looking at, so "is car ka ..." / "this car" resolves to it. */
+  unitId?: string;
+}
+
+export interface AdminAssistantResponse {
+  intent: AdminAssistantIntent;
+  /** Reply language detected from the message. */
+  language: 'en' | 'hi' | 'hinglish';
+  /** Plain-text reply built only from database figures. */
+  reply: string;
+  /** Short version for speaking aloud. */
+  speech: string;
+  /** Optional rows to show under the reply. */
+  rows?: { title: string; subtitle?: string; value?: string; unitId?: string; bookingId?: string }[];
+  /** Period the figures cover, when relevant. */
+  period?: { from: string; to: string; label: string };
+  suggestions: string[];
 }
 
 export interface ManualBookingBody {

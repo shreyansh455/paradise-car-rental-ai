@@ -169,3 +169,291 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 **Exact next task:** AUTH-03.
 1. In `PARADISE-ANDROID/src/app/(auth)/email.tsx`, add "Email me a code" using `/v1/auth/otp/request` with channel EMAIL and purpose LOGIN.
 2. Add a Google button on `sign-in.tsx`, shown only when `/v1/config` `signIn.google.androidClientId` is set. This needs a Google sign-in library: decide between expo-auth-session and @react-native-google-signin before adding it.
+
+
+## S-08 · 21 Nov 2026 (IST) · Design: footer in preview v2
+
+**Project:** design (U-01, preview v2)
+
+**Task:** the owner sent a screenshot of the live site footer and asked to add it to the new design.
+
+**Files changed:**
+- `PROJECT-DOCUMENTATION/design-preview/index.html`
+
+**Done:**
+- Replaced the one-line footer with a full footer in the v2 style:
+  - brand and Instagram
+  - Rent: browse cars, how booking works, cities, the app
+  - Help: questions, rental rules, terms, privacy
+  - Call or visit: both phone numbers (tap to call), the email, the Bhilai shop address and the Google Maps link
+- The old jargon headings and links were rewritten in plain words ("Location Signal" → "Call or visit", "Browse Arsenal" → "Browse cars").
+- Left out:
+  - the Twitter and Facebook icons, which link to "#" on the live site
+  - the "Signal Active" badge
+
+**Tests:** T-16 (desktop and phone: renders, no sideways scroll, no exceptions).
+
+**Open question for the owner:** is `mission@paradise.com` really the business email? `paradise.com` is probably not Paradise's domain.
+
+**Pending:** U-01 approval of v2. Once it is approved, the live `PARADISE-WEB/src/components/Footer.tsx` is rebuilt to match. Also pending: AUTH-03, AUTH-04, D-015, DOC-04.
+
+**Exact next task:** AUTH-03 (see S-07), unless the owner gives design feedback first.
+
+
+## S-09 · 21 Nov 2026 12:20–12:55 (IST) · ANDROID: run the app on the emulator, update Android Studio
+
+**Done:**
+- `PARADISE-ANDROID/.env.local` (gitignored) sets `EXPO_PUBLIC_API_URL=http://localhost:4000`. The device or emulator reaches the Mac through `adb reverse`, so a Wi-Fi address change no longer matters.
+- Debug build for arm64 only, installed on the Pixel_9_Pro emulator. Metro is running. The app opens and Home loads from the API (T-17).
+- Android Studio updated from 2024.3 to 2026.2.2 (Homebrew cask `android-studio`, which replaced the old app). Settings, SDK and AVDs are kept in their own folders and are unaffected.
+
+**Not changed:** no source code.
+
+**Pending:** same as S-08 (U-01, AUTH-03, AUTH-04, D-015, DOC-04).
+
+**Exact next task:** AUTH-03, unless the owner gives design feedback first.
+
+**S-09 addendum (13:05 IST):**
+- **Error:** Android Studio 2026.2 Gradle sync failed with "A problem occurred starting process 'command node'" / "Exec failed, error: 2".
+- **Cause:** node comes from nvm, which only the terminal loads, so Android Studio opened from the Dock can't see it. `settings.gradle` and `app/build.gradle` call `node`.
+- **Fix:** quit Android Studio, stop the Gradle daemons, and relaunch it from a terminal (`"/Applications/Android Studio.app/Contents/MacOS/studio" PARADISE-ANDROID/android`).
+- **Result:** sync started at 12:57 and finished at 13:00 with no error (Android Studio log).
+- A permanent fix (a login item that sets PATH for apps opened from the Dock) was not applied. It needs the owner's approval.
+
+
+## S-10 · 21 Nov 2026 14:55–15:15 (IST) · ANDROID: UI and motion, phase 1 (U-07)
+
+**Owner request:** "a very beautiful and very smooth UI; search the latest effects on the internet; implement the best UI and animations". Replies are in English from now on.
+
+**Research findings:**
+- Reanimated 4: CSS transitions for state changes, shared values for gesture- and scroll-driven motion.
+- Shared element transitions are only stable from 4.8; the app has 4.7.1, so they were skipped.
+- `expo-blur` on Android needs `BlurTargetView` and a native rebuild, and is slow on Android ≤ 11. So phase 1 uses solid glass without real blur.
+- Material 3 Expressive favours physics springs.
+
+**Files:**
+- New:
+  - `src/lib/motion.ts`
+  - `src/components/PressableScale.tsx`
+  - `src/components/FloatingTabBar.tsx`
+  - `src/components/ParallaxCarousel.tsx`
+- Changed:
+  - `src/theme/tokens.ts`
+  - `src/components/Button.tsx`
+  - `src/components/Surface.tsx`
+  - `src/components/Feedback.tsx`
+  - `src/components/VehicleCard.tsx`
+  - `src/app/(tabs)/_layout.tsx`
+  - `src/app/(tabs)/index.tsx`
+  - `src/app/vehicle/[id].tsx`
+  - `src/app/onboarding.tsx`
+
+**Tests:** T-19.
+
+**Disk and devices:**
+- Disk cleaned with the owner's approval, from 0 to 17 GB free.
+- Emulator dropped: it was SIGKILLed on this 8 GB Mac. Testing is now on the owner's Pixel 4a over Wi-Fi; the phone had been in Safe mode and was restarted.
+
+**Pending:**
+- Verify the scroll and swipe animations once the phone has no picture-in-picture window.
+- U-08: booking as a bottom sheet, trip timeline, booking pass, payment block.
+- Optional: real blur (`expo-blur` + rebuild).
+- Explore, Trips, Profile and sign-in screens: entering motion.
+- No commit yet; the owner has not asked for one.
+
+**Exact next task:** owner feedback on the new look on the phone, then U-08.
+
+
+## S-11 · 21 Nov 2026 15:15–15:35 (IST) · ANDROID: iOS-style glass UI (U-07)
+
+**Owner request:** "ios type Glass ui and refined smooth beautiful attractive ui".
+
+**Done:**
+- Added `expo-blur` (D-020).
+- New components: `Glass`, `GlassTarget`, `SegmentedControl`.
+- The tab bar now floats on real glass above the screens; the navigator hands its state to it through `TabBarBridge`.
+- Car detail: the bars and buttons are glass, with a bottom fade.
+- Bottom space reserved on all tab screens, including the Assistant composer.
+- Design system updated with the glass material and motion tokens.
+- One native rebuild, installed on the phone.
+
+**Fixed along the way:** the first Prettier run used default settings (double quotes, 80 columns). Lightly edited files were restored from git and re-edited. Heavily reworked files are formatted with `--single-quote --print-width 200`, which matches the existing style.
+
+**Tests:** T-20.
+
+**Pending:**
+- The owner's feedback on smoothness on the Pixel 4a.
+- U-08: booking sheet, trip timeline, booking pass.
+- No commit yet.
+
+**Exact next task:** act on the owner's feedback, then U-08.
+
+
+## S-12 · 21 Nov 2026 15:35–16:05 (IST) · BACKEND + ANDROID: temporary OTP sign-in (customer / admin)
+
+**Owner request:** fix sign-in, and add a temporary OTP so the owner can sign in now, with options for admin and customer.
+
+**Root cause:** no SMS provider is set up, so the API only prints codes to the Mac's log. The owner requested codes on the phone twice (14:57) and could never enter one.
+
+**Done:**
+- **API, development only** (`config.devSignIn` = not production and SMS printed to the console; production refuses to start with it):
+  - `OtpChallenge.devCode` is returned with the code.
+  - `PublicConfig.devSignIn` lists the test numbers.
+  - Per-number code limit raised to 30 per hour in development.
+  - `src/lib/dev-accounts.ts`; the seed creates the test customer and test admin.
+- **App:**
+  - "Test sign-in" panel (development builds only, and only when the API is a development API): Customer and Admin. Admin lands in the Staff console.
+  - The Verify screen fills in the development code for any number.
+- **Shared types:** `devCode`, `devSignIn`.
+
+**Files:**
+- `backend/src/config.ts`
+- `backend/src/modules/auth/otp.ts`
+- `backend/src/modules/vehicles/routes.ts`
+- `backend/src/db/seed.ts`
+- `backend/src/lib/dev-accounts.ts` (new)
+- `backend/test/signin.test.ts`
+- `shared/api-types.ts`
+- `PARADISE-ANDROID/src/app/(auth)/sign-in.tsx`
+- `PARADISE-ANDROID/src/app/(auth)/verify.tsx`
+
+**Tests:** T-21.
+
+**Security notes:**
+- A development API hands out codes, including the test admin's, to anyone who can reach it. Keep it on the local network only.
+- A production or release build never shows the panel: `__DEV__` is false there, and a production API sends `devSignIn: null` and no `devCode`.
+
+**Pending:**
+- The website could show `devCode` the same way (not done).
+- Real SMS needs MSG91 + DLT (owner).
+- U-08.
+- No commit yet.
+
+
+## S-13 · 21 Nov 2026 16:10–16:35 (IST) · ANDROID: document upload "offline" error (BUG-024)
+
+- **Owner report:** uploading Aadhaar showed "you are offline".
+- **Root cause:** Expo's replacement `fetch` rejects React Native `{ uri }` file parts.
+- **Fix:** uploads now go through `XMLHttpRequest`. The error message is honest, and development builds log the real cause.
+- **File:** `PARADISE-ANDROID/src/api/client.ts`
+- **Test:** T-22. Verified on the phone.
+- **Leftovers (dev database only):** Test Customer now has two pending sample documents (Aadhaar front and back).
+- **Next:** owner feedback; U-08. No commit yet.
+
+
+## S-14 · 21 Nov 2026 16:35–17:15 (IST) · BACKEND + ANDROID: separate staff sign-in (D-021)
+
+**Done:**
+- API: `POST /v1/auth/staff/login`, with staff accounts refused on the customer routes.
+- The dev test admin (phone only, no password) is retired from `DEV_TEST_ACCOUNTS` and `/v1/config`. Its database row stays but can no longer sign in.
+- App: new `(auth)/staff-sign-in.tsx`; the visible "Test sign-in" panel is removed; press and hold the wordmark to reach staff sign-in. The development code is still filled in automatically for customers.
+
+**Tests:** T-23.
+
+**Files:**
+- `backend/src/modules/auth/routes.ts`
+- `backend/src/lib/dev-accounts.ts`
+- `backend/src/db/seed.ts`
+- `backend/src/modules/vehicles/routes.ts`
+- `backend/test/signin.test.ts`
+- `shared/api-types.ts`
+- `PARADISE-ANDROID/src/app/(auth)/sign-in.tsx`
+- `PARADISE-ANDROID/src/app/(auth)/staff-sign-in.tsx` (new)
+
+**Pending:**
+- Staff sign-in for the website.
+- A way for an admin to create staff accounts and passwords in the app (the API has user management; no UI yet).
+- A real production admin password (set when deploying).
+- No commit yet.
+
+
+## S-15 · 21 Nov 2026 17:15–18:20 (IST) · BACKEND + ANDROID: admin app with fleet management (D-022)
+
+**Backend:**
+- Migration `003_fleet.sql` and the new `modules/staff/fleet.ts`.
+- New routes: `GET /v1/staff/fleet`, `GET /v1/staff/units/:id`, `PATCH /v1/staff/units/:id`, `POST /v1/staff/units/:id/services`, `GET /v1/staff/reports/revenue`.
+- Handover and return now require an odometer reading; handover also takes "driven by".
+- `StaffBooking` gains `unitId` and `handover`.
+
+**Shared types:** `BookingHandover`, `FleetUnit`, `FleetUnitDetail`, `UnitBookingHistory`, `UnitService`, `UnitMonth`, `RevenueReport`.
+
+**App:**
+- New admin area `src/app/admin/`:
+  - `_layout` (staff-only guard);
+  - tabs: Today, Bookings, Fleet, Revenue, More;
+  - `car/[id]`: stats, service card, trips / by month / services, plus "Record a service" and "Edit car" sheets.
+- New components: `Sheet`, `ServiceBar`; new helpers in `lib/fleet.ts`.
+- Booking screen: handover sheet (odometer + driver), return sheet (odometer, live "km driven"), and a "Car & km" section linking to the car's history.
+- `FloatingTabBar` takes `barId` and icons, so the customer and admin bars don't clash.
+- Staff sign-in and the customer tabs now route staff to `/admin`.
+
+**Tests:** T-24.
+
+**Pending:**
+- Visual check on the phone (wireless debugging dropped).
+- Pickers instead of typed dates in the service sheet.
+- Admin management of staff accounts.
+- No commit yet.
+
+**Exact next task:** reconnect the phone and screenshot every admin screen; fix anything that looks off.
+
+
+## S-16 · 21 Nov 2026 17:20–17:50 (IST) · BACKEND + ANDROID + WEB: secure admin system, fleet finance, web admin, assistant (D-023)
+
+**Owner request:**
+- Secure separate admin login.
+- Fleet finance dashboard and km tracking with photos.
+- Profit analytics and service management.
+- Premium iOS-inspired admin UI with a Siri-inspired assistant.
+- Same data on web and Android.
+
+**Backend:**
+- **Migration** `004_admin_security_finance.sql`, additive:
+  - lockout and must-change columns on users;
+  - branch and next-due fields on cars;
+  - full service records;
+  - new tables `vehicle_expenses`, `odometer_readings` (permanent, backfilled) and `booking_photos`;
+  - `refunds.purpose`;
+  - protective triggers.
+- **New code:**
+  - `src/cli/admin.ts` (`npm run admin`);
+  - `modules/staff/analytics.ts` and `assistant.ts`;
+  - `fleet.ts` rewritten with the earned-revenue and costs rules.
+- **Hardening:** Argon2id hashing, staff session lifetime, the `staffOnly` guard, and the web-admin cookie.
+- **New routes:**
+  - photos, odometer correction, services, expenses, receipts, void;
+  - `GET /v1/staff/services` and `GET /v1/staff/analytics`;
+  - `POST /v1/staff/assistant`.
+- `@types/node` updated to 24; the engine now needs Node 24.7+.
+
+**Android:**
+- Admin theme, and a forced set-password screen.
+- Today dashboard and Insights tab rewritten. Car profile with 5 history tabs and service, expense, maintenance, void and edit sheets.
+- Services screen and assistant screen (orb, waveform, voice).
+- Booking screen: condition photos, unusual-reading confirmation, admin corrections, reading history.
+- **Packages and native config:**
+  - New: `expo-speech` and `expo-speech-recognition`.
+  - Microphone permission enabled.
+  - `android/` regenerated with prebuild, and a new debug APK installed on the Pixel 4a.
+
+**Web:** new `PARADISE-WEB/admin/` panel, built by a parallel agent. Only `vite.config.ts` was changed in the existing site.
+
+**Super Admin:**
+- `owner@paradise.local`, created with the setup command (one-time file `~/paradise-admin-login.txt`).
+- At the owner's request, then changed through the API to a simple development password (told to the owner directly). It must be replaced before launch.
+- The old dev admin `admin@paradise.local` is still active. Blocking it was refused by the safety check without explicit owner approval.
+
+**Tests:**
+- T-25: API 96/96.
+- T-26: dev e2e 16/17; the one miss was an OTP cooldown in the test.
+- T-27: app checks and the dashboard on the phone.
+- T-28: web 38/38.
+
+**Bugs:** BUG-025 (fixed). The assistant's "1 bookings" plural (fixed).
+
+**Pending:**
+- Phone check of every admin screen, plus voice on the new build. The phone went to sleep during the check.
+- Owner decision on blocking `admin@paradise.local`.
+- Commit (owner approval).
+
+**Exact next task:** unlock the phone, open Paradise, sign in as `owner@paradise.local`, screenshot every admin screen, and test the mic in the assistant.

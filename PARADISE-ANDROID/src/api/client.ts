@@ -47,6 +47,27 @@ export interface RequestOptions {
   headers?: Record<string, string>;
 }
 
+/**
+ * File uploads go through React Native's XMLHttpRequest. Expo SDK 58 replaces the global `fetch`
+ * with a standards-based one that rejects React Native file parts ({ uri, name, type }) with
+ * "Unsupported FormDataPart implementation"; XMLHttpRequest still streams them from disk natively.
+ */
+function sendForm(method: string, url: string, headers: Record<string, string>, form: FormData, timeoutMs: number): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.timeout = timeoutMs;
+    xhr.onload = () => {
+      const contentType = xhr.getResponseHeader('content-type') ?? 'application/json';
+      resolve(new Response(xhr.status === 204 ? null : xhr.responseText, { status: xhr.status, headers: { 'content-type': contentType } }));
+    };
+    xhr.onerror = () => reject(new TypeError('Network request failed'));
+    xhr.ontimeout = () => reject(Object.assign(new Error('Upload timed out'), { name: 'AbortError' }));
+    xhr.send(form);
+  });
+}
+
 async function send(method: string, path: string, opts: RequestOptions, token: string | null): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 20_000);
@@ -59,10 +80,18 @@ async function send(method: string, path: string, opts: RequestOptions, token: s
     body = JSON.stringify(opts.body);
   }
   try {
+    if (opts.form) return await sendForm(method, `${API_URL}${path}`, headers, opts.form, opts.timeoutMs ?? 20_000);
     return await fetch(`${API_URL}${path}`, { method, headers, body, signal: controller.signal });
   } catch (err) {
+    // Development builds: show the real cause in the Metro log (production keeps the friendly message only).
+    if (__DEV__) console.warn(`[network] ${method} ${path} failed: ${String(err)}`);
     if ((err as Error).name === 'AbortError') throw new ApiError(0, 'TIMEOUT', 'The server took too long to respond. Check your connection and try again.');
-    throw new ApiError(0, 'NETWORK', 'You appear to be offline. Check your connection and try again.');
+    // Only genuine connection failures say "offline"; anything else (e.g. the request could not be built) says so honestly.
+    const e = err as Error;
+    if (e instanceof TypeError || e.name === 'FetchError' || /network|connect|resolve|unreachable|offline|socket|ssl|timed? ?out/i.test(e.message ?? '')) {
+      throw new ApiError(0, 'NETWORK', 'You appear to be offline. Check your connection and try again.');
+    }
+    throw new ApiError(0, 'CLIENT', 'The app could not send this request. Please try again, and update the app if it keeps happening.');
   } finally {
     clearTimeout(timer);
   }

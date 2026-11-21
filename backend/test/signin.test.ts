@@ -40,6 +40,77 @@ describe('Sign-in options', () => {
   });
 });
 
+describe('Development temporary sign-in', () => {
+  test('with printed (console) delivery, the code comes back in the response and signs in', async () => {
+    const phone = '9811100001';
+    const ch = await api.post('/v1/auth/otp/request', { channel: 'SMS', destination: phone, purpose: 'LOGIN' });
+    assert.equal(ch.status, 201);
+    assert.match(ch.body.devCode, /^\d{6}$/);
+    assert.equal(ch.body.devCode, h.messaging.lastCodeFor(`+91${phone}`));
+    const v = await api.post('/v1/auth/otp/verify', { challengeId: ch.body.challengeId, code: ch.body.devCode, device: { platform: 'android' } });
+    assert.equal(v.status, 200);
+    assert.equal(v.body.user.phone, `+91${phone}`);
+  });
+
+  test('no code is returned when nothing was sent (password reset for an unknown email)', async () => {
+    const ch = await api.post('/v1/auth/otp/request', { channel: 'EMAIL', destination: 'nobody.here@example.com', purpose: 'RESET_PASSWORD' });
+    assert.equal(ch.status, 201);
+    assert.equal(ch.body.devCode, undefined);
+  });
+
+  test('the public config lists only the test customer (staff never sign in with codes)', async () => {
+    const cfg = await api.get('/v1/config');
+    assert.deepEqual(cfg.body.devSignIn, { customerPhone: '9000000001' });
+  });
+});
+
+describe('Customer and staff sign-in are separate', () => {
+  let adminPhone: string;
+  const adminEmail = 'ops.manager@example.com';
+  const adminPassword = 'Staff-Pass-2026!';
+  before(async () => {
+    const { hashPassword } = await import('../src/lib/security.ts');
+    adminPhone = helpers.nextPhone();
+    await h.db.pool.query(
+      `INSERT INTO users (name, email, phone, password_hash, role, permissions, phone_verified_at) VALUES ('Ops Manager', $1, $2, $3, 'ADMIN', '{}', now())`,
+      [adminEmail, `+91${adminPhone}`, await hashPassword(adminPassword)],
+    );
+  });
+  const staffLogin = (identifier: string, password: string) => api.post('/v1/auth/staff/login', { identifier, password, device: { platform: 'android' } });
+
+  test('staff sign in with their staff ID (email or phone) and password, and the sign-in is audited', async () => {
+    const byEmail = await staffLogin(adminEmail, adminPassword);
+    assert.equal(byEmail.status, 200);
+    assert.equal(byEmail.body.user.role, 'ADMIN');
+    const byPhone = await staffLogin(adminPhone, adminPassword);
+    assert.equal(byPhone.status, 200);
+    const audited = await h.db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auth.staff_login' AND entity_id = $1`, [byEmail.body.user.id]);
+    assert.ok(audited.rows[0].n >= 2);
+  });
+
+  test('a wrong password, an unknown ID and a customer account all get the same answer on staff sign-in', async () => {
+    const customer = await helpers.otpLogin(h);
+    const { hashPassword } = await import('../src/lib/security.ts');
+    await h.db.pool.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [customer.userId, await hashPassword('Customer-Pass-1')]);
+    for (const [id, pw] of [[adminEmail, 'wrong-password'], ['nobody@example.com', 'whatever-123'], [customer.phone, 'Customer-Pass-1']]) {
+      const r = await staffLogin(id!, pw!);
+      assert.equal(r.status, 401);
+      assert.equal(r.body.error.message, 'Incorrect staff ID or password.');
+    }
+  });
+
+  test('staff accounts cannot use the customer sign-in (password or phone code)', async () => {
+    const pw = await api.post('/v1/auth/login', { identifier: adminEmail, password: adminPassword, device: { platform: 'android' } });
+    assert.equal(pw.status, 403);
+    assert.equal(pw.body.error.code, 'USE_STAFF_SIGN_IN');
+    await h.db.pool.query(`UPDATE otp_challenges SET created_at = created_at - interval '2 minutes' WHERE destination = $1`, [`+91${adminPhone}`]);
+    const ch = await api.post('/v1/auth/otp/request', { channel: 'SMS', destination: adminPhone, purpose: 'LOGIN' });
+    const otp = await api.post('/v1/auth/otp/verify', { challengeId: ch.body.challengeId, code: ch.body.devCode, device: { platform: 'android' } });
+    assert.equal(otp.status, 403);
+    assert.equal(otp.body.error.code, 'USE_STAFF_SIGN_IN');
+  });
+});
+
 describe('Sign in with Google', () => {
   test('first sign-in creates a verified account; the next one signs into the same account', async () => {
     const sub = nextSub();

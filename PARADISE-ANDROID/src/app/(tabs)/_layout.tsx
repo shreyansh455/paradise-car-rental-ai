@@ -1,47 +1,42 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { Tabs } from 'expo-router';
-import { Platform, type ColorValue } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Redirect, Tabs } from 'expo-router';
+import { useRef, type ComponentRef } from 'react';
+import { View } from 'react-native';
 import { useBookings } from '@/api/hooks';
-import { haptic } from '@/lib/haptics';
+import { useSession } from '@/auth/session';
+import { FloatingTabBar, TabBarBridge } from '@/components/FloatingTabBar';
+import { GlassTarget } from '@/components/Glass';
 import { useTheme } from '@/theme/ThemeProvider';
-import { font } from '@/theme/tokens';
-
-type Icon = React.ComponentProps<typeof Ionicons>['name'];
-function TabIcon({ on, off, focused, color }: { on: Icon; off: Icon; focused: boolean; color: ColorValue }) {
-  return <Ionicons name={focused ? on : off} size={23} color={color as string} />;
-}
-const icon = (on: Icon, off: Icon) =>
-  function Icon({ focused, color }: { focused: boolean; color: ColorValue }) {
-    return <TabIcon on={on} off={off} focused={focused} color={color} />;
-  };
 
 export default function TabsLayout() {
   const c = useTheme();
-  const insets = useSafeAreaInsets();
   const upcoming = useBookings('upcoming');
   const needsAction = upcoming.data?.pages[0]?.items.filter((b) => b.status === 'APPROVED').length ?? 0;
+  // Screens are the blur target; the glass tab bar floats above them, outside the target.
+  const target = useRef<ComponentRef<typeof View>>(null);
+  const role = useSession((st) => st.user?.role);
+
+  // Staff and admins have their own app.
+  if (role === 'ADMIN' || role === 'STAFF') return <Redirect href="/admin" />;
 
   return (
-    <Tabs
-      screenListeners={{ tabPress: () => haptic.tap() }}
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: c.accentText,
-        tabBarInactiveTintColor: c.textTertiary,
-        tabBarLabelStyle: { fontFamily: font.semibold, fontSize: 11, marginBottom: Platform.OS === 'android' ? 4 : 0 },
-        tabBarStyle: { backgroundColor: c.tabBar, borderTopColor: c.border, height: 60 + insets.bottom, paddingTop: 6 },
-        sceneStyle: { backgroundColor: c.bg },
-      }}
-    >
-      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: icon('home', 'home-outline') }} />
-      <Tabs.Screen name="explore" options={{ title: 'Explore', tabBarIcon: icon('car-sport', 'car-sport-outline') }} />
-      <Tabs.Screen
-        name="trips"
-        options={{ title: 'Trips', tabBarIcon: icon('calendar', 'calendar-outline'), tabBarBadge: needsAction || undefined, tabBarBadgeStyle: { backgroundColor: c.accent, color: c.onAccent, fontFamily: font.bold } }}
-      />
-      <Tabs.Screen name="assistant" options={{ title: 'Assistant', tabBarIcon: icon('chatbubbles', 'chatbubbles-outline') }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon('person-circle', 'person-circle-outline') }} />
-    </Tabs>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <GlassTarget targetRef={target}>
+        <Tabs
+          tabBar={(props) => <TabBarBridge barId="customer" {...props} />}
+          screenOptions={{
+            headerShown: false,
+            sceneStyle: { backgroundColor: c.bg },
+            animation: 'shift',
+          }}
+        >
+          <Tabs.Screen name="index" options={{ title: 'Home' }} />
+          <Tabs.Screen name="explore" options={{ title: 'Explore' }} />
+          <Tabs.Screen name="trips" options={{ title: 'Trips', tabBarBadge: needsAction || undefined }} />
+          <Tabs.Screen name="assistant" options={{ title: 'Assistant' }} />
+          <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+        </Tabs>
+      </GlassTarget>
+      <FloatingTabBar barId="customer" target={target} />
+    </View>
   );
 }

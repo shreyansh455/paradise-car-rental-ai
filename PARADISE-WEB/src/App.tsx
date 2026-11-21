@@ -25,7 +25,7 @@ const AnnouncementBar = ({ visible }: { visible: boolean }) => (
     <div className="max-w-[1400px] mx-auto px-6 flex items-center justify-center gap-4">
       <Sparkles size={14} className="text-white animate-spin-slow hidden sm:block" />
       <p className="text-[9px] md:text-[11px] font-black text-white uppercase tracking-[0.4em] text-center">
-        INTRODUCTORY PRICE FOR 14TH FEB TO 28TH FEB 💥🥳🎉
+        WEEKEND OFFER · PICK UP FRI–SUN · BOOK 3+ DAYS · GET 12 HOURS FREE · TILL 31 DEC 2026
       </p>
       <Sparkles size={14} className="text-white animate-spin-slow hidden sm:block" />
     </div>

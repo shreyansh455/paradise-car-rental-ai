@@ -13,6 +13,12 @@ const OTP_TTL_SECONDS = 300;
 const RESEND_COOLDOWN_SECONDS = 60;
 const MAX_ATTEMPTS = 5;
 
+/** True only in development with printed (console) delivery for this channel. */
+function devCodeVisible(channel: OtpChannel): boolean {
+  if (!config.devSignIn) return false;
+  return channel === 'SMS' ? config.SMS_PROVIDER === 'console' : config.EMAIL_PROVIDER === 'console';
+}
+
 function codeHash(challengeId: string, code: string): string {
   return hmacHex(config.OTP_PEPPER, `${challengeId}:${code}`);
 }
@@ -33,7 +39,8 @@ export async function requestOtp(input: { channel: OtpChannel; destination: stri
   const { channel, destination, purpose, ip } = input;
 
   await consume(`otp:ip:${ip}`, 20, 3600, 'Too many verification codes requested from this network. Try again later.');
-  await consume(`otp:dest:${destination}`, 5, 3600, 'Too many codes requested for this number or email. Try again in an hour.');
+  // Development allows more codes per hour so the team can sign in and out while testing.
+  await consume(`otp:dest:${destination}`, config.NODE_ENV === 'development' ? 30 : 5, 3600, 'Too many codes requested for this number or email. Try again in an hour.');
 
   const last = await one<{ created_at: Date }>(
     pool,
@@ -71,6 +78,8 @@ export async function requestOtp(input: { channel: OtpChannel; destination: stri
     expiresAt: expiresAt.toISOString(),
     resendAvailableAt: new Date(Date.now() + RESEND_COOLDOWN_SECONDS * 1000).toISOString(),
     maskedDestination: channel === 'SMS' ? maskPhone(destination) : maskEmail(destination),
+    // Development only (see config.devSignIn): hand the code to the app so testers can sign in without SMS.
+    ...(devCodeVisible(channel) && input.deliver ? { devCode: code } : {}),
   };
 }
 

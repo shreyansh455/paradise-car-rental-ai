@@ -6,7 +6,13 @@ How the Paradise platform (API in `backend/`, Android/iOS app in `PARADISE-ANDRO
 
 | Control | Implementation | Test |
 |---|---|---|
-| Passwords never stored in plain text | scrypt (N=2¹⁵, r=8, p=1, 16-byte salt), constant-time comparison; equal timing for unknown accounts | `auth.test.ts` checks the stored hash |
+| Passwords never stored in plain text | **Argon2id** (Node.js built-in, 19 MiB, 2 passes, 1 lane, 16-byte salt; OWASP minimum), constant-time comparison; equal timing for unknown accounts. Older scrypt hashes still verify and are upgraded on the next sign-in | `auth.test.ts` checks the stored hash; `admin-auth.test.ts` upgrade test |
+| No public admin sign-up | Admins are created only by the server-side setup command (`npm run admin -- create`) or the `BOOTSTRAP_ADMIN_*` seed; registration always creates customers | `admin-auth.test.ts` |
+| Temporary passwords | The setup command generates a 20-character random password, shown once (new mode-600 file, or an interactive terminal only; never into a pipe or log). Every admin API answers `403 PASSWORD_CHANGE_REQUIRED` until the staff member sets their own (12+ characters, upper and lower case, a number, not the old one) | `admin-auth.test.ts` |
+| Staff lockout | 5 wrong passwords in a row lock the account for 15 min (10 → 1 h, 15 → 24 h), even for the right password; audited (`auth.staff_login_failed`, `auth.staff_locked`). Same answer as a rate-limited unknown ID, so a lock does not reveal who is staff | `admin-auth.test.ts` |
+| Staff session lifetime | Staff refresh tokens slide for 24 h of inactivity and end 7 days after sign-in (`STAFF_SESSION_IDLE_HOURS`, `STAFF_SESSION_MAX_DAYS`); customers keep 30 days | `admin-auth.test.ts` |
+| Admin APIs closed to customers | A guard on every `/v1/staff/*` route refuses customers (403) and anonymous calls (401) before any route code runs; each route also checks its own permission | `admin-auth.test.ts` |
+| Web admin session | The web admin (`/admin/`) keeps its refresh token in its own HttpOnly, SameSite=Strict cookie (`paradise_admin_rt`, header `X-Paradise-Client: web-admin`), separate from the customer website's | `admin-auth.test.ts` |
 | Short-lived access tokens | HS256 JWT, 15 minutes, issuer/audience checked; session looked up on every request, so revocation is immediate | `auth.test.ts` tampered/missing tokens |
 | Refresh-token rotation | Opaque 256-bit token, stored only as SHA-256; every refresh issues a new one and retires the old | `auth.test.ts` |
 | Theft detection | Re-use of a retired refresh token (outside a 20 s race window) revokes the whole session family | `auth.test.ts` reuse test |
