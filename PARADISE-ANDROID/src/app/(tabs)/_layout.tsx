@@ -5,6 +5,7 @@ import { useBookings } from '@/api/hooks';
 import { useSession } from '@/auth/session';
 import { FloatingTabBar, TabBarBridge } from '@/components/FloatingTabBar';
 import { GlassTarget } from '@/components/Glass';
+import { tabTransition } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
 
 export default function TabsLayout() {
@@ -20,13 +21,13 @@ export default function TabsLayout() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <GlassTarget targetRef={target}>
+      <GlassTarget targetRef={target} blur="always">
         <Tabs
           tabBar={(props) => <TabBarBridge barId="customer" {...props} />}
           screenOptions={{
             headerShown: false,
             sceneStyle: { backgroundColor: c.bg },
-            animation: 'shift',
+            ...tabTransition,
           }}
         >
           <Tabs.Screen name="index" options={{ title: 'Home' }} />

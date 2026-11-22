@@ -4,7 +4,7 @@ import * as Print from 'expo-print';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useState } from 'react';
-import { Modal, StyleSheet, View } from 'react-native';
+import { Modal, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { errorMessage } from '@/api/client';
 import { fetchInvoiceHtml, useBooking, useCancelBooking, useConfig, usePaymentOrder, useVerifyPayment } from '@/api/hooks';
 import { Button } from '@/components/Button';
@@ -13,6 +13,9 @@ import { Field } from '@/components/Input';
 import { PriceBreakdown } from '@/components/PriceBreakdown';
 import { Screen } from '@/components/Screen';
 import { Card, Divider, KeyValue, Pill } from '@/components/Surface';
+import { BookingPass } from '@/components/BookingPass';
+import { SlideToConfirm } from '@/components/SlideToConfirm';
+import { TestCheckout } from '@/components/TestCheckout';
 import { Text } from '@/components/Text';
 import { cityName, countdown, dateTime, rupees } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -31,7 +34,7 @@ function useNow(intervalMs = 30_000) {
   return now;
 }
 
-function NextStep({ b, onPay, paying }: { b: Booking; onPay: () => void; paying: boolean }) {
+function NextStep({ b, onPay, onTestPay }: { b: Booking; onPay: () => Promise<void>; onTestPay: () => void }) {
   const c = useTheme();
   const config = useConfig();
   const now = useNow();
@@ -64,7 +67,9 @@ function NextStep({ b, onPay, paying }: { b: Booking; onPay: () => void; paying:
           {left ? `Complete payment within ${left}, or the car is released.` : 'The payment window is closing.'} UPI, cards and net banking accepted.
         </Text>
         {paymentsOn && sdk ? (
-          <Button label={`Pay ${rupees(b.breakdown.payablePaise)}`} icon="lock-closed" onPress={onPay} loading={paying} disabled={!b.canPay} />
+          <SlideToConfirm label={`Slide to pay ${rupees(b.breakdown.payablePaise)}`} confirmingLabel="Opening secure payment" doneLabel="Paid · booking confirmed" onConfirm={onPay} disabled={!b.canPay} />
+        ) : config.data?.demoPayments ? (
+          <Button label={`Pay ${rupees(b.breakdown.payablePaise)} · test mode`} icon="flask-outline" onPress={onTestPay} disabled={!b.canPay} />
         ) : (
           <Text variant="small" weight="semibold">
             {paymentsOn ? 'Update the app to pay online, or contact support to pay.' : 'Online payment is not switched on yet. Please contact support to complete payment.'}
@@ -106,34 +111,34 @@ export default function BookingDetail() {
   const order = usePaymentOrder(id);
   const verify = useVerifyPayment(id);
   const cancel = useCancelBooking(id);
-  const [paying, setPaying] = useState(false);
+  const [testPayOpen, setTestPayOpen] = useState(false);
+  const { width: winW } = useWindowDimensions();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [invoiceBusy, setInvoiceBusy] = useState(false);
   const b = q.data;
 
+  // Runs from the slide-to-pay control: resolves only when the booking is confirmed, otherwise throws so the
+  // thumb springs back (cancelled checkout, failed payment, or a payment that could not confirm the booking).
   const pay = async () => {
     if (!b) return;
-    setPaying(true);
     try {
       const o = await order.mutateAsync();
       const result = await openCheckout(o, c.accent);
       const confirmed = await verify.mutateAsync(result);
       if (confirmed.status === 'CONFIRMED') {
-        haptic.success();
         toast('Payment received. Your booking is confirmed.', 'success');
-      } else {
-        toast('We received your payment but could not confirm the booking. A full refund has been started.', 'info');
+        return;
       }
+      toast('We received your payment but could not confirm the booking. A full refund has been started.', 'info');
+      throw new Error('not confirmed');
     } catch (err) {
       if (err instanceof PaymentCancelled) toast('Payment cancelled. You can try again before the deadline.', 'info');
-      else {
-        haptic.error();
+      else if (!(err instanceof Error && err.message === 'not confirmed')) {
         toast(`${errorMessage(err)} If money was deducted, it will be confirmed or refunded automatically.`, 'error');
         void q.refetch();
       }
-    } finally {
-      setPaying(false);
+      throw err;
     }
   };
 
@@ -195,6 +200,15 @@ export default function BookingDetail() {
         </Card>
       ) : null}
 
+      {b.status === 'CONFIRMED' || b.status === 'ON_RENT' ? (
+        <View style={{ gap: space.sm, paddingVertical: space.sm }}>
+          <BookingPass b={b} cities={config.data?.cities} width={Math.min(winW - space.xl * 2, 340)} />
+          <Text variant="caption" tone="tertiary" align="center">
+            Tilt it with your finger · tap to see your pickup code
+          </Text>
+        </View>
+      ) : null}
+
       <Card padded={false}>
         {b.vehicle.imageUrl ? <Image source={b.vehicle.imageUrl} style={{ height: 170 }} contentFit="cover" cachePolicy="memory-disk" /> : null}
         <View style={{ padding: space.lg, gap: space.sm }}>
@@ -226,7 +240,8 @@ export default function BookingDetail() {
         </View>
       </Card>
 
-      <NextStep b={b} onPay={pay} paying={paying} />
+      <NextStep b={b} onPay={pay} onTestPay={() => setTestPayOpen(true)} />
+      {b.status === 'APPROVED' && config.data?.demoPayments ? <TestCheckout b={b} visible={testPayOpen} onClose={() => setTestPayOpen(false)} /> : null}
 
       <PriceBreakdown b={b.breakdown} />
 

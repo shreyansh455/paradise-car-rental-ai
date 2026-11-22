@@ -88,6 +88,54 @@ describe('booking km tracking and condition photos', () => {
     assert.equal((await fetch(`${h.base}${done.body.handover.photos[0].filePath}`, { headers: { authorization: `Bearer ${c.token}` } })).status, 403);
   });
 
+  test('counter staff can add the customer licence / Aadhaar photos to a walk-in booking', async () => {
+    const b = await walkIn('i20-01', 40, 41, false);
+    const doc = (type: string, file: Blob = helpers.fakeJpeg()) => {
+      const f = new FormData();
+      f.append('type', type);
+      f.append('file', file, `${type}.jpg`);
+      return f;
+    };
+    const up = await api.upload(`/v1/staff/bookings/${b.id}/documents`, doc('DL_FRONT'), { token: admin.token });
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    assert.equal(up.body.type, 'DL_FRONT');
+    // Seen in person at the counter, so it is recorded as verified.
+    assert.equal(up.body.status, 'VERIFIED');
+    assert.equal((await api.upload(`/v1/staff/bookings/${b.id}/documents`, doc('DL_BACK'), { token: admin.token })).status, 201);
+    // Re-taking a photo replaces the previous one of that type.
+    assert.equal((await api.upload(`/v1/staff/bookings/${b.id}/documents`, doc('DL_FRONT'), { token: admin.token })).status, 201);
+    const detail = await api.get(`/v1/staff/bookings/${b.id}`, { token: admin.token });
+    assert.deepEqual(detail.body.documents.map((d: { type: string }) => d.type).sort(), ['DL_BACK', 'DL_FRONT']);
+    const file = await fetch(`${h.base}${up.body.filePath}`, { headers: { authorization: `Bearer ${admin.token}` } });
+    assert.equal(file.status, 200);
+    assert.equal(file.headers.get('content-type'), 'image/jpeg');
+
+    assert.equal((await api.upload(`/v1/staff/bookings/${b.id}/documents`, doc('PASSPORT'), { token: admin.token })).status, 400);
+    assert.equal((await api.upload(`/v1/staff/bookings/${b.id}/documents`, doc('DL_BACK', new Blob(['plain text'])), { token: admin.token })).body.error.code, 'UNSUPPORTED_FILE');
+    const c = await helpers.otpLogin(h);
+    assert.equal((await api.upload(`/v1/staff/bookings/${b.id}/documents`, doc('DL_BACK'), { token: c.token })).status, 403);
+    const audited = await h.db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'document.uploaded_by_staff' AND after->>'bookingId' = $1`, [b.id]);
+    assert.equal(audited.rows[0].n, 3);
+  });
+
+  test('a walk-in paid by bank transfer is confirmed and shows the method in words', async () => {
+    const r = await api.post(
+      '/v1/staff/bookings',
+      { vehicleId: 'i20-01', pickupCity: 'BHILAI', pickupAt: helpers.istAt(44), dropAt: helpers.istAt(45), channel: 'WALK_IN', customer: helpers.customer(helpers.nextPhone()), offlinePayment: { method: 'BANK_TRANSFER', reference: 'IMPS-123456789' } },
+      { token: admin.token },
+    );
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.status, 'CONFIRMED');
+    assert.equal(r.body.payments[0].method, 'Paid at counter (bank transfer)');
+    assert.equal(r.body.payments[0].status, 'CAPTURED');
+    const bad = await api.post(
+      '/v1/staff/bookings',
+      { vehicleId: 'i20-01', pickupCity: 'BHILAI', pickupAt: helpers.istAt(46), dropAt: helpers.istAt(47), channel: 'WALK_IN', customer: helpers.customer(helpers.nextPhone()), offlinePayment: { method: 'CHEQUE', reference: 'X-1' } },
+      { token: admin.token },
+    );
+    assert.equal(bad.status, 400);
+  });
+
   test('a big jump since the last reading at pickup needs confirmation', async () => {
     const b = await walkIn('i20-01', 8, 9);
     const jump = await api.post(`/v1/staff/bookings/${b.id}/start`, { odometerOutKm: 30000 }, { token: admin.token });
@@ -319,11 +367,12 @@ describe('admin assistant', () => {
       ['CG07AB1234 ka status batao', 'CAR_SUMMARY', 'hinglish'],
       ['Which cars are available?', 'AVAILABLE_CARS', 'en'],
       ['Cancel booking PCR100004', 'WRITE_REFUSED', 'en'],
+      ['Thar Roxx ka price 500 kam kardo', 'PROPOSAL_EXPECTED', 'hinglish'],
       ['booking cancel kar do', 'WRITE_REFUSED', 'hinglish'],
     ];
     for (const [msg, intent, lang] of cases) {
       const p = parseCommand(msg, units, 'u1');
-      assert.equal(p.intent, intent, msg);
+      if (intent !== 'PROPOSAL_EXPECTED') assert.equal(p.intent, intent, msg);
       assert.equal(p.lang, lang, msg);
     }
     assert.deepEqual(parseCommand('Is car ka total maintenance cost batao', units, 'u1').unitIds, ['u1']);
@@ -365,5 +414,93 @@ describe('admin assistant', () => {
     const write = await api.post('/v1/staff/assistant', { message: 'Delete all expenses of this car', unitId: dzire.unitId }, { token: admin.token });
     assert.equal(write.body.intent, 'WRITE_REFUSED');
     assert.equal((await h.db.pool.query(`SELECT count(*)::int AS n FROM audit_log`)).rows[0].n, before, 'nothing changed');
+  });
+});
+
+describe('assistant changes (proposal, then explicit confirmation)', () => {
+  const ask = (message: string, token = admin.token, unitId?: string) => api.post('/v1/staff/assistant', { message, unitId }, { token });
+  const price = async (id: string) => (await h.db.pool.query(`SELECT base_price_paise, security_deposit_paise FROM vehicles WHERE id = $1`, [id])).rows[0];
+
+  test('a price change is only proposed; "haan" applies it and the audit says it came from the assistant', async () => {
+    const before = await price('thar-roxx-01');
+    const r = await ask('Thar Roxx ka price 500 kam kardo');
+    assert.equal(r.body.intent, 'PROPOSAL', JSON.stringify(r.body));
+    assert.equal(r.body.proposal.actions.length, 1);
+    assert.equal(r.body.proposal.actions[0].kind, 'SET_PRICE');
+    assert.equal((await price('thar-roxx-01')).base_price_paise, before.base_price_paise, 'nothing changes before confirming');
+    const done = await ask('haan');
+    assert.equal(done.body.intent, 'EXECUTED', JSON.stringify(done.body));
+    assert.equal((await price('thar-roxx-01')).base_price_paise, before.base_price_paise - 50000);
+    const a = await h.db.pool.query(`SELECT after FROM audit_log WHERE action = 'vehicle.updated' AND entity_id = 'thar-roxx-01' ORDER BY id DESC LIMIT 1`);
+    assert.equal(a.rows[0].after.via, 'assistant');
+    assert.equal((await ask('haan')).body.intent, 'HELP', 'a second "haan" has nothing left to confirm');
+  });
+
+  test('several changes in one sentence, including percent, deposit and Devanagari car names', async () => {
+    const thar = await price('thar-roxx-01');
+    const swift = await price('swift-01');
+    const r = await ask('Thar Roxx ka price 10% badha do aur Swift ka deposit 3000 kar do');
+    assert.equal(r.body.intent, 'PROPOSAL', JSON.stringify(r.body));
+    assert.deepEqual(r.body.proposal.actions.map((a: { kind: string }) => a.kind), ['SET_PRICE', 'SET_DEPOSIT']);
+    const ok = await api.post(`/v1/staff/assistant/proposals/${r.body.proposal.id}/confirm`, { language: 'hinglish' }, { token: admin.token });
+    assert.equal(ok.body.intent, 'EXECUTED', JSON.stringify(ok.body));
+    assert.equal((await price('thar-roxx-01')).base_price_paise, Math.round((thar.base_price_paise * 1.1) / 100) * 100);
+    assert.equal((await price('swift-01')).security_deposit_paise, 300000);
+    assert.notEqual(swift.security_deposit_paise, undefined);
+    const hi = await ask('थार रॉक्स का किराया 200 कम करो');
+    assert.equal(hi.body.intent, 'PROPOSAL', JSON.stringify(hi.body));
+    assert.equal(hi.body.language, 'hi');
+    assert.equal((await ask('नहीं')).body.intent, 'CANCELLED');
+  });
+
+  test('missing details are asked for instead of guessed', async () => {
+    assert.equal((await ask('Scorpio ka price 200 kam karo')).body.intent, 'CLARIFY', 'two Scorpio models');
+    assert.equal((await ask('Thar ka price kam karo')).body.intent, 'CLARIFY', 'no amount');
+    assert.equal((await ask('Creta ko maintenance mein daal do')).body.intent, 'CLARIFY', 'until when');
+    assert.equal((await ask('Thar ka price 50 kar do')).body.intent, 'CLARIFY', 'below the ₹100 minimum');
+    assert.notEqual((await ask('Thar ka price kya hai?')).body.intent, 'PROPOSAL', 'a question is not a change');
+  });
+
+  test('service, expense, maintenance in and out, all applied after confirmation', async () => {
+    const r = await ask('Baleno ki service 42000 km par hui 3500 rupaye aur Baleno ka insurance 12000 add karo');
+    assert.equal(r.body.intent, 'PROPOSAL', JSON.stringify(r.body));
+    assert.deepEqual(r.body.proposal.actions.map((a: { kind: string }) => a.kind), ['RECORD_SERVICE', 'ADD_EXPENSE']);
+    assert.equal((await ask('yes')).body.intent, 'EXECUTED');
+    const unit = (await api.get('/v1/staff/fleet', { token: admin.token })).body.find((u: { vehicleId: string }) => u.vehicleId === 'baleno-01');
+    const detail = (await api.get(`/v1/staff/units/${unit.unitId}`, { token: admin.token })).body;
+    assert.equal(detail.services[0].odometerKm, 42000);
+    assert.equal(detail.services[0].costPaise, 350000);
+    assert.equal(detail.expenses[0].category, 'INSURANCE');
+    assert.equal(detail.expenses[0].amountPaise, 1200000);
+
+    const m = await ask('Creta ko 2 din maintenance mein daal do');
+    assert.equal(m.body.intent, 'PROPOSAL', JSON.stringify(m.body));
+    assert.equal((await ask('confirm')).body.intent, 'EXECUTED');
+    assert.equal((await unitOf('creta-01')).state, 'MAINTENANCE');
+    const back = await ask('Creta ko available kar do');
+    assert.equal(back.body.proposal.actions[0].kind, 'END_MAINTENANCE');
+    assert.equal((await ask('haan')).body.intent, 'EXECUTED');
+    assert.notEqual((await unitOf('creta-01')).state, 'MAINTENANCE');
+  });
+
+  test('if a value changed after the proposal, nothing at all is applied', async () => {
+    const before = await price('ertiga-01');
+    const r = await ask('Ertiga ka deposit 4000 kar do aur Ertiga ka price 300 badha do');
+    assert.equal(r.body.intent, 'PROPOSAL', JSON.stringify(r.body));
+    await h.db.pool.query(`UPDATE vehicles SET base_price_paise = base_price_paise + 100 WHERE id = 'ertiga-01'`);
+    const done = await ask('haan');
+    assert.equal(done.body.intent, 'CANCELLED');
+    assert.match(done.body.reply, /changed after/);
+    assert.equal((await price('ertiga-01')).security_deposit_paise, before.security_deposit_paise, 'the deposit change was rolled back too');
+  });
+
+  test('staff without the vehicles permission cannot change anything', async () => {
+    const desk = await helpers.staffLogin(h, 'STAFF', ['bookings:review']);
+    const r = await ask('Swift ka price 100 badha do', desk.token);
+    assert.equal(r.body.intent, 'WRITE_REFUSED');
+    const other = await ask('Swift ka price 100 badha do');
+    const steal = await api.post(`/v1/staff/assistant/proposals/${other.body.proposal.id}/confirm`, {}, { token: desk.token });
+    assert.equal(steal.status, 403);
+    await ask('cancel');
   });
 });

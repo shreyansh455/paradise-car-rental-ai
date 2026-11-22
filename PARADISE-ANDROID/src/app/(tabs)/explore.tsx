@@ -14,12 +14,14 @@ import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { dateTime } from '@/lib/format';
 import { usePrefs } from '@/store/prefs';
 import { activeFilterCount, useSearch } from '@/store/search';
+import { useLayout } from '@/lib/layout';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
 
 const CATEGORIES = ['Hatchback', 'Sedan', 'SUV', 'Luxury'];
 
 export default function Explore() {
+  const { columns } = useLayout();
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const tabSpace = useTabBarSpace();
@@ -122,9 +124,15 @@ export default function Explore() {
         </View>
       </View>
       <FlashList
+        key={`cols-${columns}`}
+        numColumns={columns}
         data={items}
         keyExtractor={(v) => v.id}
-        renderItem={({ item }) => <VehicleCard v={item} />}
+        renderItem={({ item }) => (
+          <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
+            <VehicleCard v={item} />
+          </View>
+        )}
         ItemSeparatorComponent={() => <View style={{ height: space.lg }} />}
         ListHeaderComponent={header}
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabSpace }}

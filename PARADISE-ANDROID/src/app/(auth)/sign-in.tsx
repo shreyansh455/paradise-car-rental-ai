@@ -7,8 +7,9 @@ import { Button, IconButton } from '@/components/Button';
 import { Field } from '@/components/Input';
 import { Screen } from '@/components/Screen';
 import { AuthHero } from '@/components/AuthHero';
+import { BrandLogo } from '@/components/BrandLogo';
 import { Card } from '@/components/Surface';
-import { Text, Wordmark } from '@/components/Text';
+import { Text } from '@/components/Text';
 import { haptic } from '@/lib/haptics';
 import { space } from '@/theme/tokens';
 import type { OtpChallenge } from '@shared/api-types';
@@ -34,7 +35,7 @@ export default function SignIn() {
   };
 
   return (
-    <Screen
+    <Screen narrow
       right={<IconButton icon="close" label="Close" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} />}
       footer={
         <>
@@ -49,7 +50,7 @@ export default function SignIn() {
         title="Sign in with your mobile"
         subtitle="We will text you a 6-digit code. New here? Your account is created automatically."
         top={
-          // Press and hold the wordmark to open staff sign-in. Deliberately unlabelled: customers never need it.
+          // Press and hold the logo to open staff sign-in. Deliberately unlabelled: customers never need it.
           <Pressable
             onLongPress={() => {
               haptic.press();
@@ -60,7 +61,7 @@ export default function SignIn() {
             accessible={false}
             style={{ alignSelf: 'flex-start' }}
           >
-            <Wordmark size={12} />
+            <BrandLogo size={84} />
           </Pressable>
         }
       />

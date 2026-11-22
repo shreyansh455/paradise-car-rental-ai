@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { API_URL, ApiError, errorMessage } from '@/api/client';
-import { useOdometerCorrection, useStaffAction, useStaffBooking, useUploadBookingPhoto } from '@/api/hooks';
+import { useOdometerCorrection, useStaffAction, useStaffBooking, useUploadBookingDocument, useUploadBookingPhoto } from '@/api/hooks';
 import { refreshAccessToken, useSession } from '@/auth/session';
 import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
@@ -92,6 +92,38 @@ function DocImage({ doc, onOpen }: { doc: StaffBookingDocument; onOpen: (d: Staf
         </Text>
       </View>
     </Pressable>
+  );
+}
+
+const DOC_TYPES: DocumentType[] = ['DL_FRONT', 'DL_BACK', 'AADHAAR_FRONT', 'AADHAAR_BACK'];
+
+/** Buttons to photograph a document the customer hasn't provided yet (open bookings only). */
+function AddDocuments({ b }: { b: StaffBooking }) {
+  const upload = useUploadBookingDocument();
+  const [busy, setBusy] = useState<DocumentType | null>(null);
+  const missing = DOC_TYPES.filter((t) => !b.documents.some((d) => d.type === t && d.status !== 'REJECTED'));
+  if (!missing.length || ['COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED'].includes(b.status)) return null;
+  const add = async (type: DocumentType) => {
+    const file = await choosePhoto(DOC_LABEL[type], type.toLowerCase());
+    if (!file) return;
+    setBusy(type);
+    try {
+      await upload.mutateAsync({ bookingId: b.id, type, file });
+      haptic.success();
+      toast(`${DOC_LABEL[type]} added`, 'success');
+    } catch (err) {
+      haptic.error();
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+      {missing.map((t) => (
+        <Button key={t} label={busy === t ? 'Uploading…' : DOC_LABEL[t]} icon="camera-outline" variant="secondary" size="sm" fullWidth={false} loading={busy === t} disabled={Boolean(busy)} onPress={() => void add(t)} />
+      ))}
+    </View>
   );
 }
 
@@ -290,6 +322,7 @@ export default function StaffBookingDetail() {
             No documents on file{b.channel !== 'APP' ? ' (checked in person)' : ''}.
           </Text>
         )}
+        <AddDocuments b={b} />
       </View>
 
       <PriceBreakdown b={b.breakdown} />

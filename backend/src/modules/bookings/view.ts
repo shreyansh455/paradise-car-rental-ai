@@ -1,6 +1,7 @@
 import { query, type Db } from '../../db/pool.ts';
 import { config } from '../../config.ts';
 import type { Settings } from '../../lib/settings.ts';
+import { demoMethodLabel, offlineMethodLabel } from '../../lib/format.ts';
 import { toSummary, VEHICLE_COLUMNS, type VehicleRow } from '../vehicles/repo.ts';
 import { cancellationPreview, type BookingRow } from './service.ts';
 import type { Booking, BookingStatus, Payment, Refund } from '../../../../shared/api-types.ts';
@@ -33,7 +34,7 @@ export function toPayment(p: PaymentRow, reference: string): Payment {
     bookingReference: reference,
     amountPaise: p.amount_paise,
     status: p.status,
-    method: p.provider === 'OFFLINE' ? `Paid at counter (${p.method ?? 'offline'})` : p.method,
+    method: p.provider === 'OFFLINE' ? `Paid at counter (${offlineMethodLabel(p.method)})` : p.provider === 'DEMO' ? `Test payment (${demoMethodLabel(p.method)}) · no money received` : p.method,
     providerPaymentId: p.provider_payment_id,
     createdAt: p.created_at.toISOString(),
     capturedAt: p.captured_at?.toISOString() ?? null,
@@ -58,7 +59,7 @@ export async function toBookings(db: Db, rows: BookingRow[], settings: Settings,
     const myRefunds = refunds.filter((x) => x.booking_id === r.id);
     const paid = myPayments.filter((p) => p.status === 'CAPTURED').reduce((s, p) => s + p.amount_paise, 0) - myRefunds.filter((x) => x.status !== 'FAILED').reduce((s, x) => s + x.amount_paise, 0);
     const preview = cancellationPreview(r, paid, settings, now);
-    const canPay = r.status === 'APPROVED' && config.paymentsEnabled && Boolean(r.payment_expires_at && r.payment_expires_at.getTime() > now.getTime());
+    const canPay = r.status === 'APPROVED' && (config.paymentsEnabled || config.demoPayments) && Boolean(r.payment_expires_at && r.payment_expires_at.getTime() > now.getTime());
     return {
       id: r.id,
       reference: r.reference,

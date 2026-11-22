@@ -47,6 +47,8 @@ const schema = z.object({
   RAZORPAY_WEBHOOK_SECRET: optional,
   /** Only overridden by automated tests. */
   RAZORPAY_API_BASE: z.string().default('https://api.razorpay.com'),
+  /** Development only: a clearly labelled test checkout (no money moves) while Razorpay keys are not set. */
+  DEMO_PAYMENTS: z.enum(['true', 'false']).default('false'),
 
   /** Google sign-in: OAuth client ids from Google Cloud Console. Any that are set are accepted as token audiences. */
   GOOGLE_WEB_CLIENT_ID: optional,
@@ -81,6 +83,8 @@ export type Config = z.infer<typeof schema> & {
   isProduction: boolean;
   isTest: boolean;
   paymentsEnabled: boolean;
+  /** Test checkout instead of Razorpay. Never in production, and off as soon as real keys are set. */
+  demoPayments: boolean;
   assistantEnabled: boolean;
   googleClientIds: string[];
   googleSignInEnabled: boolean;
@@ -103,6 +107,7 @@ function load(): Config {
     isProduction: env.NODE_ENV === 'production',
     isTest: env.NODE_ENV === 'test',
     paymentsEnabled: Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
+    demoPayments: env.DEMO_PAYMENTS === 'true' && env.NODE_ENV !== 'production' && !(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
     assistantEnabled: Boolean(env.GEMINI_API_KEY),
     googleClientIds: [env.GOOGLE_WEB_CLIENT_ID, env.GOOGLE_ANDROID_CLIENT_ID, env.GOOGLE_IOS_CLIENT_ID].filter((v): v is string => Boolean(v)),
     googleSignInEnabled: Boolean(env.GOOGLE_WEB_CLIENT_ID || env.GOOGLE_ANDROID_CLIENT_ID || env.GOOGLE_IOS_CLIENT_ID),
@@ -121,6 +126,7 @@ function load(): Config {
     if (env.EMAIL_PROVIDER === 'console') fatal.push('EMAIL_PROVIDER=console is not allowed in production.');
     if (env.SMS_PROVIDER === 'msg91' && !(env.MSG91_AUTH_KEY && env.MSG91_OTP_TEMPLATE_ID)) fatal.push('MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID are required.');
     if (env.EMAIL_PROVIDER === 'resend' && !(env.RESEND_API_KEY && env.EMAIL_FROM)) fatal.push('RESEND_API_KEY and EMAIL_FROM are required.');
+    if (env.DEMO_PAYMENTS === 'true') fatal.push('DEMO_PAYMENTS (test checkout, no money moves) is not allowed in production.');
     if (config.paymentsEnabled && !env.RAZORPAY_WEBHOOK_SECRET) fatal.push('RAZORPAY_WEBHOOK_SECRET is required when Razorpay is enabled.');
     if (env.RAZORPAY_API_BASE !== 'https://api.razorpay.com') fatal.push('RAZORPAY_API_BASE must not be overridden in production.');
     if (env.GOOGLE_JWKS_URL !== 'https://www.googleapis.com/oauth2/v3/certs') fatal.push('GOOGLE_JWKS_URL must not be overridden in production.');

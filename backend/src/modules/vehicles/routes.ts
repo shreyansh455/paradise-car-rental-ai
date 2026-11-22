@@ -40,6 +40,7 @@ catalogRouter.get('/config', async (_req, res) => {
       `Cancellation is not possible after pickup.`,
     depositPolicy: 'The refundable security deposit is collected with your payment and returned to the original payment method after the car is returned, minus any documented damage, fuel or traffic fine charges.',
     paymentsEnabled: config.paymentsEnabled,
+    demoPayments: config.demoPayments,
     razorpayKeyId: config.RAZORPAY_KEY_ID ?? null,
     assistantEnabled: config.assistantEnabled,
     signIn: {

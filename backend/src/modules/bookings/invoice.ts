@@ -1,4 +1,4 @@
-import { formatIst, formatRupees } from '../../lib/format.ts';
+import { demoMethodLabel, formatIst, formatRupees, offlineMethodLabel } from '../../lib/format.ts';
 import type { BookingRow } from './service.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -58,7 +58,7 @@ export function renderInvoice(
   ${refunds.length ? row('Net amount', formatRupees(paid - refunded), true) : ''}
 </table>
 <table>
-  ${payments.map((p) => row(`Payment ${p.provider === 'OFFLINE' ? `at counter (${p.method ?? 'offline'})` : `online${p.method ? ` (${p.method})` : ''}`}${p.provider_payment_id ? ` · ${p.provider_payment_id}` : ''}`, formatRupees(p.amount_paise))).join('')}
+  ${payments.map((p) => row(`Payment ${p.provider === 'OFFLINE' ? `at counter (${offlineMethodLabel(p.method)})` : p.provider === 'DEMO' ? `TEST payment (${demoMethodLabel(p.method)}), no money received` : `online${p.method ? ` (${p.method})` : ''}`}${p.provider_payment_id ? ` · ${p.provider_payment_id}` : ''}`, formatRupees(p.amount_paise))).join('')}
 </table>
 <footer>The security deposit is refunded after the car is returned, minus any documented charges. This document was generated electronically.</footer>
 </body></html>`;

@@ -25,6 +25,7 @@ import { haptic } from '@/lib/haptics';
 import { enter } from '@/lib/motion';
 import { choosePhoto } from '@/lib/pickPhoto';
 import { STATUS } from '@/lib/status';
+import { MAX_CONTENT, useLayout } from '@/lib/layout';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { ExpenseCategory, FleetUnitDetail, OdometerReading, ServiceType, UnitBookingHistory } from '@shared/api-types';
@@ -37,8 +38,9 @@ const paise = (rupeesText: string | undefined) => Math.round(Number(rupeesText |
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: 'accent' | 'danger' | 'success' }) {
   const c = useTheme();
+  const { wide } = useLayout();
   return (
-    <View style={[styles.stat, { backgroundColor: c.surface, borderColor: c.border }]}>
+    <View style={[styles.stat, { backgroundColor: c.surface, borderColor: c.border }, wide && { flexBasis: '23%' }]}>
       <Text variant="caption" tone="tertiary" numberOfLines={1}>
         {label}
       </Text>
@@ -342,7 +344,7 @@ export default function AdminCar() {
           </View>
         </View>
 
-        <View style={{ paddingHorizontal: space.lg, gap: space.lg, marginTop: -space.xxl }}>
+        <View style={{ paddingHorizontal: space.lg, gap: space.lg, marginTop: -space.xxl, width: '100%', maxWidth: MAX_CONTENT, alignSelf: 'center' }}>
           {u && st ? (
             <Animated.View entering={enter(0)} style={{ gap: space.xs }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>

@@ -507,3 +507,199 @@ A frame every 16.7 ms is 60 fps. No measurement was taken before the fix (the ph
 **Not verified:** the gestures by hand, because automated swipes are blocked while a picture-in-picture window is open. The owner will try them.
 
 **How to cancel:** revert `Sheet.tsx`, delete `SwipeRow.tsx`, and remove its use in `admin/(tabs)/bookings.tsx` and the parallax block in `admin/car/[id].tsx`.
+
+## T-36 · 21 Nov 2026 · S-17 · Assistant changes by voice or text (D-026)
+
+**Backend:** **103/103** pass. `admin-fleet.test.ts` has 6 new tests:
+- **Propose, then confirm:** a proposal changes nothing; "haan" applies it, and the audit entry has `via: assistant`. A second "haan" has nothing left to confirm.
+- **Several changes in one sentence:** price +10% and a deposit, confirmed with the button.
+- **Hindi:** "थार रॉक्स का किराया 200 कम करो" gives a proposal, and "नहीं" cancels it.
+- **Asking back:** an ambiguous Scorpio, a missing amount, a missing end date, below the ₹100 minimum; a question is not taken as a change.
+- **Records:** a service at 42,000 km for ₹3,500 and insurance of ₹12,000 are applied. Creta goes into maintenance (state MAINTENANCE) and back out.
+- **Stale proposal:** a value changed after the proposal, so nothing is applied; the deposit change is rolled back too.
+- **Permission:** staff without `vehicles:manage` are refused and can't confirm someone else's proposal (403).
+- The Hinglish example "Thar Roxx ka price 500 kam kardo" is detected as Hinglish.
+
+**Web admin, headless Chrome:** "Thar Roxx ka price 500 kam kardo aur Swift ka deposit 3000 kar do" showed a card with Thar Roxx ₹6,000 → ₹5,500 and Swift deposit ₹2,000 → ₹3,000. Cancel replied "Cancel kar diya. Kuch nahi badla." No console errors; the build is clean.
+
+**Phone (Pixel 4a):** the assistant suggestion "Thar Roxx ka price 500 kam kardo" showed the proposal card (₹6,000 → ₹5,500) with Cancel and Confirm. Cancel left the price at ₹6,000 in the dev database. tsc, lint and jest 17/17 pass.
+
+**Not tested on the phone:** confirming by voice. It needs a person speaking; the same path is covered by the API test using the text "haan".
+
+## T-37 · 21 Nov 2026 · S-17 · Foldable phones (Galaxy Z Fold) and large screens
+
+**Owner request:** optimise for the Samsung Fold. No Fold device was available, and the model's exact specs were not verified.
+
+**Approach:** Android window size classes, read live so folding and unfolding re-lay out without a restart. The activity already handles `screenSize|smallestScreenSize|screenLayout` itself.
+
+| Size class | Width | Fold screen |
+|---|---|---|
+| Compact | < 600 dp | Cover screen; unchanged |
+| Medium | 600–839 dp | Inner screen, portrait |
+| Expanded | ≥ 840 dp | Inner screen, landscape |
+
+**Changes:**
+- `useLayout()` hook (`src/lib/layout.ts`).
+- **`Screen`:** centred content, capped at 1000 dp, and 560 dp for forms via `narrow` (sign-in, sign-up, verify, forgot, staff sign-in, profile, passwords).
+- **Tab bar:** a centred pill, at most about 560 dp wide.
+- **`Sheet`:** live window size (it had a fixed start-up height), capped at 640 dp and centred.
+- **Lists:** two columns on wide screens for Explore cars, Trips and admin Bookings (FlashList `numColumns`, re-created on fold), and for admin Fleet cards.
+- **Grids:** four stats per row on the admin car profile and the Insights tiles.
+- **Content caps:** the assistant at 760 dp; the admin car and customer car pages at 1000 dp.
+- On fleet cards, "Net (lifetime)" is now "Net" so it fits on one line.
+
+**Orientation:** the app stays portrait-locked on phones. On screens ≥ 600 dp, Android 16 ignores portrait locks, so a Fold's inner screen can rotate and the layouts above apply.
+
+**Tests:**
+- tsc, lint and jest 17/17 pass.
+- **On the Pixel 4a, simulated wide screen** (`wm density 220`, about 785 dp, like a Fold inner screen in portrait), then restored with `wm density reset` (420):
+  - Today fits through the leaders, with every 12-month chart label readable and a centred tab pill.
+  - The Fleet tab shows two columns of 14 cars.
+  - The car profile shows four stats per row.
+  - Bookings is fine.
+  - Screenshots: `scratchpad/fold-*.png`.
+
+**Not tested:**
+- A real Fold, including the fold/unfold moment and the cover screen's exact size.
+- The expanded landscape class (≥ 840 dp).
+
+## T-38 · 21 Nov 2026 · S-17 · Walk-in booking: bigger car picker, document photos, new layout
+
+**Tool:** node:test (API), tsc, expo lint and jest (app), and the Pixel 4a over wireless adb (screenshots; production-mode JS).
+
+**Automated:**
+- API `npm test`: **104/104**. The new test `counter staff can add the customer licence / Aadhaar photos to a walk-in booking` (`admin-fleet.test.ts`) covers:
+  - upload; verified for a walk-in;
+  - a re-take replaces the previous photo;
+  - the photo appears on the booking and is served to staff as `image/jpeg`;
+  - a wrong type gives 400 and a non-image is rejected;
+  - a customer gets 403;
+  - 3 audit entries.
+- App: tsc clean, lint clean, jest 17/17.
+
+**On the phone:**
+- **Car list:** big car cards (photo, name, specs, price), "14 of 14 free for these dates" (the old screen showed 12 of 14).
+- **Choosing a car:** the list collapses to the chosen car with "Change". Steps 1 and 2 turn into ticks.
+- **Live total:** the footer shows "Swift VXI (Manual) · 1 day · ₹5,084.05, incl. ₹2,000 refundable deposit".
+- **Documents:**
+  - 4 dashed card-shaped slots marked required.
+  - Tapping one asks "Choose photo / Take photo"; a gallery photo fills the slot with a tick and label, and the count updates (2 of 4, 3 of 4).
+  - Tapping a filled slot offers Remove / Retake.
+
+**Not tested on the phone:**
+- Creating a booking and uploading the photos for real. That was avoided to keep test bookings out of the owner's database; the API test covers the upload.
+- The "Add document" buttons on the booking page.
+- The corrected documents hint text, which was fixed after the screenshots.
+
+## T-39 · 21 Nov 2026 · S-17 · Payment options: bank transfer at the counter; online UPI/cards/net banking status
+
+**Tool:** node:test (API), tsc and expo lint (app).
+
+**Automated:**
+- API `npm test`: **105/105**.
+- The new test `a walk-in paid by bank transfer is confirmed and shows the method in words` checks three things:
+  - a `BANK_TRANSFER` payment is captured and the booking is confirmed;
+  - the payment reads "Paid at counter (bank transfer)";
+  - an unknown method (`CHEQUE`) gets 400.
+- App: tsc and lint clean.
+
+**Online payments (customer app):** Razorpay Checkout (UPI, cards, net banking, wallets) is built.
+- `react-native-razorpay` is autolinked into the installed debug APK (`PackageList.java`).
+- It is switched off because `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are empty in `backend/.env`.
+- **Not tested end to end:** this needs the owner's Razorpay keys.
+
+**Not tested on the phone:** the "Bank transfer" chip, which needs an app reload.
+
+## T-40 · 21 Nov 2026 · S-17 · Temporary test checkout (D-027)
+
+**Tool:** node:test (API), tsc, expo lint and jest (app), and a Metro production bundle request.
+
+**Automated:**
+- **API `npm test`: 108/108.** The new `test/demo-payments.test.ts` (3 tests) covers:
+  - the config flag, and that payment is refused before approval;
+  - a simulated failure leaves the booking APPROVED;
+  - a success makes it CONFIRMED, with provider `DEMO`, the label "Test payment (UPI) · no money received", and an invoice "TEST payment" line;
+  - paying twice gets 409;
+  - another customer gets 404, and an unknown method gets 400;
+  - net banking works;
+  - a cancellation refund is settled at once (`demo_rfnd_…`).
+- **App:** tsc and lint clean; jest 17/17.
+- **Bundle:** the Metro production bundle (`platform=android, dev=false`) builds (200, 7.9 MB) and contains the test checkout.
+
+**Local API:** restarted with `DEMO_PAYMENTS=true`. `/v1/config` shows `demoPayments: true` and `paymentsEnabled: false`; migration 006 is applied.
+
+**Not tested on the phone:** the checkout sheet itself (QR, card, net banking). It needs a customer account with an approved booking; the owner was signed in as admin and using the phone.
+
+## T-41 · 21 Nov 2026 · S-17 · Logo, glass tab bar, booking pass (Parallax ticket)
+
+**Tools:** the Pixel 4a (Android 11) over wireless adb (screenshots, `dumpsys gfxinfo`, logcat), headless Chrome (website), and tsc, expo lint, jest and `vite build`.
+
+**Logo:**
+- New debug APK built (`gradlew assembleDebug --max-workers=2`) and installed.
+- The launcher shows the new round icon. The splash shows the logo, but Android 11 cropped the ends of "PARADISE". Fixed in the asset (logo at 78% of the splash image); **this takes effect only in the next native build.**
+- Website header and web admin sign-in checked in headless Chrome. The favicon is served (200). `vite build` is clean.
+
+**Bug found and fixed:** the tab transition used Reanimated's `Easing.bezier`, which isn't a plain function. React Navigation's tab view (RN Animated) crashed with "TypeError: Object is not a function" and the app showed a black screen. It now uses React Native's `Easing`.
+
+**Tab bar, measured on the Pixel 4a** (YouTube PiP playing during all runs, so the absolute numbers are noisy):
+
+| Run | Janky frames |
+|---|---|
+| Scrolling Home, bar blur on | 9.9% |
+| Scrolling Home, bar blur off | 9.3% (no difference) |
+| Switching tabs: old default `shift` transition | 34.3% |
+| Switching tabs: first version (layout-animated pill, scale transition), blur off | 41.7% |
+| Switching tabs: first version, blur on | 63.7% |
+| Switching tabs: final version (transform-only pill, translate and fade 220 ms), blur off | 20.3% |
+| Switching tabs: final version, blur on | 34.5% (same as before the change, now with real blur) |
+
+**Glass:** a white card behind the bar now shows through as a blurred glow. The bar used to be almost opaque because the blur tint and our tint stacked.
+
+**Booking pass:**
+- To check it without creating bookings in the owner's database, the pass was shown on a cancelled booking for one run, then reverted.
+- It renders: car photo, brand, name, date, time and city, "No. 100004", and the idle float tilt.
+- **Not verified on the phone:** the flip and drag. The owner started using the phone mid-test, so testing stopped.
+- tsc, lint and jest 17/17 pass after the revert.
+
+## T-42 · 21 Nov 2026 · S-17 · OTP code component (website and app)
+
+**Tools:** headless Google Chrome through the DevTools protocol (website, real API), and tsc, expo lint, jest and the Metro production bundle (app).
+
+**Website:**
+- **New test `PARADISE-WEB/e2e/otp-code.e2e.mjs`: 10/10 on the 3rd run.**
+  - It signs in as the development test account and records the boxes every 30 ms inside the page.
+  - It checks: six empty boxes with gaps; typed digits appear; a wrong code shows the error, tints the boxes red, shakes the row and clears the digits; the right code closes the gaps into one pill (min gap 0), turns green with "Verified", then signs in.
+  - **Runs 1–2:**
+    - Run 1: 5/10. The test checked too late, and the merged pill showed seams where the see-through boxes overlapped.
+    - Fix: the boxes now meet edge to edge on whole pixels, and their outlines fade out as they join. The test now samples inside the page.
+    - Run 2: 10/10, though a screenshot still showed faint lines from sub-pixel overlap. That was fixed before run 3, and the screenshot is now clean.
+- **Existing `signin.e2e.mjs`: 20/20.** Its code helper was updated for the single code input. It covers phone sign-up with a wrong code, register, forgot password and the email code.
+- `vite build` is clean.
+
+**App:**
+- tsc and lint are clean, jest 17/17, and the production bundle builds (200, 7.9 MB).
+- **Not checked on the phone:** that needs signing the owner out, and the owner was using the phone.
+
+## T-43 · 21 Nov 2026 · S-17 · Slide to pay (Kokonut UI "Slide to Confirm", rebuilt for React Native)
+
+**Tools:** the Pixel 4a over wireless adb (`input swipe`/`tap`, screenshots, logcat), plus tsc, expo lint and jest.
+
+**Setup:** a demo copy of the control was shown on a cancelled booking for the test, then removed. Its first confirm failed on purpose and its second succeeded, and it reset after 2.6 s.
+
+**Found and fixed:**
+1. **Drag cancelled itself.** Starting a drag set the phase to "dragging", which turned the gesture's `enabled` off and cancelled the drag (seen in logcat: activate, then finalize canceled). Gestures now stay enabled while dragging.
+2. **Clipped checkmark.** The done checkmark was cut off inside an entering-animation wrapper. Arrow, spinner and check now share one spot and cross-fade (200 ms; the check scales 0.5 → 1), as in the original.
+3. **Ink started inset.** On Android 11 the ink began at the end of the track's round cap, because the clipped window wasn't moved while its content was. The ink is now a left-anchored window whose width follows the thumb.
+
+**Verified on the phone, after the fixes:**
+- A tap nudges the thumb.
+- A half drag springs back.
+- A full drag gives the gold flood, "Paying…" and a spinner.
+- A failed confirm springs back to the start.
+- The next full drag gives "Paid · booking confirmed" in green with a check.
+- It rewinds after the reset time.
+- Mid-drag, the gold ink follows the thumb and the grey label fades.
+
+**Checks:** tsc and lint are clean; jest 17/17.
+
+**Not verified:** the two real payment uses (Razorpay "Slide to pay", and the test checkout sheet) with a real approved booking. Code paths: `pay()` and `payBySlide()` now reject on cancel or failure, so the thumb returns.

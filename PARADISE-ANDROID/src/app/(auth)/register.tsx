@@ -46,7 +46,7 @@ export default function Register() {
   };
 
   return (
-    <Screen back footer={<Button label="Verify mobile number" iconRight="arrow-forward" onPress={submit} loading={loading} />}>
+    <Screen narrow back footer={<Button label="Verify mobile number" iconRight="arrow-forward" onPress={submit} loading={loading} />}>
       <AuthHero title="Create your account" subtitle="Four details, then we verify your mobile number with a code." />
       <Field label="Full name (as on licence)" icon="person-outline" value={form.name} onChangeText={set('name')} autoComplete="name" textContentType="name" autoCapitalize="words" returnKeyType="next" error={errors.name} />
       <Field label="Email" icon="mail-outline" value={form.email} onChangeText={set('email')} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" returnKeyType="next" error={errors.email} />

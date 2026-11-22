@@ -25,8 +25,12 @@ const TargetContext = createContext<GlassTargetRef | null>(null);
  */
 export const REAL_BLUR = Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 31);
 
-export function GlassTarget({ targetRef, children, style }: { targetRef: GlassTargetRef; children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  if (!REAL_BLUR) {
+/**
+ * `blur="always"`: also a real blur source on Android 11 and older, for one small glass surface (the tab bar).
+ * Blurring a bar-sized strip is cheap there; it was full-width headers and sheets that made scrolling stutter.
+ */
+export function GlassTarget({ targetRef, children, style, blur = 'auto' }: { targetRef: GlassTargetRef; children: ReactNode; style?: StyleProp<ViewStyle>; blur?: 'auto' | 'always' }) {
+  if (!REAL_BLUR && blur !== 'always') {
     return (
       <View ref={targetRef} style={[{ flex: 1 }, style]} collapsable={false}>
         {children}
@@ -56,16 +60,20 @@ interface GlassProps {
   target?: GlassTargetRef;
   /** Thinner tint, for small controls over photos. */
   clear?: boolean;
+  /** 'always': real blur even on Android 11 and older (only for small surfaces over a `blur="always"` target). */
+  blur?: 'auto' | 'always';
+  /** Tint override (e.g. a lighter wash so more of the blurred content shows through). */
+  tintColor?: string;
 }
 
-export function Glass({ children, style, radius = 28, intensity = 60, target, clear }: GlassProps) {
+export function Glass({ children, style, radius = 28, intensity = 60, target, clear, blur = 'auto', tintColor }: GlassProps) {
   const c = useTheme();
   const scoped = useContext(TargetContext);
   const blurTarget = target ?? scoped ?? undefined;
   const dark = c.scheme === 'dark';
   // With no blur behind it (Android without a target), use a denser tint so text stays readable.
-  const canBlur = REAL_BLUR && (Platform.OS === 'ios' || Boolean(blurTarget));
-  const tint = clear ? (dark ? 'rgba(18,18,22,0.28)' : 'rgba(255,255,255,0.30)') : canBlur ? (dark ? 'rgba(20,20,24,0.4)' : 'rgba(255,255,255,0.55)') : c.glass;
+  const canBlur = (REAL_BLUR || (blur === 'always' && Platform.OS === 'android')) && (Platform.OS === 'ios' || Boolean(blurTarget));
+  const tint = tintColor && canBlur ? tintColor : clear ? (dark ? 'rgba(18,18,22,0.28)' : 'rgba(255,255,255,0.30)') : canBlur ? (dark ? 'rgba(20,20,24,0.4)' : 'rgba(255,255,255,0.55)') : c.glass;
 
   return (
     <View style={[{ borderRadius: radius, overflow: 'hidden' }, style]}>

@@ -37,7 +37,7 @@ export default function CompleteProfile() {
   };
 
   return (
-    <Screen footer={<Button label="Continue" onPress={save} loading={update.isPending} />}>
+    <Screen narrow footer={<Button label="Continue" onPress={save} loading={update.isPending} />}>
       <View style={{ gap: space.sm, marginTop: space.xl }}>
         <Text variant="hero">Welcome to Paradise</Text>
         <Text tone="secondary">A few details so your bookings are ready to go.</Text>

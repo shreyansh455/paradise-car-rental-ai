@@ -7,7 +7,7 @@ import { errorText, navigate } from '../lib';
 
 /**
  * Paradise Assistant: an original glowing-orb voice assistant for the web admin.
- * Answers come only from POST /v1/staff/assistant (read-only, database figures). Voice uses the browser's
+ * Answers come only from POST /v1/staff/assistant (database figures; changes are proposals the admin confirms). Voice uses the browser's
  * Web Speech API when available (recognition: Chrome/Edge/Safari; speech: all modern browsers); typing always works.
  */
 
@@ -98,7 +98,7 @@ interface Turn {
   error?: string;
 }
 
-const STARTERS = ["Show today's revenue", 'Kaunsi car sabse zyada profit de rahi hai?', 'Show vehicles due for servicing', 'Show bookings with highest kilometres driven', 'आज की कमाई बताओ'];
+const STARTERS = ["Show today's revenue", 'Thar Roxx ka price 500 kam kardo', 'Kaunsi car sabse zyada profit de rahi hai?', 'Show vehicles due for servicing', 'Swift ka insurance 12000 add karo', 'आज की कमाई बताओ'];
 
 function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: () => void; full?: boolean }) {
   const [state, setState] = useState<OrbState>('idle');
@@ -108,6 +108,8 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
   const [voiceLang, setVoiceLang] = useState<'en-IN' | 'hi-IN'>('en-IN');
   const [speak, setSpeak] = useState(true);
   const [micError, setMicError] = useState<string | null>(null);
+  // Proposals already confirmed or cancelled (their buttons are replaced by the outcome).
+  const [decided, setDecided] = useState<Record<string, 'confirmed' | 'cancelled'>>({});
   const level = useRef(0);
   const rec = useRef<Recognition | null>(null);
   const audio = useRef<{ stream: MediaStream; ctx: AudioContext; raf: number } | null>(null);
@@ -136,6 +138,49 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
     [stopAudio],
   );
 
+  const say = useCallback(
+    (a: AdminAssistantResponse) => {
+      if (speak && window.speechSynthesis && a.speech) {
+        const u = new SpeechSynthesisUtterance(a.speech);
+        const v = pickVoice(a.language);
+        if (v) u.voice = v;
+        u.lang = v?.lang ?? (a.language === 'en' ? 'en-IN' : 'hi-IN');
+        u.rate = 1.02;
+        u.onstart = () => setState('speaking');
+        u.onend = () => setState('idle');
+        u.onerror = () => setState('idle');
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+        setTimeout(() => setState((st) => (st === 'processing' ? 'idle' : st)), 1500);
+      } else setState('idle');
+    },
+    [speak],
+  );
+
+  /** Confirm or cancel the changes the assistant proposed. Nothing changes until Confirm. */
+  const decide = useCallback(
+    async (p: NonNullable<AdminAssistantResponse['proposal']>, language: AdminAssistantResponse['language'], choice: 'confirm' | 'cancel') => {
+      window.speechSynthesis?.cancel();
+      setDecided((d) => ({ ...d, [p.id]: choice === 'confirm' ? 'confirmed' : 'cancelled' }));
+      const label = choice === 'confirm' ? (language === 'en' ? 'Confirm' : 'Haan, kar do') : language === 'en' ? 'Cancel' : 'Nahi';
+      setTurns((t) => [...t, { q: label }]);
+      setState('processing');
+      try {
+        const a =
+          choice === 'confirm'
+            ? await post<AdminAssistantResponse>(`/v1/staff/assistant/proposals/${p.id}/confirm`, { language })
+            : (await post(`/v1/staff/assistant/proposals/${p.id}/cancel`, {}),
+              { intent: 'CANCELLED', language, reply: language === 'hi' ? 'रद्द कर दिया। कुछ नहीं बदला।' : language === 'hinglish' ? 'Cancel kar diya. Kuch nahi badla.' : 'Cancelled. Nothing was changed.', speech: '', suggestions: [] } as AdminAssistantResponse);
+        setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, a } : x)));
+        say(a);
+      } catch (e) {
+        setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, error: errorText(e) } : x)));
+        setState('idle');
+      }
+    },
+    [say],
+  );
+
   const ask = useCallback(
     async (message: string) => {
       const q = message.trim();
@@ -146,27 +191,24 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
       setTurns((t) => [...t, { q }]);
       try {
         const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId });
-        setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, a } : x)));
-        if (speak && window.speechSynthesis) {
-          const u = new SpeechSynthesisUtterance(a.speech);
-          const v = pickVoice(a.language);
-          if (v) u.voice = v;
-          u.lang = v?.lang ?? (a.language === 'en' ? 'en-IN' : 'hi-IN');
-          u.rate = 1.02;
-          u.onstart = () => setState('speaking');
-          u.onend = () => setState('idle');
-          u.onerror = () => setState('idle');
-          window.speechSynthesis.cancel();
-          window.speechSynthesis.speak(u);
-          // Some browsers never fire onstart without a voice; fall back to idle.
-          setTimeout(() => setState((s) => (s === 'processing' ? 'idle' : s)), 1500);
-        } else setState('idle');
+        setTurns((t) => {
+          // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.
+          if (a.intent === 'EXECUTED' || a.intent === 'CANCELLED' || a.intent === 'PROPOSAL') {
+            setDecided((d) => {
+              const next = { ...d };
+              for (const x of t) if (x.a?.proposal && !next[x.a.proposal.id]) next[x.a.proposal.id] = a.intent === 'EXECUTED' ? 'confirmed' : 'cancelled';
+              return next;
+            });
+          }
+          return t.map((x, i) => (i === t.length - 1 ? { ...x, a } : x));
+        });
+        say(a);
       } catch (e) {
         setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, error: errorText(e) } : x)));
         setState('idle');
       }
     },
-    [unitId, speak],
+    [unitId, say],
   );
 
   async function listen() {
@@ -267,7 +309,37 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
               <div className="bubble bubble-a glass">
                 <p>{t.a.reply}</p>
                 {t.a.period ? <div className="muted small">{t.a.period.from === t.a.period.to ? t.a.period.from : `${t.a.period.from} → ${t.a.period.to}`}</div> : null}
-                {t.a.rows?.length ? (
+                {t.a.proposal ? (
+                  <div className="proposal">
+                    {t.a.proposal.actions.map((p, j) => (
+                      <div key={j} className="proposal-item">
+                        <div className="strong">{p.car}</div>
+                        <div className="muted small">{p.label}</div>
+                        <div className="num">
+                          {p.before ? (
+                            <>
+                              <s className="muted">{p.before}</s> → {' '}
+                            </>
+                          ) : null}
+                          <span className="strong gold-text">{p.after}</span>
+                        </div>
+                      </div>
+                    ))}
+                    {decided[t.a.proposal.id] ? (
+                      <div className={`small strong ${decided[t.a.proposal.id] === 'confirmed' ? 'good-text' : 'muted'}`}>{decided[t.a.proposal.id] === 'confirmed' ? 'Confirmed' : 'Cancelled'}</div>
+                    ) : (
+                      <div className="row gap-xs">
+                        <button className="btn btn-secondary" onClick={() => void decide(t.a!.proposal!, t.a!.language, 'cancel')}>
+                          Cancel
+                        </button>
+                        <button className="btn btn-primary grow" onClick={() => void decide(t.a!.proposal!, t.a!.language, 'confirm')}>
+                          Confirm changes
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+                {!t.a.proposal && t.a.rows?.length ? (
                   <div className="asst-rows">
                     {t.a.rows.map((r, j) => (
                       <button
@@ -327,7 +399,7 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
         </button>
       </form>
       </GoldBeam>
-      <p className="muted tiny center">Reads your live data only. It never changes bookings, money or cars.</p>
+      <p className="muted tiny center">Answers from your live data. Changes to prices, deposits, services, expenses and maintenance happen only after you confirm.</p>
     </div>
   );
 }

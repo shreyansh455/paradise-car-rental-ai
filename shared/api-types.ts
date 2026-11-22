@@ -421,6 +421,8 @@ export interface PublicConfig {
   cancellationPolicy: string;
   depositPolicy: string;
   paymentsEnabled: boolean;
+  /** TEMPORARY (development only): a labelled test checkout is available instead of Razorpay. No money moves. */
+  demoPayments: boolean;
   razorpayKeyId: string | null;
   assistantEnabled: boolean;
   /** Which sign-in methods the apps should offer. */
@@ -751,7 +753,36 @@ export type AdminAssistantIntent =
   | 'OVERDUE_RETURNS'
   | 'TODAY_SCHEDULE'
   | 'WRITE_REFUSED'
+  /** A change was understood and is waiting for the admin to confirm it. */
+  | 'PROPOSAL'
+  /** The admin confirmed and the changes were applied. */
+  | 'EXECUTED'
+  | 'CANCELLED'
+  /** The request was a change, but something is missing (which car, how much, until when). */
+  | 'CLARIFY'
   | 'HELP';
+
+export type AssistantActionKind = 'SET_PRICE' | 'SET_DEPOSIT' | 'SET_SERVICE_INTERVAL' | 'RECORD_SERVICE' | 'ADD_EXPENSE' | 'START_MAINTENANCE' | 'END_MAINTENANCE' | 'SET_STATUS' | 'SET_REGISTRATION';
+
+/** One change in a proposal, as shown to the admin before confirming. */
+export interface AssistantProposalAction {
+  kind: AssistantActionKind;
+  /** The car it applies to. */
+  car: string;
+  /** e.g. "Daily price". */
+  label: string;
+  /** Current value, or null when the change adds a new record. */
+  before: string | null;
+  /** New value. */
+  after: string;
+}
+
+/** Changes the assistant will make only after the admin confirms (button or "haan / yes / confirm"). */
+export interface AssistantProposal {
+  id: string;
+  actions: AssistantProposalAction[];
+  expiresAt: string;
+}
 
 export interface AdminAssistantRequest {
   message: string;
@@ -771,8 +802,13 @@ export interface AdminAssistantResponse {
   rows?: { title: string; subtitle?: string; value?: string; unitId?: string; bookingId?: string }[];
   /** Period the figures cover, when relevant. */
   period?: { from: string; to: string; label: string };
+  /** Present when the message asked for changes: nothing has changed yet. */
+  proposal?: AssistantProposal;
   suggestions: string[];
 }
+
+/** Ways a customer can pay at the counter (bank transfer = NEFT/IMPS/RTGS into Paradise's account). */
+export type OfflinePaymentMethod = 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER';
 
 export interface ManualBookingBody {
   vehicleId: string;
@@ -782,6 +818,6 @@ export interface ManualBookingBody {
   channel: Exclude<BookingChannel, 'APP' | 'WEB'>;
   customer: BookingCustomerDetails;
   /** Set when payment was collected at the counter (cash/UPI/card). */
-  offlinePayment?: { method: 'CASH' | 'UPI' | 'CARD'; reference: string };
+  offlinePayment?: { method: OfflinePaymentMethod; reference: string };
   note?: string;
 }

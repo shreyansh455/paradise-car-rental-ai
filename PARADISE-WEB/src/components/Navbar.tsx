@@ -12,36 +12,6 @@ interface NavbarProps {
   toggleTheme: () => void;
 }
 
-const ParadiseEmblem = ({ className = "w-8 h-8" }: { className?: string }) => (
-  <svg viewBox="0 0 100 100" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="emblem-gold" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#FFFFFF" />
-        <stop offset="30%" stopColor="#F59E0B" />
-        <stop offset="100%" stopColor="#B45309" />
-      </linearGradient>
-      <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-        <feGaussianBlur stdDeviation="2" result="blur" />
-        <feComposite in="SourceGraphic" in2="blur" operator="over" />
-      </filter>
-    </defs>
-    <path 
-      d="M50 5L15 20V45C15 65 30 85 50 95C70 85 85 65 85 45V20L50 5Z" 
-      fill="url(#emblem-gold)" 
-      className="opacity-10"
-    />
-    <path 
-      d="M42 25C42 25 68 25 68 42C68 59 42 59 42 59V75M42 25V59M42 25L52 35M42 42L50 48" 
-      stroke="url(#emblem-gold)" 
-      strokeWidth="7" 
-      strokeLinecap="round" 
-      strokeLinejoin="round"
-      filter="url(#glow)"
-    />
-    <circle cx="50" cy="50" r="42" stroke="url(#emblem-gold)" strokeWidth="1" strokeDasharray="4 4" className="opacity-30" />
-  </svg>
-);
-
 const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnouncement, theme, toggleTheme }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -114,8 +84,8 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
         >
           <div className="relative">
             <div className="absolute inset-0 bg-amber-500/20 blur-xl rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>
-            <div className="w-9 h-9 md:w-11 md:h-11 flex items-center justify-center rounded-xl mr-3 md:mr-4 border border-[var(--glass-border)] transition-all shadow-2xl relative z-10 bg-[var(--surface-elevated)] group-hover:border-amber-400/50">
-              <ParadiseEmblem className="w-6 h-6 md:w-7 md:h-7 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-500" />
+            <div className="w-9 h-9 md:w-11 md:h-11 flex items-center justify-center rounded-xl mr-3 md:mr-4 border border-[var(--glass-border)] transition-all shadow-2xl relative z-10 bg-[#121215] overflow-hidden group-hover:border-amber-400/50">
+              <img src="/brand/monogram-192.png" alt="" width={44} height={44} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
             </div>
           </div>
           <div className="flex flex-col">

@@ -13,6 +13,7 @@ import { Text } from '@/components/Text';
 import { FLEET_STATE, km, rupeesShort, rupeesSigned } from '@/lib/fleet';
 import { ServiceBar } from '@/components/ServiceBar';
 import { enter } from '@/lib/motion';
+import { useLayout } from '@/lib/layout';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
 import type { FleetUnit } from '@shared/api-types';
@@ -95,7 +96,7 @@ function FleetCard({ u, i }: { u: FleetUnit; i: number }) {
           {u.netEarningsPaise !== null ? (
             <View style={{ flex: 1, alignItems: 'flex-end' }}>
               <Text variant="caption" tone="tertiary">
-                Net (lifetime)
+                Net
               </Text>
               <Text variant="bodyStrong" tone={u.netEarningsPaise < 0 ? 'danger' : 'success'} tabular>
                 {rupeesSigned(u.netEarningsPaise)}
@@ -112,6 +113,7 @@ function FleetCard({ u, i }: { u: FleetUnit; i: number }) {
 export default function AdminFleet() {
   const c = useTheme();
   const fleet = useFleet();
+  const { columns } = useLayout();
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
 
@@ -153,7 +155,13 @@ export default function AdminFleet() {
       ) : fleet.error && !fleet.data ? (
         <ErrorState error={fleet.error} onRetry={() => void fleet.refetch()} />
       ) : list.length ? (
-        list.map((u, i) => <FleetCard key={u.unitId} u={u} i={i} />)
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
+          {list.map((u, i) => (
+            <View key={u.unitId} style={{ width: columns > 1 ? '48.8%' : '100%' }}>
+              <FleetCard u={u} i={i} />
+            </View>
+          ))}
+        </View>
       ) : (
         <EmptyState icon="car-sport-outline" title="No cars here" body={filter === 'service' ? 'Every car is well within its service interval.' : undefined} />
       )}

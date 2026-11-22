@@ -43,7 +43,7 @@ export default function EditProfile() {
   };
 
   return (
-    <Screen back title="Personal details" footer={<Button label="Save" onPress={save} loading={update.isPending} />}>
+    <Screen narrow back title="Personal details" footer={<Button label="Save" onPress={save} loading={update.isPending} />}>
       <Field label="Full name" icon="person-outline" value={form.name} onChangeText={(name) => setForm({ ...form, name })} error={errors.name} />
       <Field label="Mobile number" icon="call-outline" value={prettyPhone(user?.phone)} editable={false} hint="Your sign-in number. Contact support to change it." />
       <Field label="Email" icon="mail-outline" value={form.email} onChangeText={(email) => setForm({ ...form, email })} keyboardType="email-address" autoCapitalize="none" error={errors.email} />

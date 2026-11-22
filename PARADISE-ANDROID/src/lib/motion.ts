@@ -1,3 +1,4 @@
+import { Easing as RNEasing, type Animated } from 'react-native';
 import { Easing, FadeIn, FadeInDown, ReduceMotion, type WithSpringConfig } from 'react-native-reanimated';
 
 /**
@@ -35,3 +36,20 @@ export const enter = (i = 0) =>
 
 /** Plain fade for things that should not move (overlays, images). */
 export const fade = (delay = 0) => FadeIn.duration(320).delay(delay).reduceMotion(rm);
+
+/**
+ * Switching bottom tabs: the new screen glides in a little from the side of the tab you tapped while the old one
+ * slips away the other way, with a quick cross-fade. Runs on the native driver.
+ */
+export const tabTransition = {
+  animation: 'shift' as const,
+  // React Native's Easing (the tab view animates with RN Animated, not Reanimated, whose bezier is not a plain function).
+  transitionSpec: { animation: 'timing' as const, config: { duration: 220, easing: RNEasing.bezier(0.22, 1, 0.36, 1) } },
+  sceneStyleInterpolator: ({ current }: { current: { progress: Animated.Value } }) => ({
+    sceneStyle: {
+      opacity: current.progress.interpolate({ inputRange: [-1, -0.5, 0, 0.5, 1], outputRange: [0, 0.35, 1, 0.35, 0] }),
+      // Translate only: scaling two full screens at once cost frames on mid-range Android phones.
+      transform: [{ translateX: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-24, 0, 24] }) }],
+    },
+  }),
+};

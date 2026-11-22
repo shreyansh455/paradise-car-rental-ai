@@ -3,6 +3,7 @@ import { formatRupees, istDate } from '../../lib/format.ts';
 import { hasPermission, type AuthContext } from '../../lib/http.ts';
 import { analytics } from './analytics.ts';
 import { listFleet, unitDetail } from './fleet.ts';
+import { cancelProposal, confirmationOf, executeProposal, pendingProposal, planChanges, saveProposal } from './assistant-actions.ts';
 import type { AdminAssistantIntent, AdminAssistantResponse, FleetUnit } from '../../../../shared/api-types.ts';
 
 /**
@@ -37,7 +38,7 @@ export function detectLanguage(message: string): Lang {
   const words = message.toLowerCase().match(/[a-z]+/g) ?? [];
   const hits = words.filter((w) => HINGLISH_WORDS.includes(w)).length;
   // Words that only appear in romanised Hindi settle it on their own.
-  const strong = words.some((w) => ['batao', 'btao', 'dikhao', 'karo', 'kijiye', 'kitna', 'kitni', 'kaunsi', 'konsi', 'sabse', 'kamai', 'kharcha', 'gaadi'].includes(w)) || /\bkar\s+do\b/.test(message.toLowerCase());
+  const strong = words.some((w) => ['batao', 'btao', 'dikhao', 'karo', 'kardo', 'karde', 'kijiye', 'kitna', 'kitni', 'kaunsi', 'konsi', 'sabse', 'kamai', 'kharcha', 'gaadi', 'badha', 'badhao', 'ghatao', 'daal', 'daalo', 'haan', 'nahi'].includes(w)) || /\bkar\s+do\b/.test(message.toLowerCase());
   return strong || hits >= 2 || (hits === 1 && words.length <= 3) ? 'hinglish' : 'en';
 }
 
@@ -188,10 +189,67 @@ const carName = (u: { name: string; registrationNumber: string | null }) => (u.r
 
 // ---------------------------------------------------------------- answering
 
-export async function answer(db: Db, auth: AuthContext, input: { message: string; unitId?: string }): Promise<AdminAssistantResponse> {
+/** Reply after the admin confirmed a proposal (button or "haan / yes"). */
+export async function confirmReply(auth: AuthContext, proposalId: string, lang: Lang, ip: string): Promise<AdminAssistantResponse> {
+  try {
+    const done = await executeProposal(auth, proposalId, ip);
+    return {
+      intent: 'EXECUTED',
+      language: lang,
+      reply: L(lang, {
+        en: `Done. ${done.length} ${done.length === 1 ? 'change was' : 'changes were'} saved and recorded in the audit log.`,
+        hi: `हो गया। ${done.length} बदलाव सेव हो गए और ऑडिट लॉग में दर्ज हैं।`,
+        hinglish: `Ho gaya. ${done.length} ${done.length === 1 ? 'change' : 'changes'} save ho gaye aur audit log mein record hain.`,
+      }),
+      speech: L(lang, { en: 'Done. Changes saved.', hi: 'हो गया, बदलाव सेव हो गए।', hinglish: 'Ho gaya, changes save ho gaye.' }),
+      rows: done.map((a) => ({ title: a.car, subtitle: a.label, value: a.before ? `${a.before} → ${a.after}` : a.after })),
+      suggestions: SUGGESTIONS[lang],
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Something went wrong.';
+    return { intent: 'CANCELLED', language: lang, reply: message, speech: L(lang, { en: 'Nothing was changed.', hi: 'कुछ नहीं बदला।', hinglish: 'Kuch nahi badla.' }), suggestions: SUGGESTIONS[lang] };
+  }
+}
+
+export async function answer(db: Db, auth: AuthContext, input: { message: string; unitId?: string }, ip = 'unknown'): Promise<AdminAssistantResponse> {
+  const lang = detectLanguage(input.message);
+
+  // 1. A short "haan / yes / confirm" or "nahi / cancel" decides the change request waiting for this admin.
+  const pending = await pendingProposal(db, auth.userId);
+  const decision = pending ? confirmationOf(input.message) : null;
+  if (pending && decision === 'confirm') return confirmReply(auth, pending.id, lang, ip);
+  if (pending && decision === 'cancel') {
+    await cancelProposal(db, auth, pending.id);
+    return { intent: 'CANCELLED', language: lang, reply: L(lang, { en: 'Cancelled. Nothing was changed.', hi: 'रद्द कर दिया। कुछ नहीं बदला।', hinglish: 'Cancel kar diya. Kuch nahi badla.' }), speech: L(lang, { en: 'Cancelled.', hi: 'रद्द।', hinglish: 'Cancel kar diya.' }), suggestions: SUGGESTIONS[lang] };
+  }
+
+  // 2. A change request becomes a proposal the admin must confirm; nothing is written here.
+  const plan = await planChanges(db, input.message, lang, input.unitId);
+  if (plan.kind === 'clarify') return { intent: 'CLARIFY', language: lang, reply: plan.reply, speech: plan.reply, suggestions: SUGGESTIONS[lang] };
+  if (plan.kind === 'plan') {
+    if (!hasPermission(auth, 'vehicles:manage')) {
+      return { intent: 'WRITE_REFUSED', language: lang, reply: L(lang, { en: 'Changing cars needs the vehicles permission. Ask an admin.', hi: 'कारों में बदलाव के लिए अनुमति चाहिए। किसी एडमिन से पूछें।', hinglish: 'Cars mein changes ke liye vehicles permission chahiye. Admin se puchiye.' }), speech: '', suggestions: SUGGESTIONS[lang] };
+    }
+    const proposal = await saveProposal(db, auth, input.message, plan.actions);
+    const n = proposal.actions.length;
+    return {
+      intent: 'PROPOSAL',
+      language: lang,
+      proposal,
+      reply: L(lang, {
+        en: `I'll make ${n === 1 ? 'this change' : `these ${n} changes`}. Nothing has changed yet: tap Confirm or say "yes".`,
+        hi: `ये ${n} बदलाव करूँगा। अभी कुछ नहीं बदला: कन्फर्म दबाएँ या "हाँ" बोलें।`,
+        hinglish: `Ye ${n === 1 ? 'change' : `${n} changes`} karunga. Abhi kuch nahi badla: Confirm dabaiye ya "haan" boliye.`,
+      }),
+      speech: L(lang, { en: `${n === 1 ? 'One change' : `${n} changes`} ready. Shall I go ahead?`, hi: `${n} बदलाव तैयार हैं। कर दूँ?`, hinglish: `${n} ${n === 1 ? 'change' : 'changes'} ready hai. Kar doon?` }),
+      rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: a.before ? `${a.before} → ${a.after}` : a.after })),
+      suggestions: [],
+    };
+  }
+
+  // 3. Everything else: read-only answers from the database.
   const fleet = await listFleet(db, hasPermission(auth, 'reports:view'));
   const cmd = parseCommand(input.message, fleet, input.unitId);
-  const { lang } = cmd;
   const canSeeMoney = hasPermission(auth, 'reports:view');
   const reply = (r: Omit<AdminAssistantResponse, 'intent' | 'language' | 'suggestions' | 'speech'> & { speech?: string }): AdminAssistantResponse => ({
     intent: cmd.intent,
@@ -214,9 +272,9 @@ export async function answer(db: Db, auth: AuthContext, input: { message: string
     case 'WRITE_REFUSED':
       return reply({
         reply: L(lang, {
-          en: 'I can only read and explain your data. To add, change or cancel anything, open that screen and confirm it there, so every change is checked and recorded.',
-          hi: 'मैं सिर्फ़ आपका डेटा पढ़कर बता सकता हूँ। कुछ जोड़ने, बदलने या कैंसिल करने के लिए वही स्क्रीन खोलें और वहाँ पुष्टि करें, ताकि हर बदलाव जाँचा और दर्ज हो।',
-          hinglish: 'Main sirf data padh kar bata sakta hoon. Kuch add, change ya cancel karna ho to wo screen kholiye aur wahan confirm kijiye, taaki har change check aur record ho.',
+          en: 'I can change car prices and deposits, record services and expenses, put cars in or out of maintenance, set registration numbers and mark cars active or inactive, after you confirm. Bookings, refunds and deleting records are done on their own screens.',
+          hi: 'मैं आपकी पुष्टि के बाद कार का किराया और डिपॉज़िट, सर्विस और खर्च, मेंटेनेंस, नंबर और कार चालू/बंद बदल सकता हूँ। बुकिंग, रिफंड और रिकॉर्ड मिटाना उनकी अपनी स्क्रीन पर होता है।',
+          hinglish: 'Main confirm ke baad car ka price aur deposit, service aur expense, maintenance, registration number aur active/inactive badal sakta hoon. Bookings, refunds aur records delete karna unki apni screen par hota hai.',
         }),
       });
 

@@ -101,7 +101,7 @@ export default function App() {
     <div className="shell">
       <aside className="sidebar glass">
         <div className="side-brand" onClick={() => navigate('/')}>
-          <div className="brand-mark">P</div>
+          <div className="brand-mark"><img src="/brand/monogram-192.png" alt="" /></div>
           <div className="side-brand-text">
             <div className="brand-word">PARADISE</div>
             <div className="muted small">Admin</div>
@@ -135,7 +135,7 @@ export default function App() {
 
       <header className="topbar glass">
         <div className="side-brand" onClick={() => navigate('/')}>
-          <div className="brand-mark sm">P</div>
+          <div className="brand-mark sm"><img src="/brand/monogram-192.png" alt="" /></div>
           <div className="brand-word">PARADISE</div>
         </div>
         <div className="row gap-xs">

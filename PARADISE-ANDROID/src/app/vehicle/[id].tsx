@@ -19,6 +19,7 @@ import { dateTime, istDateKey, istToDate, rupees } from '@/lib/format';
 import { enter, spring } from '@/lib/motion';
 import { usePrefs } from '@/store/prefs';
 import { useSearch } from '@/store/search';
+import { MAX_CONTENT } from '@/lib/layout';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { Quote } from '@shared/api-types';
@@ -187,6 +188,9 @@ export default function VehicleDetail() {
               gap: space.xl,
               marginTop: -space.xl,
               backgroundColor: 'transparent',
+              width: '100%',
+              maxWidth: MAX_CONTENT,
+              alignSelf: 'center',
             }}
           >
             {v ? (

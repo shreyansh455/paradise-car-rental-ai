@@ -457,3 +457,138 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 - Commit (owner approval).
 
 **Exact next task:** unlock the phone, open Paradise, sign in as `owner@paradise.local`, screenshot every admin screen, and test the mic in the assistant.
+
+## S-17 · 21 Nov 2026 18:00–21:58 (IST) · BACKEND + ANDROID + WEB: smoothness, weekend offer, beams, assistant changes, foldables, walk-in booking
+
+**Tasks:**
+- Smoother UI and sign-in/sign-up fixes (BUG-026..028).
+- Weekend offer (D-024).
+- Border beam on web and Android (D-025).
+- Gesture trial (T-34).
+- Admin sign-in on the phone (BUG-029).
+- Assistant changes by voice or text (D-026).
+- Foldables (T-37).
+- **Walk-in booking (ADMIN-09, BUG-030):** done last.
+
+**Files (last task):**
+- `backend/src/modules/staff/routes.ts`: `POST /v1/staff/bookings/:id/documents`.
+- `backend/test/admin-fleet.test.ts`: new test.
+- `PARADISE-ANDROID/src/api/hooks.ts`: `useUploadBookingDocument`, `useTripQuote`.
+- `PARADISE-ANDROID/src/app/staff/new.tsx`: rewritten.
+- `PARADISE-ANDROID/src/app/staff/booking/[id].tsx`: `AddDocuments`.
+
+**Changes (walk-in):**
+- **Cars:** every car loads (it was 12 of 14). Large car cards, search, availability per date and city, collapse after choosing.
+- **Layout:** numbered step cards (Car, Trip, Customer, Documents, Payment) with ticks, and large channel buttons.
+- **Documents:** 4 photo slots (camera or gallery, Remove/Retake), uploaded after create. For walk-ins they are recorded as verified by the staff member, and every upload is audited. Missing required photos prompt "Create anyway?". The booking page can add missing documents later.
+- **Footer:** live total via `/v1/quotes`.
+
+**Tests:**
+- API 104/104.
+- App: tsc, lint and jest 17/17.
+- Phone screenshots (T-38).
+
+**Pending:**
+- A real walk-in create and upload on the phone; the owner was using the phone at the time.
+- The new hint text needs an app reload to show.
+- Owner decision on blocking `admin@paradise.local`.
+- Commit, with owner approval.
+- Older backlog: WEB-03, DOC-04, AUTH-03/04, real SMS, production admin via the CLI, removing BOOTSTRAP_ADMIN_PASSWORD.
+
+**Exact next task:** reload the app and create one walk-in booking with licence photos. Confirm the photos appear on the booking page, then cancel that booking.
+
+### S-17 addendum · 21 Nov 2026 22:10 (IST) · BACKEND + ANDROID: payment options
+
+**Request:** "enable payment option upi/cards/bank".
+
+**Done:**
+- `BANK_TRANSFER` counter payment method:
+  - `shared/api-types.ts`: `OfflinePaymentMethod`;
+  - `staff/routes.ts`: enum;
+  - `lib/format.ts`: `offlineMethodLabel`, used in `bookings/view.ts` and `invoice.ts`;
+  - app `staff/new.tsx`: "Bank transfer" chip with a UTR field.
+- Test added; API 105/105 (T-39).
+
+**Found:** online UPI/cards/net banking is already built (Razorpay Checkout, native module in the APK). It is off only because no Razorpay keys are set.
+
+**Exact next task:** the owner puts Razorpay test keys in `backend/.env` and restarts the API. Then pay a test booking in the app with a Razorpay test UPI ID or card.
+
+### S-17 addendum 2 · 21 Nov 2026 22:40 (IST) · BACKEND + ANDROID: temporary test checkout (D-027)
+
+**Request:** "just give me temporary option for payment and fake qr for upi".
+
+**Files:**
+- **Backend:**
+  - `backend/src/db/migrations/006_demo_payments.sql`;
+  - `config.ts`: `DEMO_PAYMENTS`, `demoPayments`, production refusal;
+  - `payments/service.ts`: `payDemo`, DEMO refunds;
+  - `bookings/routes.ts`: `POST /v1/bookings/:id/demo-payment`;
+  - `bookings/view.ts`: `canPay` and label; `invoice.ts`; `lib/format.ts`: `demoMethodLabel`;
+  - `vehicles/routes.ts`: config.
+- **Shared:** `shared/api-types.ts`: `PublicConfig.demoPayments`.
+- **Android:** `PARADISE-ANDROID/src/components/TestCheckout.tsx` (new); `api/hooks.ts`: `useDemoPayment`; `app/booking/[id].tsx`.
+- **Tests:** `backend/test/demo-payments.test.ts` (new).
+- **Env:** `backend/.env` gains `DEMO_PAYMENTS=true` (local only); `.env.example` has `DEMO_PAYMENTS=false`.
+
+**Tests:** T-40. API 108/108; app tsc, lint and jest 17/17; bundle builds. The API was restarted (new background task).
+
+**Exact next task:** the owner signs in as a customer, books a car, approves it as admin, then pays with the test UPI QR (and tries a simulated failure).
+
+### S-17 addendum 3 · 21 Nov 2026 23:05 (IST) · ANDROID + WEB: logo, glass tab bar, booking pass
+
+**Requests:**
+- Use the logo as the app icon and wherever suitable.
+- Make the tab bar glassmorphic with better switches and transitions.
+- Add the "Parallax ticket" component where suitable.
+
+**Files:**
+- **Brand:** `brand/` (source artwork, `make_brand.py`, README).
+- **Android assets:** `PARADISE-ANDROID/assets/*` (icon, adaptive icon, splash, favicon, `brand/logo-mark.png`, `brand/glare.png`).
+- **App config:** `app.config.ts` (splash `imageWidth`; the RECORD_AUDIO block removed).
+- **Android code:**
+  - new: `components/BrandLogo.tsx`, `components/BookingPass.tsx`;
+  - changed: `FloatingTabBar.tsx`, `Glass.tsx`, `lib/motion.ts` (`tabTransition`), both tab layouts, `booking/[id].tsx`, `sign-in.tsx`, `staff-sign-in.tsx`, `LockScreen.tsx`.
+- **Web:**
+  - assets: `PARADISE-WEB/public/brand/*`;
+  - pages: `index.html`, `admin/index.html`, `manifest.json`;
+  - components: `Navbar.tsx`, `Footer.tsx`, admin `App.tsx`, `SignIn.tsx`, `admin.css`.
+
+**Native:** `expo prebuild` (clean) and a new debug APK, installed.
+
+**Tests:** T-41. BUG-031 found and fixed.
+
+**Pending:**
+- One more native build so the new splash crop shows.
+- An on-phone check of the booking-pass flip and drag on a real confirmed booking (book, approve, then pay in test mode).
+
+**Exact next task:** the owner makes a test booking and pays in test mode, then opens the booking to see the pass.
+
+### S-17 addendum 4 · 21 Nov 2026 23:30 (IST) · ANDROID + WEB: OTP code component
+
+**Request:** add the "OTP code" motion component where suitable.
+
+**Files:**
+- **App:** `PARADISE-ANDROID/src/components/OtpInput.tsx` (rewritten, same props plus `status`); `app/(auth)/verify.tsx` (checking/verified/error states, 0.75 s "Verified" before continuing).
+- **Website:**
+  - `PARADISE-WEB/src/components/OtpCode.tsx` (new);
+  - `src/pages/Auth.tsx`: the old `CodeInput` replaced, and a full code now submits on its own for sign-in and sign-up;
+  - tests: `e2e/otp-code.e2e.mjs` (new), and `e2e/signin*.e2e.mjs` (code helper updated).
+
+**Tests:** T-42. Web 10/10 and 20/20; app checks pass.
+
+**Pending:** a phone check of the app code screen (sign out, then sign in with a phone number).
+
+### S-17 addendum 5 · 21 Nov 2026 23:45 (IST) · ANDROID: slide to pay
+
+**Request:** "Slide to confirm" (Kokonut UI), used for payment.
+
+**Files:**
+- `PARADISE-ANDROID/src/components/SlideToConfirm.tsx` (new; MIT credit in the file);
+- `components/TestCheckout.tsx`: `payBySlide`;
+- `app/booking/[id].tsx`: `pay()` now rejects on cancel or failure; the NextStep pay button became the slide.
+
+**Note:** the project is React Native, not Tailwind, so the shadcn install doesn't apply. It was rebuilt with Reanimated and Gesture Handler. The website has no payment step yet (WEB-02).
+
+**Tests:** T-43. Three bugs were found on the phone and fixed.
+
+**Pending:** a real payment run with an approved booking: book, approve, then slide to pay in test mode.

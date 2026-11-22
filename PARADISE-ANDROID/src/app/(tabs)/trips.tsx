@@ -11,6 +11,7 @@ import { SignInPrompt } from '@/components/SignInPrompt';
 import { Text } from '@/components/Text';
 import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { SegmentedControl } from '@/components/SegmentedControl';
+import { useLayout } from '@/lib/layout';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 import type { BookingScope } from '@shared/api-types';
@@ -22,6 +23,7 @@ const TABS: { key: BookingScope; label: string }[] = [
 ];
 
 export default function Trips() {
+  const { columns } = useLayout();
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const tabSpace = useTabBarSpace();
@@ -42,9 +44,15 @@ export default function Trips() {
         <SignInPrompt icon="calendar-outline" title="Your trips live here" body="Sign in to book a car and follow every step, from approval to drop-off." />
       ) : (
         <FlashList
+          key={`cols-${columns}`}
+          numColumns={columns}
           data={items}
           keyExtractor={(b) => b.id}
-          renderItem={({ item }) => <BookingCard b={item} />}
+          renderItem={({ item }) => (
+            <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
+              <BookingCard b={item} />
+            </View>
+          )}
           ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
           contentContainerStyle={{ padding: space.lg, paddingBottom: tabSpace }}
           onEndReached={() => q.hasNextPage && !q.isFetchingNextPage && void q.fetchNextPage()}

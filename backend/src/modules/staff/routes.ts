@@ -14,15 +14,17 @@ import { validateTrip, tripSchema } from '../bookings/trip.ts';
 import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, queueRefund, transition, type BookingRow } from '../bookings/service.ts';
 import { toBookings } from '../bookings/view.ts';
 import { customerSchema } from '../bookings/routes.ts';
-import { currentDocuments, MAX_DOCUMENT_BYTES, sniffImage, toDocument } from '../documents/service.ts';
+import { currentDocuments, MAX_DOCUMENT_BYTES, sniffImage, storeDocument, toDocument, type DocumentRow } from '../documents/service.ts';
 import { priceTrip } from '../pricing/service.ts';
 import { processRefunds, recordOfflinePayment } from '../payments/service.ts';
 import { notify } from '../notifications/service.ts';
 import { findUserByPhone, type UserRow } from '../users/repo.ts';
 import { EXPENSE_COLUMNS, listFleet, odometerHistory, revenueReport, serviceOverview, toExpense, unitDetail } from './fleet.ts';
 import { analytics } from './analytics.ts';
-import { answer } from './assistant.ts';
-import type { Paginated, StaffBooking } from '../../../../shared/api-types.ts';
+import { logReading, refreshServiceDue } from './fleet-ops.ts';
+import { answer, confirmReply } from './assistant.ts';
+import { cancelProposal } from './assistant-actions.ts';
+import type { Paginated, StaffBooking, StaffBookingDocument } from '../../../../shared/api-types.ts';
 
 export const staffRouter = Router();
 const idParam = z.uuid('Booking not found.');
@@ -177,13 +179,6 @@ const UNUSUAL_JUMP_KM = 3000;
 /** km per rental day above which a return reading needs an explicit confirmation. */
 const UNUSUAL_KM_PER_DAY = 1000;
 
-export async function logReading(db: Db, r: { unitId: string; bookingId?: string | null; serviceId?: string | null; kind: 'PICKUP' | 'RETURN' | 'SERVICE' | 'CORRECTION' | 'MANUAL'; km: number; previousKm?: number | null; reason?: string | null; by: string | null; at?: Date }) {
-  await db.query(
-    `INSERT INTO odometer_readings (unit_id, booking_id, service_id, kind, reading_km, previous_km, reason, recorded_by, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, now()))`,
-    [r.unitId, r.bookingId ?? null, r.serviceId ?? null, r.kind, r.km, r.previousKm ?? null, r.reason ?? null, r.by, r.at ?? null],
-  );
-}
-
 // POST /v1/staff/bookings/:id/start  (car handed over: odometer, who is driving, when; photos are uploaded separately)
 staffRouter.post('/bookings/:id/start', async (req, res) => {
   const auth = requirePermission(req, 'bookings:manage');
@@ -325,6 +320,29 @@ staffRouter.post('/bookings/:id/photos', photoUpload.single('file'), async (req,
   res.status(201).json({ id: photo.id, stage, filePath: `/v1/staff/booking-photos/${photo.id}/file`, createdAt: photo.created_at.toISOString() });
 });
 
+// POST /v1/staff/bookings/:id/documents  (multipart: type, file)
+// Counter staff photograph the customer's licence / Aadhaar. Stored encrypted against the booking's customer, like
+// an app upload (replacing the previous one of that type). For a walk-in the original was seen in person, so the
+// copy is recorded as verified by this staff member; for phone/WhatsApp it stays pending until checked at handover.
+staffRouter.post('/bookings/:id/documents', photoUpload.single('file'), async (req, res) => {
+  const auth = requirePermission(req, 'bookings:manage');
+  const id = parse(idParam, req.params.id);
+  const { type } = parse(z.object({ type: z.enum(['DL_FRONT', 'DL_BACK', 'AADHAAR_FRONT', 'AADHAAR_BACK']) }), req.body ?? {});
+  if (!req.file) throw badRequest('FILE_REQUIRED', 'Choose a photo to upload.');
+  await consume(`docs:staff:${auth.userId}`, 120, 3600, 'Too many uploads. Please try again later.');
+  const b = await one<{ user_id: string; status: string; channel: string }>(pool, 'SELECT user_id, status, channel FROM bookings WHERE id = $1', [id]);
+  if (!b) throw notFound('Booking');
+  if (['COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED'].includes(b.status)) throw conflict('WRONG_STATUS', 'Documents can only be added to an open booking.');
+  const inPerson = b.channel === 'WALK_IN';
+  const doc = await tx(async (db) => {
+    const row = await storeDocument(db, b.user_id, type, req.file!.buffer);
+    const saved = inPerson ? (await one<DocumentRow>(db, `UPDATE documents SET status = 'VERIFIED', reviewed_by = $2, reviewed_at = now() WHERE id = $1 RETURNING *`, [row.id, auth.userId]))! : row;
+    await audit(db, { actor: auth, action: 'document.uploaded_by_staff', entityType: 'document', entityId: row.id, after: { type, bookingId: id, customer: b.user_id, verified: inPerson, sizeBytes: req.file!.size }, ip: clientIp(req) });
+    return saved;
+  });
+  res.status(201).json({ ...toDocument(doc), filePath: `/v1/staff/documents/${doc.id}/file` } satisfies StaffBookingDocument);
+});
+
 // GET /v1/staff/booking-photos/:id/file
 staffRouter.get('/booking-photos/:id/file', async (req, res) => {
   requirePermission(req, 'bookings:review');
@@ -361,7 +379,7 @@ staffRouter.post('/bookings', async (req, res) => {
     tripSchema.extend({
       channel: z.enum(['WALK_IN', 'PHONE', 'WHATSAPP']),
       customer: customerSchema,
-      offlinePayment: z.object({ method: z.enum(['CASH', 'UPI', 'CARD']), reference: z.string().trim().min(2).max(80) }).optional(),
+      offlinePayment: z.object({ method: z.enum(['CASH', 'UPI', 'CARD', 'BANK_TRANSFER']), reference: z.string().trim().min(2).max(80) }).optional(),
       note: z.string().trim().max(300).optional(),
     }),
     req.body,
@@ -630,21 +648,6 @@ staffRouter.patch('/units/:id', async (req, res) => {
 const money = z.number().int().min(0).max(100_000_000);
 const pastDate = (msg: string) => z.iso.date(msg).refine((d) => d <= istDate(new Date()), 'Pick today or an earlier date.');
 
-/** Re-points the car's service-due counters at its newest non-voided service. */
-async function refreshServiceDue(db: Db, unitId: string) {
-  await db.query(
-    `UPDATE vehicle_units u SET last_service_km = s.odometer_km, last_service_on = s.serviced_on, next_service_due_km = s.next_due_km, next_service_due_on = s.next_due_on, updated_at = now()
-       FROM (SELECT odometer_km, serviced_on, next_due_km, next_due_on FROM unit_services WHERE unit_id = $1 AND voided_at IS NULL ORDER BY serviced_on DESC, created_at DESC LIMIT 1) s
-      WHERE u.id = $1`,
-    [unitId],
-  );
-  await db.query(
-    `UPDATE vehicle_units SET last_service_km = NULL, last_service_on = NULL, next_service_due_km = NULL, next_service_due_on = NULL, updated_at = now()
-      WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM unit_services WHERE unit_id = $1 AND voided_at IS NULL)`,
-    [unitId],
-  );
-}
-
 // POST /v1/staff/units/:id/services  (record a service; the newest one sets the next-service-due km and date)
 staffRouter.post('/units/:id/services', async (req, res) => {
   const auth = requirePermission(req, 'vehicles:manage');
@@ -818,7 +821,23 @@ staffRouter.post('/assistant', async (req, res) => {
   const auth = requirePermission(req, 'bookings:review');
   const body = parse(z.object({ message: z.string().trim().min(1, 'Ask a question.').max(300), unitId: z.uuid().optional() }), req.body ?? {});
   await consume(`admin-assistant:${auth.userId}`, 60, 300, 'Too many questions at once. Please wait a moment.');
-  res.json(await answer(pool, auth, body));
+  res.json(await answer(pool, auth, body, clientIp(req)));
+});
+
+// POST /v1/staff/assistant/proposals/:id/confirm  (applies the changes the assistant proposed; all or nothing)
+staffRouter.post('/assistant/proposals/:id/confirm', async (req, res) => {
+  const auth = requirePermission(req, 'vehicles:manage');
+  const id = parse(z.uuid(), req.params.id);
+  const { language } = parse(z.object({ language: z.enum(['en', 'hi', 'hinglish']).default('en') }), req.body ?? {});
+  res.json(await confirmReply(auth, id, language, clientIp(req)));
+});
+
+// POST /v1/staff/assistant/proposals/:id/cancel
+staffRouter.post('/assistant/proposals/:id/cancel', async (req, res) => {
+  const auth = requireAuth(req);
+  const id = parse(z.uuid(), req.params.id);
+  await cancelProposal(pool, auth, id);
+  res.status(204).end();
 });
 
 // GET /v1/staff/reports/revenue?months=12

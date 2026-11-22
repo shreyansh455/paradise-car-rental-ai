@@ -52,7 +52,7 @@ export default function ForgotPassword() {
 
   if (!challenge) {
     return (
-      <Screen back footer={<Button label="Send reset code" onPress={request} loading={loading} disabled={destination.trim().length < 5} />}>
+      <Screen narrow back footer={<Button label="Send reset code" onPress={request} loading={loading} disabled={destination.trim().length < 5} />}>
         <View style={{ gap: space.sm, marginTop: space.md }}>
           <Text variant="hero">Reset your password</Text>
           <Text tone="secondary">We will send a code to the mobile number or email on your account.</Text>

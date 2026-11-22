@@ -4,6 +4,7 @@ import { View } from 'react-native';
 import { useFleet } from '@/api/hooks';
 import { FloatingTabBar, TabBarBridge, type TabIcons } from '@/components/FloatingTabBar';
 import { GlassTarget } from '@/components/Glass';
+import { tabTransition } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
 
 const ADMIN_ICONS: TabIcons = {
@@ -22,8 +23,8 @@ export default function AdminTabs() {
   const attention = fleet.data?.filter((u) => u.state === 'OVERDUE' || (u.status === 'ACTIVE' && u.serviceAlert === 'OVERDUE')).length ?? 0;
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <GlassTarget targetRef={target}>
-        <Tabs tabBar={(props) => <TabBarBridge barId="admin" {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: c.bg }, animation: 'shift' }}>
+      <GlassTarget targetRef={target} blur="always">
+        <Tabs tabBar={(props) => <TabBarBridge barId="admin" {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: c.bg }, ...tabTransition }}>
           <Tabs.Screen name="index" options={{ title: 'Today' }} />
           <Tabs.Screen name="bookings" options={{ title: 'Bookings' }} />
           <Tabs.Screen name="fleet" options={{ title: 'Fleet', tabBarBadge: attention || undefined }} />

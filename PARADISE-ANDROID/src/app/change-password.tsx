@@ -31,7 +31,7 @@ export default function ChangePassword() {
   };
 
   return (
-    <Screen back title={hasPassword ? 'Change password' : 'Set a password'} footer={<Button label="Save password" onPress={save} loading={loading} disabled={next.length < 8 || (hasPassword && !current)} />}>
+    <Screen narrow back title={hasPassword ? 'Change password' : 'Set a password'} footer={<Button label="Save password" onPress={save} loading={loading} disabled={next.length < 8 || (hasPassword && !current)} />}>
       {!hasPassword ? <Text tone="secondary">You sign in with OTP today. A password lets you also sign in with your email.</Text> : null}
       {hasPassword ? <Field label="Current password" value={current} onChangeText={setCurrent} secure autoComplete="current-password" error={errors.currentPassword} /> : null}
       <Field label="New password" value={next} onChangeText={setNext} secure autoComplete="new-password" hint="At least 8 characters, with a letter and a number." error={errors.newPassword ?? errors.form} />

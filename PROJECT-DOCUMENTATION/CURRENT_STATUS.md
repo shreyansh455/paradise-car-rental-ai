@@ -7,14 +7,14 @@
 | | |
 |---|---|
 | **Active project** | **BACKEND + ANDROID + WEB:** secure admin system, fleet finance, web admin panel and admin assistant (owner request S-16, D-023) |
-| **Task in progress** | ADMIN-07/08: install the new Android build (adds voice) on the Pixel 4a and check every admin screen |
-| **Last modification** | API: migration 004, admin setup command, analytics, services, expenses, photos, corrections, assistant. App: new admin screens. Web: `/admin/` panel. **Nothing committed yet** |
+| **Task in progress** | ADMIN-09 walk-in booking (bigger car picker, document photos, stepped layout) is built and tested (T-38). Still to do: one real create-and-upload on the phone |
+| **Last modification** | S-17: smoothness, weekend offer, beams, assistant changes (D-026), foldables, walk-in documents (`POST /v1/staff/bookings/:id/documents`). **Nothing committed yet** |
 | **Next task** | Owner uses the Super Admin `owner@paradise.local`. At the owner's request it has a simple development password (told to the owner directly, not written here); it **must be replaced before launch** (production: `npm run admin -- create` on the server). Decide whether to block the old dev admin `admin@paradise.local` |
 | **Waiting on the owner** | Commit approval · blocking the old dev admin · Google OAuth client ids (AUTH-04) · D-015 · DOC-04 (GitHub sign-in) · MSG91/Resend · OPS-01/02 |
 
 ## Done and verified
 
-- **Central API:** 96/96 integration tests on real PostgreSQL (T-25), including the secure admin sign-in, money rules, km integrity and the assistant.
+- **Central API:** 104/104 integration tests (T-38; earlier 96/96, T-25) on real PostgreSQL (T-25), including the secure admin sign-in, money rules, km integrity and the assistant.
 - **Admin setup:**
   - Super Admin `owner@paradise.local` created in the dev database with the setup command (must change password at first sign-in).
   - Credentials file: `~/paradise-admin-login.txt` (mode 600). It was opened for the owner and never printed. The file's temporary password no longer works.

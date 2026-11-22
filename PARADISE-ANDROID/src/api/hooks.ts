@@ -30,6 +30,7 @@ import type {
   Quote,
   QuoteRequest,
   StaffBooking,
+  StaffBookingDocument,
   SupportTicket,
   User,
   UserDocument,
@@ -254,6 +255,19 @@ export function useVerifyPayment(id: string) {
   });
 }
 
+/** TEMPORARY test checkout (development only, no money moves; D-027). */
+export function useDemoPayment(id: string) {
+  const write = useBookingWriter();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { method: 'upi' | 'card' | 'netbanking'; outcome: 'SUCCESS' | 'FAILURE' }) => api.post<Booking>(`/v1/bookings/${id}/demo-payment`, body),
+    onSuccess: (b) => {
+      write(b);
+      void qc.invalidateQueries({ queryKey: ['payments'] });
+    },
+  });
+}
+
 export const fetchInvoiceHtml = (id: string) => api.get<string>(`/v1/bookings/${id}/invoice`, { text: true });
 
 // ---------------------------------------------------------------- assistant
@@ -436,6 +450,32 @@ export function useUploadBookingPhoto(bookingId: string) {
   });
 }
 
+/** Counter staff add the customer's licence / Aadhaar photo to a booking (walk-in: recorded as seen in person). */
+export function useUploadBookingDocument() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, type, file }: { bookingId: string; type: DocumentType; file: PickedFile }) => {
+      const form = new FormData();
+      form.append('type', type);
+      form.append('file', filePart(file));
+      return api.post<StaffBookingDocument>(`/v1/staff/bookings/${bookingId}/documents`, undefined, { form, timeoutMs: 60_000 });
+    },
+    onSuccess: (_d, v) => qc.invalidateQueries({ queryKey: ['staff-booking', v.bookingId] }),
+  });
+}
+
+/** Live price for a car and trip (null while incomplete). Used for the walk-in total. */
+export function useTripQuote(body: QuoteRequest | null) {
+  return useQuery({
+    queryKey: ['trip-quote', body],
+    queryFn: () => api.post<Quote>('/v1/quotes', body),
+    enabled: Boolean(body),
+    staleTime: 60_000,
+    retry: false,
+    placeholderData: (prev) => prev,
+  });
+}
+
 export function useOdometerCorrection(bookingId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -449,7 +489,34 @@ export function useOdometerCorrection(bookingId: string) {
   });
 }
 
-export const useAdminAssistant = () => useMutation({ mutationFn: (body: { message: string; unitId?: string }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 30_000 }) });
+export function useAdminAssistant() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { message: string; unitId?: string }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 30_000 }),
+    onSuccess: (r) => {
+      if (r.intent === 'EXECUTED') invalidateFleetData(qc);
+    },
+  });
+}
+
+/** After the assistant changed cars, services or expenses: refresh every screen that shows them. */
+function invalidateFleetData(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of ['fleet', 'unit', 'analytics', 'services', 'revenue', 'vehicles', 'home']) void qc.invalidateQueries({ queryKey: [key] });
+}
+
+/** Confirm or cancel a change the assistant proposed. */
+export function useAssistantProposal() {
+  const qc = useQueryClient();
+  return {
+    confirm: useMutation({
+      mutationFn: ({ id, language }: { id: string; language: AdminAssistantResponse['language'] }) => api.post<AdminAssistantResponse>(`/v1/staff/assistant/proposals/${id}/confirm`, { language }),
+      onSuccess: (r) => {
+        if (r.intent === 'EXECUTED') invalidateFleetData(qc);
+      },
+    }),
+    cancel: useMutation({ mutationFn: (id: string) => api.post(`/v1/staff/assistant/proposals/${id}/cancel`) }),
+  };
+}
 
 export function useCreateManualBooking() {
   const qc = useQueryClient();

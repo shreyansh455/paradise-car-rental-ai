@@ -194,3 +194,54 @@ Newest last. "Owner" = decided by the project owner; "Engineering" = technical c
 **Trade-off:** this ignores the visitor's reduced-motion setting for one decorative, slow, thin edge light. The rest of the site's motion is unchanged.
 
 **How to reverse:** delete the `ALWAYS_MOVE` CSS in `PARADISE-WEB/src/shared/GoldBeam.tsx`, which returns the beam to the library's default behaviour.
+
+
+## D-026 · 21 Nov 2026 · The admin assistant can change fleet and service records, after confirmation
+
+**Owner request:** change fleet or service records through the assistant by voice or text, for example "Thar Roxx ka price kam kardo ya zyada kardo", including several changes in one sentence.
+
+**Decision:** propose first, apply only after explicit confirmation. This keeps D-023's rule that the assistant never changes money or inventory without the admin confirming.
+
+**What it understands** (rule-based; English, Hindi and Hinglish; Devanagari car names map to fleet names):
+- daily price and deposit, up or down by ₹ or %, or set to a value;
+- the service interval;
+- recording a service (type, km, cost) and adding an expense (insurance, tax, permit, PUC, fuel, cleaning, parking/toll, fine, accessories);
+- putting a car under maintenance for N days or until tomorrow, and taking it out again;
+- marking a car inactive or active;
+- setting a registration number.
+
+**Safety:**
+- **Nothing is ever guessed.** An ambiguous car (two Scorpio models), a missing amount or a missing end date makes the assistant ask back.
+- **Proposals are stored on the server** (`assistant_proposals`, migration 005). The client only sends the id back, so a proposal can't be changed on the way.
+- **Expiry and replacement:** a proposal expires after 10 minutes, and a new request replaces an earlier one still waiting.
+- **Confirm:** the Confirm button (`POST /v1/staff/assistant/proposals/:id/confirm`), or a short "haan / yes / confirm" message, which applies the latest pending proposal. "Nahi / cancel" cancels it.
+- **All or nothing.** Changes apply in one transaction with the same limits as the screens: price ₹100–₹1,00,000, the car's price range, no making a car inactive with open bookings, no maintenance over bookings, unique registration.
+  - If a value changed after the proposal was made, nothing is applied, and the proposal is marked FAILED so it can't be retried by accident.
+- **Audit:** every change is logged with `via: 'assistant'` and the proposal id.
+- **Permission:** changes need `vehicles:manage`; a proposal can only be confirmed by the person who made it.
+- **Still refused:** booking actions (approve, cancel, refund) and deleting records.
+
+## D-027 · 21 Nov 2026 · Temporary test checkout (UPI / card / net banking) until Razorpay is connected
+
+**Owner request:** "just give me temporary option for payment and fake qr for upi".
+
+**Context:**
+- Real online payment (Razorpay Checkout) is built but has no keys yet.
+- The original spec says "Do not simulate successful payments". The owner has now asked for a temporary simulated one, so it is built in a way that can never be mistaken for, or turn into, real money handling.
+
+**Decision:** a test checkout behind `DEMO_PAYMENTS=true`.
+
+**Safety:**
+- **Development only:**
+  - the API refuses to start in production with the flag on;
+  - it switches itself off as soon as Razorpay keys are set;
+  - the flag defaults to `false`.
+- **Payments stored apart:** provider `'DEMO'` (migration 006), so test payments are always told apart from real Razorpay and counter payments. They read "Test payment (UPI) · no money received" in the app, the admin and invoices.
+- **Same path as a real payment:** a test payment goes through the same rules as a real capture (approved booking, open payment window, booking owner only) and confirms through the same code. Refunds of test payments are settled at once with no gateway call.
+- **The "UPI QR" is a decorative pattern** with a TEST badge. It encodes nothing, so no UPI app can send money anywhere with it. A made-up UPI ID could belong to a real stranger, so none is shown.
+- **The card form never leaves the phone:** only the method (`upi` / `card` / `netbanking`) is sent.
+- **"Simulate a failed payment"** tests the failure path.
+
+**Removal:** set `DEMO_PAYMENTS=false` (or add the Razorpay keys). To clean up test data later, run `SELECT * FROM payments WHERE provider = 'DEMO'`.
+
+**Caveat:** confirmed test bookings count as paid bookings in revenue figures on this development database.

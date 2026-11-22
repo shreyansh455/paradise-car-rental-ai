@@ -61,3 +61,10 @@ export function formatRupees(paise: number): string {
 export function formatIst(d: Date): string {
   return d.toLocaleString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
+
+const OFFLINE_LABEL: Record<string, string> = { CASH: 'cash', UPI: 'UPI', CARD: 'card', BANK_TRANSFER: 'bank transfer' };
+/** How a counter payment reads on screens and invoices, e.g. "bank transfer". */
+export const offlineMethodLabel = (m: string | null) => (m ? (OFFLINE_LABEL[m] ?? m) : 'offline');
+
+/** Test checkout methods (D-027) in words. */
+export const demoMethodLabel = (m: string | null) => ({ upi: 'UPI', card: 'card', netbanking: 'net banking' })[m ?? ''] ?? 'test';

@@ -7,7 +7,7 @@ import { Button, Field, Input } from '../ui';
 function Brand() {
   return (
     <div className="auth-brand">
-      <div className="brand-mark">P</div>
+      <img className="brand-logo" src="/brand/logo-mark.png" alt="Paradise Car Rental" width={84} height={84} />
       <div>
         <div className="brand-word">PARADISE</div>
         <div className="muted small">Fleet & business console</div>

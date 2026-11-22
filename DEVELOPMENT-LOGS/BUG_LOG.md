@@ -116,3 +116,27 @@ No new dependency and no native rebuild.
 - Staff sign-in still applies its own rate limits, lockout and audit. Any existing customer session on the phone is signed out first.
 
 **Verified (T-35):** on the Pixel 4a, typing `owner@paradise.local` and the password on the customer email screen. The API log shows the staff login with status 200, and the app opens the admin Today dashboard.
+
+## BUG-030 · Walk-in booking showed only 12 of 14 cars, in small chips · ✅ Fixed 21 Nov 2026 (S-17), verified on the phone
+
+**Reported by:** owner, "walk in option mein Cars select karne mein difficulty".
+
+**Cause:**
+- `staff/new.tsx` read only the first page of `GET /v1/vehicles` (12 cars), so 2 cars could never be chosen.
+- The cars were small horizontal chips with names only: hard to hit and hard to tell apart.
+
+**Fix:**
+- The screen loads every page.
+- Each car is a large card (photo, name, specs, price/day, check), with search, availability for the chosen dates and city, and collapse-to-selected.
+
+**Verified (T-38):** "14 of 14 free for these dates" on the Pixel 4a.
+
+## BUG-031 · App opened to a black screen after the new tab transition · ✅ Fixed 21 Nov 2026 (S-17), verified on the phone
+
+**Cause:**
+- `tabTransition.transitionSpec` used `Easing.bezier` from Reanimated, which returns an easing object, not a function.
+- The tab view animates with React Native's Animated, which threw "TypeError: Object is not a function" while rendering `BottomTabView`.
+
+**Fix:** `src/lib/motion.ts` uses React Native's `Easing.bezier` for that spec.
+
+**Verified (T-41):** the app opens, and the tabs switch.

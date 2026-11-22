@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, Loader2, Mail, Phone, ShieldCheck } from 'lucide-react';
 import { User } from '../types';
+import { OtpCode, type OtpStatus } from '../components/OtpCode';
 import {
   ApiError,
   getConfig,
@@ -82,47 +83,6 @@ const ErrorBox: React.FC<{ text: string | null }> = ({ text }) =>
     </div>
   ) : null;
 
-/** Six boxes; typing advances, backspace goes back, pasting a whole code fills them all. */
-const CodeInput: React.FC<{ value: string; onChange: (v: string) => void; autoFocus?: boolean }> = ({ value, onChange, autoFocus }) => {
-  const refs = useRef<Array<HTMLInputElement | null>>([]);
-  const set = (i: number, ch: string) => {
-    const next = (value.slice(0, i) + ch + value.slice(i + 1)).replace(/\D/g, '').slice(0, 6);
-    onChange(next);
-  };
-  return (
-    <div className="grid grid-cols-6 gap-2" onPaste={(e) => {
-      const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-      if (pasted) {
-        e.preventDefault();
-        onChange(pasted);
-        refs.current[Math.min(pasted.length, 5)]?.focus();
-      }
-    }}>
-      {Array.from({ length: 6 }, (_, i) => (
-        <input
-          key={i}
-          ref={(el) => { refs.current[i] = el; }}
-          value={value[i] ?? ''}
-          autoFocus={autoFocus && i === 0}
-          inputMode="numeric"
-          autoComplete={i === 0 ? 'one-time-code' : 'off'}
-          aria-label={`Digit ${i + 1}`}
-          maxLength={1}
-          onChange={(e) => {
-            const ch = e.target.value.replace(/\D/g, '').slice(-1);
-            set(i, ch);
-            if (ch && i < 5) refs.current[i + 1]?.focus();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Backspace' && !value[i] && i > 0) refs.current[i - 1]?.focus();
-          }}
-          className="h-16 rounded-2xl bg-[var(--surface-elevated)] text-center text-[24px] font-bold text-[var(--text-primary)] outline-none ring-1 ring-[var(--glass-border)] focus:ring-2 focus:ring-amber-400/80"
-        />
-      ))}
-    </div>
-  );
-};
-
 function useCountdown(untilIso: string | undefined) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -156,6 +116,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
   const [name, setName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [busy, setBusy] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
@@ -182,10 +143,13 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
     } catch (e) {
       setError(message(e));
       if (e instanceof ApiError && e.fields) setFieldErrors(e.fields);
+      // A wrong code: keep the digits for the shake, then clear them for a fresh try.
+      if (step.name === 'code' || step.name === 'registerCode') window.setTimeout(() => setCode(''), 450);
     } finally {
       setBusy(false);
     }
   };
+  const codeStatus: OtpStatus = verified ? 'verified' : busy ? 'checking' : error ? 'error' : 'idle';
 
   // Google button (only when the API has Google sign-in configured).
   const googleClientId = config?.signIn.google?.webClientId ?? null;
@@ -233,6 +197,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
     setError(null);
     setFieldErrors({});
     setCode('');
+    setVerified(false);
     if (step.name === 'registerCode') setStep({ name: 'register' });
     else if (step.name === 'forgotReset') setStep({ name: 'forgot' });
     else setStep({ name: 'start' });
@@ -247,13 +212,21 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
       if (channel === 'EMAIL' && !isEmail(destination)) throw new Error('Enter a valid email address.');
       const challenge = await requestCode(channel, destination, 'LOGIN');
       setCode('');
+      setVerified(false);
       setStep({ name: 'code', challenge, channel, destination });
     });
 
-  const verifyLoginCode = () =>
+  // Let the code boxes become the green "Verified" pill before the next screen takes over.
+  const showVerified = async () => {
+    setVerified(true);
+    await new Promise((r) => setTimeout(r, 750));
+  };
+
+  const verifyLoginCode = (value = code) =>
     run(async () => {
       if (step.name !== 'code') return;
-      const r = await signInWithCode(step.challenge.challengeId, code);
+      const r = await signInWithCode(step.challenge.challengeId, value);
+      await showVerified();
       finish(r.user, r.isNewUser);
     });
 
@@ -277,13 +250,15 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
       }
       const challenge = await requestCode('SMS', digits(phone), 'VERIFY_CONTACT');
       setCode('');
+      setVerified(false);
       setStep({ name: 'registerCode', challenge, phone: digits(phone) });
     });
 
-  const finishRegister = () =>
+  const finishRegister = (value = code) =>
     run(async () => {
       if (step.name !== 'registerCode') return;
-      const r = await register({ name: name.trim(), email: email.trim(), password, challengeId: step.challenge.challengeId, code });
+      const r = await register({ name: name.trim(), email: email.trim(), password, challengeId: step.challenge.challengeId, code: value });
+      await showVerified();
       finish(r.user, false);
     });
 
@@ -295,6 +270,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
       const destination = channel === 'SMS' ? digits(id) : id;
       const challenge = await requestCode(channel, destination, 'RESET_PASSWORD');
       setCode('');
+      setVerified(false);
       setPassword('');
       setStep({ name: 'forgotReset', challenge, destination, channel });
     });
@@ -317,6 +293,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
       if (step.name === 'registerCode') setStep({ ...step, challenge: await requestCode('SMS', step.phone, 'VERIFY_CONTACT') });
       if (step.name === 'forgotReset') setStep({ ...step, challenge: await requestCode(step.channel, step.destination, 'RESET_PASSWORD') });
       setCode('');
+      setVerified(false);
       setNotice('A new code is on its way.');
     });
 
@@ -473,7 +450,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
           {/* ---------- CODE (phone or email sign-in) ---------- */}
           {step.name === 'code' && (
             <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void verifyLoginCode(); }}>
-              <CodeInput value={code} onChange={setCode} autoFocus />
+              <OtpCode value={code} status={codeStatus} autoFocus onChange={(v) => { setCode(v); setError(null); if (v.length === 6 && !busy) void verifyLoginCode(v); }} />
               <PrimaryButton busy={busy} disabled={code.length !== 6}>Verify and continue</PrimaryButton>
               {ResendRow}
               <DevHint />
@@ -510,7 +487,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
 
           {step.name === 'registerCode' && (
             <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void finishRegister(); }}>
-              <CodeInput value={code} onChange={setCode} autoFocus />
+              <OtpCode value={code} status={codeStatus} autoFocus onChange={(v) => { setCode(v); setError(null); if (v.length === 6 && !busy) void finishRegister(v); }} />
               <PrimaryButton busy={busy} disabled={code.length !== 6}>Create account</PrimaryButton>
               {ResendRow}
               <DevHint />
@@ -530,7 +507,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
 
           {step.name === 'forgotReset' && (
             <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void finishReset(); }}>
-              <CodeInput value={code} onChange={setCode} autoFocus />
+              <OtpCode value={code} status={error ? 'error' : 'idle'} autoFocus onChange={(v) => { setCode(v); setError(null); }} />
               <Field label="New password" error={fieldErrors.newPassword}>
                 <input className={inputCls} type="password" autoComplete="new-password" placeholder="8+ characters, a letter and a number" value={password} onChange={(e) => setPassword(e.target.value)} />
               </Field>

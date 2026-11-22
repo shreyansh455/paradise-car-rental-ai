@@ -54,7 +54,7 @@ export default function SetStaffPassword() {
   };
 
   return (
-    <Screen
+    <Screen narrow
       back={!forced}
       title={forced ? 'Set your password' : 'Change password'}
       subtitle={forced ? 'You signed in with a temporary password. Choose your own to unlock the admin app.' : undefined}

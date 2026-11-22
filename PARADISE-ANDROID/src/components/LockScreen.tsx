@@ -8,7 +8,8 @@ import { haptic } from '@/lib/haptics';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 import { Button } from './Button';
-import { Text, Wordmark } from './Text';
+import { BrandLogo } from './BrandLogo';
+import { Text } from './Text';
 
 /** Covers the app until the user passes fingerprint/face/PIN. */
 export function LockScreen() {
@@ -37,7 +38,7 @@ export function LockScreen() {
 
   return (
     <View style={[StyleSheet.absoluteFill, styles.wrap, { backgroundColor: c.bg, paddingTop: insets.top + space.huge, paddingBottom: insets.bottom + space.xl }]}>
-      <Wordmark size={16} />
+      <BrandLogo size={96} />
       <View style={{ alignItems: 'center', gap: space.md }}>
         <View style={[styles.icon, { backgroundColor: c.accentSoft }]}>
           <Ionicons name="finger-print" size={40} color={c.accentText} />

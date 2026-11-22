@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Dimensions, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, useWindowDimensions, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,6 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import { Text } from './Text';
 
-const SCREEN_H = Dimensions.get('window').height;
 
 /**
  * Bottom sheet that behaves like a physical card:
@@ -22,9 +21,10 @@ const SCREEN_H = Dimensions.get('window').height;
 export function Sheet({ visible, onClose, title, subtitle, children }: { visible: boolean; onClose: () => void; title?: string; subtitle?: string; children: ReactNode }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: SCREEN_H, width } = useWindowDimensions();
   const [mounted, setMounted] = useState(visible);
-  const [height, setHeight] = useState(SCREEN_H * 0.6);
-  const y = useSharedValue(SCREEN_H);
+  const [height, setHeight] = useState(600);
+  const y = useSharedValue(2000);
 
   // Mount as soon as it should show (during render, so the first frame already has the sheet off-screen).
   if (visible && !mounted) setMounted(true);
@@ -38,6 +38,7 @@ export function Sheet({ visible, onClose, title, subtitle, children }: { visible
         if (done) runOnJS(setMounted)(false);
       }));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- SCREEN_H only sets the off-screen start/end point
   }, [visible, y]);
 
   const pan = usePanGesture({
@@ -73,7 +74,7 @@ export function Sheet({ visible, onClose, title, subtitle, children }: { visible
           <View style={{ flex: 1 }} pointerEvents="box-none" />
           <Animated.View
             onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
-            style={[styles.sheet, { backgroundColor: c.surface, borderColor: c.glassBorder, paddingBottom: insets.bottom + space.lg }, sheetStyle]}
+            style={[styles.sheet, { backgroundColor: c.surface, borderColor: c.glassBorder, paddingBottom: insets.bottom + space.lg, width: Math.min(width, 640), alignSelf: 'center' }, sheetStyle]}
           >
             {/* The drag area: handle and title. The form below scrolls normally. */}
             <GestureDetector gesture={pan}>

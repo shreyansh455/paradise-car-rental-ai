@@ -5,6 +5,10 @@ Notable changes to the repository, newest first. Everything below up to S-05 is 
 ## 2026-11-21 · S-17: smoother app, sign-in/sign-up fixes, weekend offer
 
 ### Added
+- **Foldables and large screens:** live size classes. Centred, width-capped content; two-column lists; a centred tab bar and sheets. The fold/unfold change is handled without a restart.
+- **Assistant makes changes after you confirm (D-026):**
+  - By voice or text, in English, Hindi or Hinglish: prices, deposits, service interval, service records, expenses, maintenance, active/inactive, registration number.
+  - Several changes per sentence; each is shown before → after, and all are applied together or none.
 - **Beam everywhere on the web:**
   - Always on: the website search card, booking summary and reward card; the admin dashboard, car profile, analytics net tile and sign-in.
   - On hover: car cards and fleet cards.
@@ -16,6 +20,41 @@ Notable changes to the repository, newest first. Everything below up to S-05 is 
 - **Border beam (border-beam 1.4.1, Libraries.dev):** a gold light travels around the website's search card and the web admin's net-earnings card. When the device asks for reduced motion it shows as a still glow instead. The Android app can't use it (web-only library).
 - **Weekend offer (D-024):** pick up Fri–Sun, book 3+ days, and up to 12 extra hours are free, for pickups until 31 Dec 2026. It appears in app home offers, price breakdowns and the website banner.
 
+- **Slide to pay:** Kokonut UI "Slide to Confirm" (MIT) rebuilt for the app, keeping its timing: spring 520/42, commit at 90 % or on a fast flick, 0.36 s ink flood, 0.8 s minimum spinner, 28 px tap nudge.
+  - Replaces the pay buttons: "Slide to pay ₹X" on an approved booking (Razorpay), and in the test checkout.
+  - The thumb leaves a gold trail, then shows "Paying…" with a spinner and finally "Paid · booking confirmed" in green.
+  - A cancelled or failed payment springs it back.
+- **Animated code boxes ("OTP code" motion study, same springs: 520/16, 400/28, 300/26, 260/24, 220/28):**
+  - Where: the app's phone sign-in code screen and forgot password; the website's sign-in, sign-up and password-reset code steps.
+  - Digits drop in with a bounce and the active box lights up gold.
+  - A full code is checked at once: the boxes join into one pill that turns green with "Verified", then you are signed in.
+  - A wrong code pulls the pill apart, shakes it red and clears it.
+  - SMS/email autofill and paste still work (one hidden input).
+- **Glass tab bar:**
+  - Real blur on every Android version: a small strip, measured cheap.
+  - A gold "liquid" highlight that stretches as it moves (transform-only springs).
+  - Icons and labels cross-fade from outline to filled gold with a small lift and pop.
+  - A slide-and-fade screen change between tabs.
+- **Booking pass:** the "Parallax ticket" motion study rebuilt for the app, with the same spring values (tilt 220/18, flip 170/15, glare 300/26, lift 300/18, 14° tilt, 12 px depth).
+  - Shown on confirmed and on-trip bookings: car photo, name, date, time and city on the front.
+  - It floats gently and tilts with your finger, and the layers move by depth with a glare.
+  - Tap to flip to the pickup code, days, pickup time and return date.
+- **New Paradise Car Rental logo (owner's artwork):**
+  - **App:** launcher icon (adaptive, safe-zone fitted), splash screen, and the sign-in, staff sign-in and unlock screens (`BrandLogo`).
+  - **Website:** favicon, home-screen icon and manifest (the hot-linked flaticon is gone), header and footer.
+  - **Web admin:** favicon, sidebar/top bar tile, and sign-in.
+  - **Assets:** made by `brand/make_brand.py` from `brand/paradise-logo-source.png`. The glass frame is cropped away because launchers add their own shape.
+- **Temporary test checkout (D-027, development only):**
+  - "Pay ₹X · test mode" opens UPI (with a test QR that can't be paid), card or net banking.
+  - "Simulate a failed payment" tests the failure path.
+  - No money moves; payments are stored as provider `DEMO` and labelled everywhere.
+  - Switched on with `DEMO_PAYMENTS=true`; it can't run in production.
+- **Counter payments:** "Bank transfer" (NEFT/IMPS/RTGS, with UTR reference) alongside cash, UPI and card. Methods read in words on bookings and invoices, for example "Paid at counter (bank transfer)".
+- **Walk-in booking:**
+  - Document photos: driving licence and Aadhaar, front and back, from the camera or gallery. They are uploaded encrypted when the booking is created and recorded as verified for walk-ins.
+  - New `POST /v1/staff/bookings/:id/documents`. The booking page can add missing documents later.
+  - The screen is laid out as numbered steps (Car, Trip, Customer, Documents, Payment) that tick off as they are completed, with large Walk-in/Phone/WhatsApp buttons and a live total in the footer.
+
 ### Changed
 - **Glass:** real blur only on Android 12+ and iOS; Android 11 uses a frosted tint.
 - **Motion and testing:** lighter entrance animations and a steadier tab bar. Phone tests run on production-mode JS.
@@ -24,6 +63,7 @@ Notable changes to the repository, newest first. Everything below up to S-05 is 
 ### Fixed
 - BUG-026: sign-up couldn't finish in development.
 - BUG-027: the keyboard hid the bottom button.
+- BUG-030: the walk-in car picker showed 12 of 14 cars, in small chips. It now shows large car cards.
 - BUG-028: lag and stutter (measured: Home 1.5% janky frames, Explore 4%).
 
 ## 2026-11-21 · S-16: secure admin system, fleet finance, web admin, assistant (D-023)

@@ -57,11 +57,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
     googleServicesFile,
     predictiveBackGestureEnabled: false,
-    blockedPermissions: ['android.permission.RECORD_AUDIO', 'android.permission.SYSTEM_ALERT_WINDOW'],
+    // RECORD_AUDIO is needed by the admin assistant's voice input (D-023); only the overlay permission is blocked.
+    blockedPermissions: ['android.permission.SYSTEM_ALERT_WINDOW'],
   },
   plugins: [
     'expo-router',
-    ['expo-splash-screen', { backgroundColor: BRAND_BG, image: './assets/splash-icon.png', imageWidth: 112, dark: { backgroundColor: BRAND_BG, image: './assets/splash-icon.png' } }],
+    ['expo-splash-screen', { backgroundColor: BRAND_BG, image: './assets/splash-icon.png', imageWidth: 260, dark: { backgroundColor: BRAND_BG, image: './assets/splash-icon.png' } }],
     'expo-secure-store',
     ['expo-notifications', { icon: './assets/notification-icon.png', color: '#F59E0B', defaultChannel: 'bookings' }],
     [

@@ -98,6 +98,10 @@ Last updated: 21 Nov 2026, session S-16.
 | ADMIN-06 | Analytics: day/week/month/year/custom, car and branch filters, utilization, most profitable, highest maintenance | ✅ | `admin-fleet.test.ts` (T-25); e2e (T-26) |
 | ADMIN-07 | Admin assistant (EN/HI/Hinglish, read-only, database figures only) + orb UI + voice | 🟡 | API: parser and answers tested (T-25, T-26). App: orb/voice built, needs a native rebuild and a phone test. Web: see WEB-09 |
 | ADMIN-08 | Android admin UI: champagne theme, dashboard, Insights, car profile tabs, services, photos, set-password | 🟡 | tsc, lint, jest 17/17, production bundle exports (T-27). **Not yet seen on a phone** (phone off the network) |
+| ADMIN-09 | Walk-in booking: large car picker (all cars, search, availability), document photos (licence and Aadhaar), stepped layout, live total | ✅ | API 104/104 incl. document upload test; app tsc, lint, jest 17/17; phone screenshots of picker, total and document slots (T-38). A real create-and-upload on the phone is not yet done |
+| PAY-10 | Counter payment by bank transfer (walk-in/phone bookings) | ✅ | API test (T-39), 105/105 |
+| PAY-11 | Switch on online payments (UPI/cards/net banking via Razorpay) | ⛔ | Built and linked in the app; needs the owner's Razorpay keys in `backend/.env` (test keys first, live keys after Razorpay KYC) |
+| PAY-12 | Temporary test checkout: UPI with test QR, card, net banking (D-027) | 🟡 | API 108/108 incl. 3 new tests, app checks, bundle builds (T-40). Not yet tried on the phone as a customer. Remove when Razorpay keys are set (it switches off by itself) |
 
 ## Documentation, process, operations
 

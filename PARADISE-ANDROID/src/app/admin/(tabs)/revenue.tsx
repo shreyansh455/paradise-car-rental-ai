@@ -18,6 +18,7 @@ import { BRANCHES, dayLabel, expenseLabel, km, percent, presetRange, rupeesShort
 import { enter } from '@/lib/motion';
 import { BeamBorder } from '@/components/BeamBorder';
 import { CountUp } from '@/components/CountUp';
+import { useLayout } from '@/lib/layout';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { AnalyticsUnitRow } from '@shared/api-types';
@@ -26,8 +27,9 @@ type Sort = 'net' | 'revenue' | 'maintenance' | 'utilization';
 
 function Tile({ label, value, tone, sub }: { label: string; value: string; tone?: 'accent' | 'danger' | 'success'; sub?: string }) {
   const c = useTheme();
+  const { wide } = useLayout();
   return (
-    <View style={[styles.tile, { backgroundColor: c.surface, borderColor: c.border }]}>
+    <View style={[styles.tile, { backgroundColor: c.surface, borderColor: c.border }, wide && { flexBasis: '23%' }]}>
       <Text variant="caption" tone="tertiary" numberOfLines={1}>
         {label}
       </Text>

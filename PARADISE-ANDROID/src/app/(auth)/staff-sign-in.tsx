@@ -1,8 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { api, errorMessage } from '@/api/client';
 import { useAuthFlow } from '@/auth/flow';
@@ -10,11 +9,12 @@ import { deviceInfo, useSession } from '@/auth/session';
 import { Button, IconButton } from '@/components/Button';
 import { Field } from '@/components/Input';
 import { Screen } from '@/components/Screen';
-import { Text, Wordmark } from '@/components/Text';
+import { BrandLogo } from '@/components/BrandLogo';
+import { Text } from '@/components/Text';
 import { haptic } from '@/lib/haptics';
 import { enter } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius, space } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 import type { AuthResponse } from '@shared/api-types';
 
 /**
@@ -53,7 +53,7 @@ export default function StaffSignIn() {
   };
 
   return (
-    <Screen
+    <Screen narrow
       right={<IconButton icon="close" label="Close" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} />}
       footer={
         <>
@@ -65,11 +65,13 @@ export default function StaffSignIn() {
       }
     >
       <Animated.View entering={enter(0)} style={{ gap: space.md, marginTop: space.md }}>
-        <View style={[styles.badge, { borderColor: c.glassBorder, shadowColor: c.accent }]}>
-          <LinearGradient colors={[c.accent2, c.accent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, { borderRadius: radius.lg }]} />
-          <Ionicons name="shield-checkmark" size={30} color={c.onAccent} />
+        <BrandLogo size={84} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          <Ionicons name="shield-checkmark" size={16} color={c.accentText} />
+          <Text variant="label" tone="accent">
+            Paradise team
+          </Text>
         </View>
-        <Wordmark size={12} />
         <Text variant="hero">Staff sign-in</Text>
         <Text tone="secondary">Use the staff ID and password given to you by Paradise. Customer codes and Google don’t work here.</Text>
       </Animated.View>
@@ -108,7 +110,3 @@ export default function StaffSignIn() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  badge: { width: 64, height: 64, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, shadowOpacity: 0.4, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
-});

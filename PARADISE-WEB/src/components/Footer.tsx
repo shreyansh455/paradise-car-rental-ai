@@ -6,30 +6,6 @@ interface FooterProps {
   onNavigate?: (page: string) => void;
 }
 
-const ParadiseEmblem = ({ className = "w-10 h-10" }: { className?: string }) => (
-  <svg viewBox="0 0 100 100" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="footer-emblem-gold" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stopColor="#FFFFFF" />
-        <stop offset="50%" stopColor="#f59e0b" />
-        <stop offset="100%" stopColor="#000000" />
-      </linearGradient>
-    </defs>
-    <path 
-      d="M50 5L15 20V45C15 65 30 85 50 95C70 85 85 65 85 45V20L50 5Z" 
-      fill="currentColor" 
-      className="opacity-10"
-    />
-    <path 
-      d="M42 25C42 25 68 25 68 42C68 59 42 59 42 59V75M42 25V59M42 25L52 35M42 42L50 48" 
-      stroke="currentColor" 
-      strokeWidth="7" 
-      strokeLinecap="round" 
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
 const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   const MAPS_URL = "https://maps.app.goo.gl/s85DP8FTGCAvYSxW6";
   const INSTAGRAM_URL = "https://www.instagram.com/the_paradise_carrental?igsh=dDhkbGJ4Z2wyeGJq";
@@ -49,8 +25,8 @@ const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               className="flex items-center text-[var(--text-primary)] font-[900] text-3xl cursor-pointer uppercase tracking-tighter group" 
               onClick={() => onNavigate?.('home')}
             >
-              <div className="w-16 h-16 bg-[var(--surface-elevated)] mr-5 rounded-2xl flex items-center justify-center text-amber-500 border border-[var(--glass-border)] group-hover:border-amber-500 transition-all shadow-2xl shrink-0">
-                <ParadiseEmblem className="w-10 h-10 group-hover:scale-110 transition-transform" />
+              <div className="w-16 h-16 bg-[var(--surface-elevated)] mr-5 rounded-2xl flex items-center justify-center text-amber-500 border border-[var(--glass-border)] group-hover:border-amber-500 transition-all shadow-2xl shrink-0 overflow-hidden !bg-[#121215]">
+                <img src="/brand/monogram-192.png" alt="" width={64} height={64} className="w-full h-full object-cover group-hover:scale-110 transition-transform" />
               </div> 
               <div className="flex flex-col">
                 <span>PARADISE</span>

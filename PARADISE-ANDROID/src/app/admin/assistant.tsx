@@ -2,13 +2,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, useAnimatedKeyboard, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '@/api/client';
-import { useAdminAssistant, useFleet } from '@/api/hooks';
+import { useAdminAssistant, useAssistantProposal, useFleet } from '@/api/hooks';
+import { Button, IconButton } from '@/components/Button';
 import { AssistantOrb, VoiceWave, type OrbState } from '@/components/AssistantOrb';
-import { IconButton } from '@/components/Button';
 import { PressableScale } from '@/components/PressableScale';
 import { Text } from '@/components/Text';
 import { haptic } from '@/lib/haptics';
@@ -20,7 +20,7 @@ import type { AdminAssistantResponse } from '@shared/api-types';
 
 type Turn = { id: number; role: 'you'; text: string } | { id: number; role: 'assistant'; answer: AdminAssistantResponse } | { id: number; role: 'error'; text: string };
 
-const STARTERS = ["Show today's revenue", 'Kaunsi car sabse zyada profit de rahi hai?', 'Show vehicles due for servicing', 'सबसे ज़्यादा किलोमीटर वाली बुकिंग दिखाओ'];
+const STARTERS = ["Show today's revenue", 'Thar Roxx ka price 500 kam kardo', 'Kaunsi car sabse zyada profit de rahi hai?', 'Show vehicles due for servicing', 'Swift ka insurance 12000 add karo'];
 const STATE_LABEL: Record<OrbState, string> = { idle: 'Ask about revenue, cars, services or bookings', listening: 'Listening…', processing: 'Looking it up…', speaking: 'Speaking…' };
 
 /**
@@ -33,6 +33,9 @@ export default function AdminAssistant() {
   const params = useLocalSearchParams<{ unitId?: string }>();
   const fleet = useFleet();
   const ask = useAdminAssistant();
+  const proposal = useAssistantProposal();
+  // Proposals already confirmed or cancelled (their buttons disappear).
+  const [decided, setDecided] = useState<Record<string, 'confirmed' | 'cancelled'>>({});
   const [unitId, setUnitId] = useState<string | undefined>(params.unitId);
   const [text, setText] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -45,6 +48,7 @@ export default function AdminAssistant() {
   const nextId = useRef(1);
   const car = fleet.data?.find((u) => u.unitId === unitId);
   const micAvailable = canListen();
+  const { width } = useWindowDimensions();
   // The input bar rides on top of the keyboard, frame by frame (edge-to-edge: the window is not resized).
   const keyboard = useAnimatedKeyboard();
   const keyboardLift = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, keyboard.height.value - insets.bottom) }));
@@ -67,6 +71,14 @@ export default function AdminAssistant() {
     setOrb('processing');
     try {
       const answer = await ask.mutateAsync({ message: m, unitId });
+      if (answer.intent === 'EXECUTED' || answer.intent === 'CANCELLED' || answer.intent === 'PROPOSAL') {
+        // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.
+        setDecided((d) => {
+          const next = { ...d };
+          for (const turn of turns) if (turn.role === 'assistant' && turn.answer.proposal && !next[turn.answer.proposal.id]) next[turn.answer.proposal.id] = answer.intent === 'EXECUTED' ? 'confirmed' : 'cancelled';
+          return next;
+        });
+      }
       setTurns((t) => [...t, { id: nextId.current++, role: 'assistant', answer }]);
       haptic.success();
       if (voiceOut) speak(answer.speech, answer.language, { start: () => setOrb('speaking'), done: () => setOrb('idle') });
@@ -76,6 +88,34 @@ export default function AdminAssistant() {
       setOrb('idle');
     }
     setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 120);
+  };
+
+  const pushAnswer = (answer: AdminAssistantResponse) => {
+    setTurns((t) => [...t, { id: nextId.current++, role: 'assistant', answer }]);
+    if (voiceOut) speak(answer.speech, answer.language, { start: () => setOrb('speaking'), done: () => setOrb('idle') });
+    setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 120);
+  };
+
+  const decide = async (p: NonNullable<AdminAssistantResponse['proposal']>, language: AdminAssistantResponse['language'], choice: 'confirm' | 'cancel') => {
+    stopSpeaking();
+    haptic.tap();
+    setDecided((d) => ({ ...d, [p.id]: choice === 'confirm' ? 'confirmed' : 'cancelled' }));
+    try {
+      if (choice === 'confirm') {
+        setOrb('processing');
+        const result = await proposal.confirm.mutateAsync({ id: p.id, language });
+        if (result.intent === 'EXECUTED') haptic.success();
+        else haptic.error();
+        pushAnswer(result);
+        if (!voiceOut) setOrb('idle');
+      } else {
+        await proposal.cancel.mutateAsync(p.id);
+        pushAnswer({ intent: 'CANCELLED', language, reply: language === 'hi' ? 'रद्द कर दिया। कुछ नहीं बदला।' : language === 'hinglish' ? 'Cancel kar diya. Kuch nahi badla.' : 'Cancelled. Nothing was changed.', speech: '', suggestions: [] });
+      }
+    } catch (err) {
+      setOrb('idle');
+      setTurns((t) => [...t, { id: nextId.current++, role: 'error', text: errorMessage(err) }]);
+    }
   };
 
   const toggleMic = async () => {
@@ -129,7 +169,7 @@ export default function AdminAssistant() {
         />
       </View>
 
-      <ScrollView ref={scroll} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.md }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scroll} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.md, width: '100%', maxWidth: 760, alignSelf: 'center' }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={{ alignItems: 'center', marginTop: turns.length ? -space.xl : space.md }}>
           <AssistantOrb state={orb} level={level} size={turns.length ? 104 : 150} />
           <VoiceWave state={orb} level={level} />
@@ -170,7 +210,48 @@ export default function AdminAssistant() {
                   {t.answer.period.from === t.answer.period.to ? t.answer.period.from : `${t.answer.period.from} → ${t.answer.period.to}`}
                 </Text>
               ) : null}
-              {t.answer.rows?.map((r, i) => (
+              {t.answer.proposal ? (
+                <View style={[styles.proposal, { borderColor: c.accent, backgroundColor: c.accentSoft }]}>
+                  {t.answer.proposal.actions.map((a, i) => (
+                    <View key={i} style={{ gap: 2 }}>
+                      <Text variant="small" weight="bold">
+                        {a.car}
+                      </Text>
+                      <Text variant="caption" tone="secondary">
+                        {a.label}
+                      </Text>
+                      <Text variant="small" weight="semibold" tabular>
+                        {a.before ? (
+                          <>
+                            <Text variant="small" tone="tertiary" style={{ textDecorationLine: 'line-through' }}>
+                              {a.before}
+                            </Text>
+                            {'  →  '}
+                          </>
+                        ) : null}
+                        <Text variant="small" weight="bold" tone="accent">
+                          {a.after}
+                        </Text>
+                      </Text>
+                    </View>
+                  ))}
+                  {decided[t.answer.proposal.id] ? (
+                    <Text variant="caption" weight="bold" tone={decided[t.answer.proposal.id] === 'confirmed' ? 'success' : 'tertiary'}>
+                      {decided[t.answer.proposal.id] === 'confirmed' ? 'Confirmed' : 'Cancelled'}
+                    </Text>
+                  ) : (
+                    <View style={{ flexDirection: 'row', gap: space.sm }}>
+                      <View style={{ flex: 1 }}>
+                        <Button label="Cancel" variant="secondary" size="sm" onPress={() => void decide(t.answer.proposal!, t.answer.language, 'cancel')} />
+                      </View>
+                      <View style={{ flex: 1.4 }}>
+                        <Button label="Confirm" icon="checkmark" size="sm" loading={proposal.confirm.isPending} onPress={() => void decide(t.answer.proposal!, t.answer.language, 'confirm')} />
+                      </View>
+                    </View>
+                  )}
+                </View>
+              ) : null}
+              {!t.answer.proposal && t.answer.rows?.map((r, i) => (
                 <PressableScale
                   key={`${t.id}-${i}`}
                   accessibilityRole="button"
@@ -209,11 +290,11 @@ export default function AdminAssistant() {
           )) ?? STARTERS.map((s) => <Suggestion key={s} label={s} onPress={() => void send(s)} />)}
         </ScrollView>
         <Text variant="caption" tone="tertiary" align="center">
-          Figures come straight from your bookings, services and expenses. The assistant only reads data; it never changes anything.
+          Figures come straight from your bookings, services and expenses. Changes (prices, deposits, services, expenses, maintenance) happen only after you confirm.
         </Text>
       </ScrollView>
 
-      <View style={[styles.bar, { paddingBottom: insets.bottom + space.sm, backgroundColor: c.glass, borderColor: c.glassBorder }]}>
+      <View style={[styles.bar, { paddingBottom: insets.bottom + space.sm, backgroundColor: c.glass, borderColor: c.glassBorder, paddingHorizontal: Math.max(space.md, (width - 760) / 2) }]}>
         {micAvailable ? (
           <Pressable
             accessibilityRole="button"
@@ -263,6 +344,7 @@ const styles = StyleSheet.create({
   you: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: radius.lg, borderBottomRightRadius: 6, paddingHorizontal: space.md, paddingVertical: space.sm },
   reply: { alignSelf: 'stretch', borderRadius: radius.xl, borderBottomLeftRadius: 8, borderWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, padding: space.sm },
+  proposal: { borderWidth: 1, borderRadius: radius.lg, padding: space.md, gap: space.md },
   suggestion: { borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.md, paddingVertical: space.sm },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
   lang: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },

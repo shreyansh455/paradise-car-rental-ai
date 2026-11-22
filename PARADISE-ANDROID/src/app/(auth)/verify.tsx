@@ -25,6 +25,7 @@ export default function Verify() {
   const [code, setCode] = useState(devCode);
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
+  const [verified, setVerified] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const completeSignIn = useSession((s) => s.completeSignIn);
 
@@ -47,13 +48,17 @@ export default function Verify() {
       } else {
         res = await api.post<AuthResponse>('/v1/auth/otp/verify', { challengeId, code: value, device: deviceInfo() }, { auth: false });
       }
-      await completeSignIn(res);
+      // Let the boxes turn into the green "Verified" pill before the next screen takes over.
+      setVerified(true);
       haptic.success();
+      await new Promise((r) => setTimeout(r, 750));
+      await completeSignIn(res);
       finishSignIn(res.isNewUser && p.mode === 'login');
     } catch (err) {
       haptic.error();
       setError(errorMessage(err));
-      setCode('');
+      // Keep the wrong digits for the shake, then clear them for a fresh try.
+      setTimeout(() => setCode(''), 450);
     } finally {
       setLoading(false);
     }
@@ -77,7 +82,7 @@ export default function Verify() {
   };
 
   return (
-    <Screen back footer={<Button label={p.mode === 'register' ? 'Create account' : 'Verify and continue'} onPress={() => submit()} loading={loading} disabled={code.length !== 6} />}>
+    <Screen narrow back footer={<Button label={p.mode === 'register' ? 'Create account' : 'Verify and continue'} onPress={() => submit()} loading={loading} disabled={code.length !== 6} />}>
       <AuthHero
         title="Enter the code"
         subtitle={
@@ -88,7 +93,7 @@ export default function Verify() {
       />
       <OtpInput
         value={code}
-        error={Boolean(error)}
+        status={verified ? 'verified' : loading ? 'checking' : error ? 'error' : 'idle'}
         onChange={(v) => {
           setCode(v);
           setError(undefined);

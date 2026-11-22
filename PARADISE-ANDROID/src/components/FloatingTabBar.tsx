@@ -1,12 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Tabs } from 'expo-router';
 import { useEffect, useLayoutEffect, useState, type ComponentProps } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
 import { haptic } from '@/lib/haptics';
-import { spring } from '@/lib/motion';
+import { easeOut, spring } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
 import { Glass, useKeyboardOpen, type GlassTargetRef } from './Glass';
@@ -70,15 +71,20 @@ function TabItem({
   onLongPress: () => void;
 }) {
   const c = useTheme();
-  const s = useSharedValue(1);
+  // 0 → 1 as the tab becomes active: the outline icon and grey label cross-fade into the filled gold ones while
+  // the icon lifts a little. Pressing squeezes the icon; becoming active gives it a small spring "pop".
+  const on = useSharedValue(focused ? 1 : 0);
+  const press = useSharedValue(1);
   useEffect(() => {
-    // A small "pop" when the tab becomes active.
-    if (focused) s.set(withSequence(withSpring(1.18, spring.pop), withSpring(1, spring.snappy)));
-  }, [focused, s]);
-  const iconAnim = useAnimatedStyle(() => ({
-    transform: [{ scale: s.value }],
-  }));
-  const color = focused ? c.accentText : c.textTertiary;
+    on.set(withTiming(focused ? 1 : 0, { duration: 240, easing: easeOut }));
+    if (focused) press.set(withSequence(withSpring(1.14, spring.pop), withSpring(1, spring.snappy)));
+  }, [focused, on, press]);
+  const iconWrap = useAnimatedStyle(() => ({ transform: [{ translateY: -2.5 * on.value }, { scale: press.value }] }));
+  const outline = useAnimatedStyle(() => ({ opacity: 1 - on.value }));
+  const filled = useAnimatedStyle(() => ({ opacity: on.value }));
+  const labelIdle = useAnimatedStyle(() => ({ opacity: 1 - on.value }));
+  const labelActive = useAnimatedStyle(() => ({ opacity: on.value, transform: [{ scale: 0.94 + 0.06 * on.value }] }));
+  const idle = c.textTertiary;
   return (
     <Pressable
       accessibilityRole="tab"
@@ -86,71 +92,87 @@ function TabItem({
       accessibilityLabel={badge ? `${label}, ${badge} need attention` : label}
       onPress={onPress}
       onLongPress={onLongPress}
-      onPressIn={() => {
-        s.set(withSpring(0.86, spring.press));
-      }}
+      onPressIn={() => press.set(withSpring(0.84, spring.press))}
       onPressOut={() => {
-        if (!focused) s.set(withSpring(1, spring.snappy));
+        if (!focused) press.set(withSpring(1, spring.snappy));
       }}
       style={styles.item}
     >
-      <Animated.View style={iconAnim}>
-        <Ionicons name={focused ? icon[0] : icon[1]} size={23} color={color} />
+      <Animated.View style={[styles.iconBox, iconWrap]}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.center, outline]}>
+          <Ionicons name={icon[1]} size={23} color={idle} />
+        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.center, filled]}>
+          <Ionicons name={icon[0]} size={23} color={c.accentText} />
+        </Animated.View>
         {badge ? (
-          <View style={[styles.badge, { backgroundColor: c.accent, borderColor: c.glass }]}>
-            <Text
-              style={{
-                color: c.onAccent,
-                fontFamily: font.bold,
-                fontSize: 10,
-                lineHeight: 12,
-              }}
-            >
-              {badge}
-            </Text>
+          <View style={[styles.badge, { backgroundColor: c.accent, borderColor: c.bg }]}>
+            <Text style={{ color: c.onAccent, fontFamily: font.bold, fontSize: 10, lineHeight: 12 }}>{badge}</Text>
           </View>
         ) : null}
       </Animated.View>
-      <Text
-        style={{
-          color,
-          fontFamily: focused ? font.bold : font.semibold,
-          fontSize: 11,
-          lineHeight: 14,
-        }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
+      <View style={styles.labelBox}>
+        <Animated.Text style={[styles.label, { color: idle, fontFamily: font.semibold }, labelIdle]} numberOfLines={1}>
+          {label}
+        </Animated.Text>
+        <Animated.Text style={[styles.label, StyleSheet.absoluteFill, { color: c.accentText, fontFamily: font.bold }, labelActive]} numberOfLines={1}>
+          {label}
+        </Animated.Text>
+      </View>
     </Pressable>
   );
 }
 
+/** Spring for the leading edge of the moving highlight (quick) and the trailing edge (lags, so the pill stretches). */
+const LEAD = { damping: 20, stiffness: 420, mass: 0.7 };
+const TRAIL = { damping: 24, stiffness: 170, mass: 0.9 };
+
 /**
- * Floating glass tab bar: a frosted pill above the bottom edge, with a soft amber highlight
- * that springs to the active tab. It slides away while the keyboard is open.
+ * Floating glass tab bar: a blurred, frosted pill above the bottom edge. The gold highlight moves like liquid
+ * to the tapped tab: its front edge leaves first and the back edge catches up, so it stretches then settles.
+ * It slides away while the keyboard is open.
  */
 export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: GlassTargetRef; barId: string; icons?: TabIcons }) {
   const props = useTabBarState((s) => s.bars[barId]);
   const c = useTheme();
+  const dark = c.scheme === 'dark';
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardOpen();
+  const { width: screenW } = useWindowDimensions();
+  // Big screens: keep the bar a thumb-friendly pill in the middle instead of stretching edge to edge.
+  const side = screenW >= 600 ? Math.max(space.lg, (screenW - 560) / 2) : space.lg;
   const [barWidth, setBarWidth] = useState(0);
   const count = props?.state.routes.length ?? 5;
   const tabW = barWidth / Math.max(count, 1);
-  const x = useSharedValue(0);
+  const left = useSharedValue(-1);
+  const right = useSharedValue(-1);
   const hide = useSharedValue(0);
   const index = props?.state.index ?? 0;
 
   useEffect(() => {
-    if (tabW) x.set(withSpring(index * tabW, spring.snappy));
-  }, [index, tabW, x]);
+    if (!tabW) return;
+    const l = index * tabW;
+    const r = l + tabW;
+    if (left.value < 0) {
+      left.set(l);
+      right.set(r);
+      return;
+    }
+    const goingRight = l > left.value;
+    left.set(withSpring(l, goingRight ? TRAIL : LEAD));
+    right.set(withSpring(r, goingRight ? LEAD : TRAIL));
+  }, [index, tabW, left, right]);
   useEffect(() => {
     hide.set(withTiming(keyboard ? 1 : 0, { duration: 180 }));
   }, [keyboard, hide]);
-  const indicator = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.value }],
-  }));
+  // Transforms only (no width/left), so moving the highlight never re-runs layout: the pill is one tab wide and is
+  // stretched with scaleX between its trailing and leading edges.
+  const indicator = useAnimatedStyle(() => {
+    if (!tabW) return {};
+    const w = Math.max(right.value - left.value, 1);
+    const stretch = Math.min(Math.max(w / tabW - 1, 0), 1);
+    return { transform: [{ translateX: left.value + (w - tabW) / 2 }, { scaleX: w / tabW }, { scaleY: 1 - 0.12 * stretch }] };
+  });
   const slide = useAnimatedStyle(() => ({
     transform: [{ translateY: hide.value * (TAB_BAR_HEIGHT + 40) }],
     opacity: 1 - hide.value,
@@ -160,21 +182,35 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
   const { state, descriptors, emitter, navigateToTab } = props;
 
   return (
-    <Animated.View pointerEvents={keyboard ? 'none' : 'box-none'} style={[styles.wrap, { bottom: Math.max(insets.bottom, space.sm) + space.xs }, slide]}>
-      <View style={[styles.shadow, { shadowColor: c.shadow }]}>
-        <Glass target={target} radius={radius.xxl} intensity={70}>
+    <Animated.View pointerEvents={keyboard ? 'none' : 'box-none'} style={[styles.wrap, { left: side, right: side, bottom: Math.max(insets.bottom, space.sm) + space.xs }, slide]}>
+      <View style={[styles.shadow, { shadowColor: dark ? '#000' : '#4A3A20' }]}>
+        {/* The blur adds its own tint (dark: ~45% at this strength), so our wash stays thin and the content shows through. */}
+        <Glass target={target} radius={radius.xxl} intensity={66} blur="always" tintColor={dark ? 'rgba(10,10,14,0.10)' : 'rgba(255,255,255,0.14)'}>
+          {/* Depth: a faint gold wash from the top and a darker floor, so the glass reads as a thick slab. */}
+          <LinearGradient
+            pointerEvents="none"
+            colors={dark ? ['rgba(243,221,174,0.07)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.18)'] : ['rgba(255,244,220,0.35)', 'rgba(255,255,255,0)', 'rgba(120,90,40,0.06)']}
+            locations={[0, 0.5, 1]}
+            style={StyleSheet.absoluteFill}
+          />
           <View onLayout={(e) => setBarWidth(e.nativeEvent.layout.width - space.sm * 2)} style={styles.bar} accessibilityRole="tablist">
             {tabW ? (
-              <Animated.View pointerEvents="none" style={[styles.indicator, { width: tabW, left: space.sm }, indicator]}>
-                <View
-                  style={[
-                    styles.indicatorFill,
-                    {
-                      backgroundColor: c.accentSoft,
-                      borderColor: c.scheme === 'dark' ? 'rgba(242,181,68,0.22)' : 'rgba(154,97,0,0.14)',
-                    },
-                  ]}
-                />
+              <Animated.View pointerEvents="none" style={[styles.indicator, { left: space.sm, width: tabW }, indicator]}>
+                <View style={[styles.indicatorFill, { borderColor: dark ? 'rgba(243,221,174,0.34)' : 'rgba(154,110,40,0.22)', shadowColor: c.accent }]}>
+                  <LinearGradient
+                    colors={dark ? ['rgba(243,221,174,0.26)', 'rgba(201,163,106,0.10)'] : ['rgba(233,201,141,0.45)', 'rgba(233,201,141,0.16)']}
+                    start={{ x: 0.5, y: 0 }}
+                    end={{ x: 0.5, y: 1 }}
+                    style={[StyleSheet.absoluteFill, { borderRadius: radius.lg }]}
+                  />
+                  {/* Glint along the top edge of the highlight. */}
+                  <LinearGradient
+                    colors={['rgba(255,255,255,0)', dark ? 'rgba(255,241,207,0.75)' : 'rgba(255,255,255,0.95)', 'rgba(255,255,255,0)']}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={styles.glint}
+                  />
+                </View>
               </Animated.View>
             ) : null}
             {state.routes.map((route, i) => {
@@ -214,9 +250,10 @@ const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: space.lg, right: space.lg },
   shadow: {
     borderRadius: radius.xxl,
-    shadowOpacity: 0.35,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.4,
+    shadowRadius: 28,
+    shadowOffset: { width: 0, height: 14 },
+    elevation: 14,
   },
   bar: {
     height: TAB_BAR_HEIGHT,
@@ -228,19 +265,25 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
     height: '100%',
   },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  iconBox: { width: 30, height: 26 },
+  labelBox: { alignSelf: 'stretch', alignItems: 'center' },
+  label: { fontSize: 11, lineHeight: 14, textAlign: 'center' },
   indicator: { position: 'absolute', top: 7, bottom: 7, paddingHorizontal: 5 },
   indicatorFill: {
     flex: 1,
     borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    overflow: 'hidden',
   },
+  glint: { position: 'absolute', top: 0, left: '18%', right: '18%', height: 1 },
   badge: {
     position: 'absolute',
-    top: -5,
-    right: -10,
+    top: -6,
+    right: -9,
     minWidth: 18,
     height: 18,
     borderRadius: 9,

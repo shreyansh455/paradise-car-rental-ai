@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { one, pool, query, tx, type Db } from '../../db/pool.ts';
 import { config } from '../../config.ts';
 import { badRequest, conflict, notFound, AppError } from '../../lib/errors.ts';
@@ -13,7 +14,7 @@ interface PaymentRow {
   id: string;
   booking_id: string;
   user_id: string;
-  provider: 'RAZORPAY' | 'OFFLINE';
+  provider: 'RAZORPAY' | 'OFFLINE' | 'DEMO';
   provider_order_id: string | null;
   provider_payment_id: string | null;
   amount_paise: number;
@@ -143,6 +144,11 @@ export async function processRefunds(ids?: string[]): Promise<void> {
   );
   for (const r of rows) {
     if (r.provider === 'OFFLINE' || !r.provider_payment_id) continue; // settled by staff at the counter
+    if (r.provider === 'DEMO') {
+      // Test payment: no money was taken, so the refund is settled at once.
+      await pool.query(`UPDATE refunds SET provider_refund_id = $2, status = 'PROCESSED', updated_at = now() WHERE id = $1`, [r.id, `demo_rfnd_${r.id.slice(0, 8)}`]);
+      continue;
+    }
     if (!config.paymentsEnabled) continue;
     try {
       const refund = await razorpay.refund(r.provider_payment_id, r.amount_paise, { refund_id: r.id, reason: r.reason.slice(0, 200) });
@@ -186,11 +192,42 @@ export async function handleWebhook(eventId: string, body: { event: string; payl
   }
 }
 
-/** Records cash/UPI/card collected at the counter by staff. */
+/** Records cash/UPI/card/bank transfer collected at the counter by staff. */
 export async function recordOfflinePayment(db: Db, booking: BookingRow, method: string, reference: string, actor: Actor): Promise<void> {
   await db.query(
     `INSERT INTO payments (booking_id, user_id, provider, amount_paise, status, method, offline_reference, recorded_by, captured_at) VALUES ($1, $2, 'OFFLINE', $3, 'CAPTURED', $4, $5, $6, now())`,
     [booking.id, booking.user_id, booking.total_paise, method, reference, actor?.userId ?? null],
   );
   await audit(db, { actor, action: 'payment.offline_recorded', entityType: 'booking', entityId: booking.id, after: { amountPaise: booking.total_paise, method, reference } });
+}
+
+export type DemoMethod = 'upi' | 'card' | 'netbanking';
+
+/**
+ * TEMPORARY test checkout (D-027), only while DEMO_PAYMENTS=true in development and no Razorpay keys are set.
+ * No money moves. The payment is stored with provider 'DEMO' so it is never mistaken for a real one, and it goes
+ * through exactly the same confirmation path as a captured Razorpay payment (or the failure path).
+ */
+export async function payDemo(userId: string, bookingId: string, method: DemoMethod, outcome: 'SUCCESS' | 'FAILURE', ip: string | null): Promise<void> {
+  if (!config.demoPayments) throw notFound('Test payment');
+  const followUps: Array<() => Promise<void>> = [];
+  await tx(async (db) => {
+    const owned = await one<{ id: string }>(db, 'SELECT id FROM bookings WHERE id = $1 AND user_id = $2', [bookingId, userId]);
+    if (!owned) throw notFound('Booking');
+    const booking = (await lockBooking(db, bookingId))!;
+    if (booking.status !== 'APPROVED') throw conflict('PAYMENT_NOT_ALLOWED', booking.status === 'IN_REVIEW' ? 'Payment opens once our team approves your documents.' : 'This booking cannot be paid for.');
+    if (!booking.payment_expires_at || booking.payment_expires_at.getTime() <= Date.now()) throw conflict('PAYMENT_WINDOW_CLOSED', 'The payment window for this booking has closed.');
+    const ref = `demo_${randomUUID().replaceAll('-', '').slice(0, 14)}`;
+    const actor = { userId, role: 'CUSTOMER' as const };
+    if (outcome === 'FAILURE') {
+      await db.query(`INSERT INTO payments (booking_id, user_id, provider, provider_payment_id, amount_paise, status, method, failure_reason) VALUES ($1, $2, 'DEMO', $3, $4, 'FAILED', $5, 'Test payment failed (simulated)')`, [booking.id, userId, ref, booking.total_paise, method]);
+      await audit(db, { actor, action: 'payment.demo_failed', entityType: 'booking', entityId: booking.id, after: { method, ref }, ip });
+      followUps.push(() => notify(booking.user_id, { type: 'PAYMENT_FAILED', title: 'Test payment did not go through', body: `No money was taken for ${booking.reference}. You can try again before the payment window closes.`, link: `/booking/${booking.id}` }));
+      return;
+    }
+    await db.query(`INSERT INTO payments (booking_id, user_id, provider, provider_payment_id, amount_paise, status, method, captured_at) VALUES ($1, $2, 'DEMO', $3, $4, 'CAPTURED', $5, now())`, [booking.id, userId, ref, booking.total_paise, method]);
+    await audit(db, { actor, action: 'payment.demo_captured', entityType: 'booking', entityId: booking.id, after: { method, ref, amountPaise: booking.total_paise, note: 'test payment, no money received' }, ip });
+    await confirmAfterPayment(db, booking, booking.total_paise, followUps);
+  });
+  for (const f of followUps) await f();
 }

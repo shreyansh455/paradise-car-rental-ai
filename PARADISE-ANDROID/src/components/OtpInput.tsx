@@ -1,46 +1,198 @@
-import { useRef } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import Animated, {
+  interpolateColor,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useTheme } from '@/theme/ThemeProvider';
-import { font, radius, space } from '@/theme/tokens';
-import { Text } from './Text';
+import { font, radius } from '@/theme/tokens';
 
-/** Six-box OTP entry backed by one hidden input, so SMS autofill and paste work on Android and iOS. */
-export function OtpInput({ value, onChange, error, autoFocus = true }: { value: string; onChange: (v: string) => void; error?: boolean; autoFocus?: boolean }) {
+/*
+ * Six-box code entry: the "OTP code" motion study (designbookmark.com/motion, otp-code) rebuilt for the app,
+ * with the original spring values (stiffness / damping, mass 1):
+ *   a new digit drops 14 px into place 520/16 and fades in 400/28; the active box lights up 300/26;
+ *   on a full code the gaps close 260/24 (0.25 s later) and the boxes run into one pill;
+ *   it turns green and says "Verified" 220/28 (not before 0.55 s, and only once the server has said yes).
+ * A wrong code pulls the pill apart again, shakes it and tints it red.
+ * One hidden input takes the keystrokes, so SMS autofill and paste still work.
+ */
+
+export type OtpStatus = 'idle' | 'checking' | 'verified' | 'error';
+
+const N = 6;
+const GAP = 8;
+const H = 60;
+const R = radius.md; // 14, the same corner as the original
+const sp = (stiffness: number, damping: number, reduce: boolean) => ({ stiffness, damping: reduce ? 2 * Math.sqrt(stiffness) : damping, mass: 1 });
+
+function Box({ i, digit, active, bw, m, g, err, reduce }: { i: number; digit: string; active: boolean; bw: number; m: SharedValue<number>; g: SharedValue<number>; err: SharedValue<number>; reduce: boolean }) {
   const c = useTheme();
+  const y = useSharedValue(0);
+  const o = useSharedValue(digit ? 1 : 0);
+  const a = useSharedValue(active ? 1 : 0);
+  const caret = useSharedValue(0);
+  // The last digit stays on screen while it fades out (updated during render, not in an effect).
+  const [shown, setShown] = useState(digit);
+  const [prev, setPrev] = useState(digit);
+  if (digit !== prev) {
+    setPrev(digit);
+    if (digit) setShown(digit);
+  }
+
+  // A new digit drops in from 14 px above with a bounce; a removed one fades out.
+  useEffect(() => {
+    if (digit) {
+      y.set(-14);
+      y.set(withSpring(0, sp(520, 16, reduce)));
+      o.set(0);
+      o.set(withSpring(1, sp(400, 28, reduce)));
+    } else {
+      o.set(withSpring(0, sp(400, 28, reduce)));
+    }
+  }, [digit, y, o, reduce]);
+  useEffect(() => {
+    a.set(withSpring(active ? 1 : 0, sp(300, 26, reduce)));
+  }, [active, a, reduce]);
+  // The caret blinks in the active empty box: on for 0.67 s of every 1.11 s, as in the original.
+  useEffect(() => {
+    if (active && !digit) {
+      caret.set(withRepeat(withSequence(withTiming(1, { duration: 0 }), withDelay(667, withTiming(0, { duration: 0 })), withDelay(444, withTiming(0, { duration: 0 }))), -1));
+    } else caret.set(0);
+  }, [active, digit, caret]);
+
+  const first = i === 0;
+  const last = i === N - 1;
+  const box = useAnimatedStyle(() => {
+    const mm = Math.min(Math.max(m.value, 0), 1);
+    const gap = GAP * (1 - mm);
+    const total = bw * N + gap * (N - 1);
+    return { transform: [{ translateX: i * (bw + gap) - (total - (bw * N + GAP * (N - 1))) / 2 }] };
+  });
+  // The fill stretches right to cover the closing gap; inner corners square off as the boxes join.
+  const fill = useAnimatedStyle(() => {
+    const mm = Math.min(Math.max(m.value, 0), 1);
+    const r = R * (1 - mm);
+    const gg = Math.min(Math.max(g.value, 0), 1);
+    const aa = Math.min(Math.max(a.value, 0), 1);
+    const base = interpolateColor(aa, [0, 1], [c.surface, c.accentSoft]);
+    const green = interpolateColor(gg, [0, 1], [base, c.success]);
+    const bg = interpolateColor(err.value, [0, 1], [green, c.dangerSoft]);
+    const edge = interpolateColor(err.value, [0, 1], [interpolateColor(aa * (1 - gg), [0, 1], [c.border, c.accent]), c.danger]);
+    return {
+      backgroundColor: bg,
+      // Joined boxes become one pill: their edges melt into the fill so no seams show between them.
+      borderColor: interpolateColor(mm, [0, 1], [edge, bg]),
+      borderTopLeftRadius: first ? R : r,
+      borderBottomLeftRadius: first ? R : r,
+      borderTopRightRadius: last ? R : r,
+      borderBottomRightRadius: last ? R : r,
+      // Grow into the closing gap without overlapping the next box (translucent fills would show seams).
+      transform: [{ scaleX: last ? 1 : (bw + Math.min(GAP * mm, GAP * (1 - mm)) + 0.5) / bw }],
+    };
+  });
+  const digitStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(Math.max(o.value, 0), 1) * (1 - Math.min(Math.max(g.value, 0), 1)),
+    transform: [{ translateY: y.value }],
+  }));
+  const caretStyle = useAnimatedStyle(() => ({ opacity: a.value > 0.5 ? caret.value : 0 }));
+
+  return (
+    <Animated.View style={[styles.box, { width: bw }, box]}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.fill, fill]} />
+      <Animated.Text style={[styles.digit, { color: c.text }, digitStyle]}>{shown}</Animated.Text>
+      <Animated.View style={[styles.caret, { backgroundColor: c.text }, caretStyle]} />
+    </Animated.View>
+  );
+}
+
+export function OtpInput({ value, onChange, error, status, autoFocus = true }: { value: string; onChange: (v: string) => void; error?: boolean; status?: OtpStatus; autoFocus?: boolean }) {
+  const c = useTheme();
+  const reduce = useReducedMotion();
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [w, setW] = useState(0);
+  const m = useSharedValue(0);
+  const g = useSharedValue(0);
+  const err = useSharedValue(0);
+  const shake = useSharedValue(0);
+  const st: OtpStatus = status ?? (error ? 'error' : 'idle');
+
+  useEffect(() => {
+    if (st === 'checking') {
+      m.set(withDelay(250, withSpring(1, sp(260, 24, reduce))));
+      err.set(withTiming(0, { duration: 150 }));
+    } else if (st === 'verified') {
+      m.set(withSpring(1, sp(260, 24, reduce)));
+      g.set(withDelay(300, withSpring(1, sp(220, 28, reduce))));
+    } else if (st === 'error') {
+      m.set(withSpring(0, sp(260, 24, reduce)));
+      g.set(withSpring(0, sp(220, 28, reduce)));
+      err.set(withSequence(withTiming(1, { duration: 120 }), withDelay(900, withTiming(0, { duration: 400 }))));
+      // A quick sideways shake: a velocity kick on a stiff spring.
+      if (!reduce) shake.set(withSpring(0, { stiffness: 520, damping: 12, mass: 1, velocity: 700 }));
+    } else {
+      m.set(withSpring(0, sp(260, 24, reduce)));
+      g.set(withSpring(0, sp(220, 28, reduce)));
+    }
+  }, [st, m, g, err, shake, reduce]);
+
+  const bw = w ? Math.min(52, (w - GAP * (N - 1)) / N) : 0;
+  const row = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
+  const ok = useAnimatedStyle(() => {
+    const gg = Math.min(Math.max(g.value, 0), 1);
+    return { opacity: Math.min(Math.max(g.value * 1.6 - 0.5, 0), 1), transform: [{ translateY: (1 - gg) * 8 }] };
+  });
+
+  const activeIndex = Math.min(value.length, N - 1);
   return (
     <Pressable onPress={() => ref.current?.focus()} accessible={false}>
-      <View style={styles.row}>
-        {Array.from({ length: 6 }, (_, i) => {
-          const active = i === value.length;
-          return (
-            <View key={i} style={[styles.box, { backgroundColor: c.surface, borderColor: error ? c.danger : active ? c.accent : c.border }]}>
-              <Text variant="title" style={{ fontFamily: font.bold }}>
-                {value[i] ?? ''}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
+      <Animated.View onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)} style={[styles.row, row]}>
+        {bw ? (
+          <View style={{ width: bw * N + GAP * (N - 1), height: H, alignSelf: 'center' }}>
+            {Array.from({ length: N }, (_, i) => (
+              <Box key={i} i={i} digit={value[i] ?? ''} active={st !== 'checking' && st !== 'verified' && i === activeIndex} bw={bw} m={m} g={g} err={err} reduce={reduce} />
+            ))}
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.ok, ok]}>
+              <Ionicons name="checkmark" size={22} color="#fff" />
+              <Animated.Text style={styles.okText}>Verified</Animated.Text>
+            </Animated.View>
+          </View>
+        ) : null}
+      </Animated.View>
       <TextInput
         ref={ref}
         value={value}
-        onChangeText={(t) => onChange(t.replace(/\D/g, '').slice(0, 6))}
+        onChangeText={(t) => onChange(t.replace(/\D/g, '').slice(0, N))}
         keyboardType="number-pad"
         textContentType="oneTimeCode"
         autoComplete="sms-otp"
-        maxLength={6}
+        maxLength={N}
         autoFocus={autoFocus}
-        accessibilityLabel="6-digit verification code"
+        editable={st !== 'checking' && st !== 'verified'}
+        accessibilityLabel={st === 'verified' ? 'Code verified' : '6-digit verification code'}
         style={styles.hidden}
         caretHidden
+        selectionColor={c.accent}
       />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: space.sm, justifyContent: 'space-between' },
-  box: { flex: 1, aspectRatio: 0.85, maxWidth: 56, borderWidth: 1.5, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  row: { height: H, justifyContent: 'center' },
+  box: { position: 'absolute', top: 0, left: 0, height: H, alignItems: 'center', justifyContent: 'center' },
+  fill: { borderWidth: 1.5, transformOrigin: 'left' },
+  digit: { fontFamily: font.bold, fontSize: 26, fontVariant: ['tabular-nums'] },
+  caret: { position: 'absolute', width: 2, height: 26, borderRadius: 1, top: (H - 26) / 2 },
+  ok: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  okText: { color: '#fff', fontFamily: font.bold, fontSize: 18 },
   hidden: { position: 'absolute', opacity: 0, width: '100%', height: '100%' },
 });

@@ -10,6 +10,7 @@ import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { Screen } from '@/components/Screen';
 import { SwipeRow } from '@/components/SwipeRow';
 import { Chip } from '@/components/Surface';
+import { useLayout } from '@/lib/layout';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
 
@@ -24,6 +25,7 @@ const FILTERS = [
 export default function AdminBookings() {
   const c = useTheme();
   const tabSpace = useTabBarSpace();
+  const { columns } = useLayout();
   const [status, setStatus] = useState<string | undefined>('IN_REVIEW');
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
@@ -52,9 +54,12 @@ export default function AdminBookings() {
         </ScrollView>
       </View>
       <FlashList
+        key={`cols-${columns}`}
+        numColumns={columns}
         data={items}
         keyExtractor={(b) => b.id}
         renderItem={({ item }) => (
+          <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
           <SwipeRow
             actions={[
               { label: 'Call', icon: 'call', onPress: () => void Linking.openURL(`tel:${item.customer.phone}`) },
@@ -63,6 +68,7 @@ export default function AdminBookings() {
           >
             <BookingCard b={item} href={`/staff/booking/${item.id}`} />
           </SwipeRow>
+          </View>
         )}
         ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabSpace }}

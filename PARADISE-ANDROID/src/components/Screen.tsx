@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 import { IconButton } from './Button';
+import { MAX_CONTENT, MAX_FORM } from '@/lib/layout';
 import { useTabBarSpace } from './FloatingTabBar';
 import { Text } from './Text';
 
@@ -23,9 +24,13 @@ interface ScreenProps {
   contentStyle?: StyleProp<ViewStyle>;
   /** Screens inside the tab navigator do not need extra bottom inset. */
   inTabs?: boolean;
+  /** A form (sign-in, settings...): a narrower centred column on big screens. */
+  narrow?: boolean;
 }
 
-export function Screen({ children, title, subtitle, back, right, scroll = true, footer, refreshing, onRefresh, contentStyle, inTabs }: ScreenProps) {
+export function Screen({ children, title, subtitle, back, right, scroll = true, footer, refreshing, onRefresh, contentStyle, inTabs, narrow }: ScreenProps) {
+  // Big screens (a foldable unfolded, tablets): keep lines and cards a comfortable width, centred.
+  const cap = { width: '100%' as const, maxWidth: narrow ? MAX_FORM : MAX_CONTENT, alignSelf: 'center' as const };
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const tabSpace = useTabBarSpace(Boolean(inTabs));
@@ -39,7 +44,7 @@ export function Screen({ children, title, subtitle, back, right, scroll = true, 
 
   const body = scroll ? (
     <ScrollView
-      contentContainerStyle={[styles.content, { paddingBottom: footer ? space.xl : inTabs ? tabSpace : insets.bottom + space.xxl }, contentStyle]}
+      contentContainerStyle={[styles.content, cap, { paddingBottom: footer ? space.xl : inTabs ? tabSpace : insets.bottom + space.xxl }, contentStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       refreshControl={onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={c.accent} colors={[c.accent]} progressBackgroundColor={c.surface} /> : undefined}
@@ -47,14 +52,14 @@ export function Screen({ children, title, subtitle, back, right, scroll = true, 
       {children}
     </ScrollView>
   ) : (
-    <View style={[{ flex: 1 }, contentStyle]}>{children}</View>
+    <View style={[{ flex: 1 }, cap, contentStyle]}>{children}</View>
   );
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: c.bg }, keyboardLift]}>
       <View style={{ paddingTop: insets.top, flex: 1 }}>
         {header ? (
-          <View style={styles.header}>
+          <View style={[styles.header, cap]}>
             {back ? <IconButton icon="chevron-back" label="Go back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} /> : null}
             <View style={{ flex: 1 }}>
               {title ? (
@@ -72,7 +77,11 @@ export function Screen({ children, title, subtitle, back, right, scroll = true, 
           </View>
         ) : null}
         {body}
-        {footer ? <View style={[styles.footer, { paddingBottom: insets.bottom + space.md, borderColor: c.border, backgroundColor: c.bg }]}>{footer}</View> : null}
+        {footer ? (
+          <View style={[styles.footerWrap, { paddingBottom: insets.bottom + space.md, borderColor: c.border, backgroundColor: c.bg }]}>
+            <View style={[styles.footer, cap]}>{footer}</View>
+          </View>
+        ) : null}
       </View>
     </Animated.View>
   );
@@ -81,5 +90,6 @@ export function Screen({ children, title, subtitle, back, right, scroll = true, 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm, minHeight: 56 },
   content: { paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.lg },
-  footer: { paddingHorizontal: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, gap: space.sm },
+  footerWrap: { paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth },
+  footer: { paddingHorizontal: space.lg, gap: space.sm },
 });

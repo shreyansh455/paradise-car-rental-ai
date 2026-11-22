@@ -11,7 +11,7 @@ import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, queue
 import { toBookings } from './view.ts';
 import { assertDocumentsReady } from '../documents/service.ts';
 import { notify, notifyStaff } from '../notifications/service.ts';
-import { createOrder, processRefunds, verifyCheckout } from '../payments/service.ts';
+import { createOrder, payDemo, processRefunds, verifyCheckout } from '../payments/service.ts';
 import { renderInvoice } from './invoice.ts';
 import type { Booking, DocumentType, Paginated, PriceBreakdown } from '../../../../shared/api-types.ts';
 
@@ -185,6 +185,17 @@ bookingsRouter.post('/:id/payment-verify', async (req, res) => {
   );
   const result = await verifyCheckout(auth.userId, body.razorpayOrderId, body.razorpayPaymentId, body.razorpaySignature);
   if (result.bookingId !== id) throw badRequest('PAYMENT_MISMATCH', 'This payment belongs to a different booking.');
+  const b = await loadOwn(auth.userId, id);
+  res.json((await toBookings(pool, [b], await getSettings()))[0]);
+});
+
+// POST /v1/bookings/:id/demo-payment  (TEMPORARY test checkout, development only: no money moves; D-027)
+bookingsRouter.post('/:id/demo-payment', async (req, res) => {
+  const auth = requireAuth(req);
+  const id = parse(idParam, req.params.id);
+  const body = parse(z.object({ method: z.enum(['upi', 'card', 'netbanking']), outcome: z.enum(['SUCCESS', 'FAILURE']).default('SUCCESS') }), req.body);
+  await consume(`payorder:${auth.userId}`, 20, 3600);
+  await payDemo(auth.userId, id, body.method, body.outcome, clientIp(req));
   const b = await loadOwn(auth.userId, id);
   res.json((await toBookings(pool, [b], await getSettings()))[0]);
 });
