@@ -41,7 +41,12 @@ export function useTabBarSpace(enabled = true) {
  * <FloatingTabBar> is drawn *outside* the navigator, on top of the screens, so its glass can blur
  * the content scrolling underneath.
  */
-const useTabBarState = create<{ bars: Record<string, TabBarProps> }>(() => ({ bars: {} }));
+const useTabBarState = create<{ bars: Record<string, TabBarProps>; hidden: Record<string, boolean> }>(() => ({ bars: {}, hidden: {} }));
+
+/** Lets a screen take the whole display (for example the full-screen fleet map); the bar slides away until shown again. */
+export function setTabBarHidden(barId: string, hidden: boolean) {
+  useTabBarState.setState((s) => (Boolean(s.hidden[barId]) === hidden ? s : { hidden: { ...s.hidden, [barId]: hidden } }));
+}
 
 /** `barId` keeps the customer and admin tab bars apart when both navigators are mounted. */
 export function TabBarBridge({ barId, ...props }: TabBarProps & { barId: string }) {
@@ -130,14 +135,16 @@ const TRAIL = { damping: 24, stiffness: 170, mass: 0.9 };
 /**
  * Floating glass tab bar: a blurred, frosted pill above the bottom edge. The gold highlight moves like liquid
  * to the tapped tab: its front edge leaves first and the back edge catches up, so it stretches then settles.
- * It slides away while the keyboard is open.
+ * It slides away while the keyboard is open or a screen asks for the whole display.
  */
 export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: GlassTargetRef; barId: string; icons?: TabIcons }) {
   const props = useTabBarState((s) => s.bars[barId]);
+  const hiddenByScreen = useTabBarState((s) => Boolean(s.hidden[barId]));
   const c = useTheme();
   const dark = c.scheme === 'dark';
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardOpen();
+  const away = keyboard || hiddenByScreen;
   const { width: screenW } = useWindowDimensions();
   // Big screens: keep the bar a thumb-friendly pill in the middle instead of stretching edge to edge.
   const side = screenW >= 600 ? Math.max(space.lg, (screenW - 560) / 2) : space.lg;
@@ -163,8 +170,8 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
     right.set(withSpring(r, goingRight ? LEAD : TRAIL));
   }, [index, tabW, left, right]);
   useEffect(() => {
-    hide.set(withTiming(keyboard ? 1 : 0, { duration: 180 }));
-  }, [keyboard, hide]);
+    hide.set(withTiming(away ? 1 : 0, { duration: hiddenByScreen ? 260 : 180 }));
+  }, [away, hiddenByScreen, hide]);
   // Transforms only (no width/left), so moving the highlight never re-runs layout: the pill is one tab wide and is
   // stretched with scaleX between its trailing and leading edges.
   const indicator = useAnimatedStyle(() => {
@@ -182,7 +189,7 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
   const { state, descriptors, emitter, navigateToTab } = props;
 
   return (
-    <Animated.View pointerEvents={keyboard ? 'none' : 'box-none'} style={[styles.wrap, { left: side, right: side, bottom: Math.max(insets.bottom, space.sm) + space.xs }, slide]}>
+    <Animated.View pointerEvents={away ? 'none' : 'box-none'} style={[styles.wrap, { left: side, right: side, bottom: Math.max(insets.bottom, space.sm) + space.xs }, slide]}>
       <View style={[styles.shadow, { shadowColor: dark ? '#000' : '#4A3A20' }]}>
         {/* The blur adds its own tint (dark: ~45% at this strength), so our wash stays thin and the content shows through. */}
         <Glass target={target} radius={radius.xxl} intensity={66} blur="always" tintColor={dark ? 'rgba(10,10,14,0.10)' : 'rgba(255,255,255,0.14)'}>

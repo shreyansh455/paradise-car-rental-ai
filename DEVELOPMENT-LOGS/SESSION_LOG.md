@@ -767,3 +767,44 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 - Commit approval for this work.
 
 **Next task:** reconnect the phone (wireless debugging), install, sign in as staff, open More → Live fleet tracking, capture screens; then GPS-02 once the vendor replies.
+
+### S-17 addendum 15 · 22 Nov 2026 22:20 (IST) · WEB + ANDROID: Live tab, map types, full-screen map, deep review (GPS-01)
+**Tasks (owner):**
+1. Put tracking in the bottom bar in place of Insights.
+2. Use Mappls with satellite and other types, and improve the page.
+3. "Map full screen isn't working."
+4. Afterwards, check the maps and location page on the app and the website "extremely and intensely", and improve the UI.
+
+**Files:**
+- Web: `PARADISE-WEB/src/admin/pages/Tracking.tsx`, `src/admin/admin.css`, `e2e/live-tracking.e2e.mjs`.
+- Android:
+  - `src/components/fleet-map/LiveFleet.tsx` (moved from `src/app/admin/tracking.tsx`), `FleetMapView.tsx`, `mapHtml.generated.ts`;
+  - `map-src/fleet-map.ts`, `map-src/fleet-map.css`;
+  - `src/components/FloatingTabBar.tsx` (`setTabBarHidden`);
+  - `src/app/admin/(tabs)/{_layout,live,index,fleet,more}.tsx`, `src/app/admin/insights.tsx` (moved from `(tabs)/revenue.tsx`);
+  - `src/store/prefs.ts` (map type), `src/lib/tracking.ts`, `src/api/hooks.ts`, `src/__tests__/tracking.test.ts`, `src/components/Surface.tsx`.
+- Docs: TESTING_LOG T-67 and T-68, BUG_LOG BUG-048 to BUG-053, DECISION_LOG D-033, TASK_TRACKER (GPS-01, MAP-01), CHANGELOG, `guides/FLEET_TRACKING.md`.
+
+**Done:**
+- Live tab; map types Auto / Dark / Light / Streets.
+- **Full-screen map:** there was none. The Android "fit all" frame icon looked like one, so it now has a car icon.
+- **Mappls:** the files the owner downloaded (`.a.conf`/`.a.olf`) are for the native SDK only, and are left in Downloads (not in the public repo). The owner chose a web token (D-033, MAP-01).
+- **Deep review:** two independent code reviews (web; Android) plus screenshot review. 5 bug groups fixed (BUG-049 to BUG-053) and many UI improvements on both platforms (see CHANGELOG).
+- A formatter run with default settings reformatted two Android files. `FloatingTabBar.tsx` was restored from git and the change re-applied; `LiveFleet.tsx` was formatted to the project's style.
+
+**Tests:** T-68: web e2e 52/52; Android map page 9/9; app tsc, lint, jest 32/32; web build.
+
+**Pending:**
+- On-phone check: the phone was not reachable over wireless adb. A release APK is being built (`--max-workers=2`).
+- MAP-01: the owner's Mappls web token.
+- GPS-02: the Pinpoint API.
+- Commit approval for GPS-01 rounds 2 and 3, which are uncommitted.
+
+**Next task:** when the phone is back, install the new APK, sign in as staff, and check the Live tab: sheet heights, map buttons, full screen and the car card, back steps, map types, history. Then MAP-01 once the token is in `backend/.env`.
+
+**Update 22:45 (IST):**
+- The phone was reconnected and the new APK installed. The Live tab was tested on the phone with a temporary staff account (owner's choice), which was deleted afterwards.
+- **BUG-054:** 6 small issues found and fixed; rebuilt and re-checked on the phone (T-69). `releases/Paradise-Car-Rental.apk` is the 22:39 build.
+- The owner's customer account is signed out on the phone and needs signing back in.
+
+**Next task:** commit approval; then MAP-01 once the Mappls web token is in `backend/.env`.

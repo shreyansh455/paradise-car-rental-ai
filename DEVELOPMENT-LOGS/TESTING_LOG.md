@@ -1117,3 +1117,79 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
 - **Bundled Android map page** in headless Chrome: boots, inlined worker works, 3 markers, selection, history line ✅
 - **Android:** tsc ✅, lint ✅ (0 problems), jest **31/31** ✅ (5 new in `src/__tests__/tracking.test.ts`). Release APK rebuilt after the camera fix (14:45, bundle contains the new map) and copied to `releases/Paradise-Car-Rental.apk`; Gradle and Kotlin daemons stopped.
 - **Not yet done:** on-phone check of the Android Live screen (phone not reachable over adb at 14:35). **Not done (blocked):** real Pinpoint data (GPS-02).
+
+## T-67 · 22 Nov 2026 · S-17 · Live tab in the admin bottom bar, map types, Live page polish (GPS-01)
+**Changes:**
+- **Android admin bottom bar:** Today · Bookings · Fleet · **Live** · More. Insights moved to `/admin/insights`, opened from More and from the Today screen's links.
+- **Map types** (Auto / Dark / Light / Streets) on web and Android, remembered per device. Mappls and satellite types wait for the owner's Mappls keys.
+- **Polish:** a floating control column (map type, fit all, centre on the car); a live pulse in the title; Online / Moving / Offline chips that also act as filters; richer list rows (car photo, number-plate badge, speed chip).
+
+**Checks:**
+- Website `e2e/live-tracking.e2e.mjs`: **33/33** ✅. New checks:
+  - the picker shows 4 types;
+  - Streets switches the style (layers 50 → 111);
+  - markers survive the switch;
+  - the choice is remembered;
+  - back to Auto restores the map, including the route layers.
+- **Bug found by the new checks (BUG-048):** after a map-type switch, the history route layers were not re-added, on web and Android. Fixed.
+- Bundled Android map page in headless Chrome: a style switch with a history route drawn keeps 3 markers and the route, with no errors ✅
+- Android: tsc ✅, lint ✅ (clean), jest 31/31 ✅. APK built and installed on the phone (Pixel 4a 5G over wireless adb).
+- **Not yet done:** the on-phone visual check of the Live tab. It needs the owner's staff sign-in; the phone is signed in to a customer account.
+
+## T-68 · 22 Nov 2026 · S-17 · Full-screen map and deep review of the Live page, web and Android (GPS-01)
+**Changes:**
+- **Full-screen map** on both:
+  - **web:** a button on the map, Esc to leave;
+  - **Android:** an expand button. The sheet, title, counts and tab bar slide away; tapping a car shows a small card with Details and Navigate; back leaves full screen.
+- **Fixes from the review:** BUG-049 to BUG-053.
+- **UI:**
+  - labels no longer overlap; zoom buttons (web); a brighter chosen trip, with deeper gold on light maps;
+  - keyboard-reachable car markers and Esc steps (web); outside click and tap close the map types;
+  - map credits as glass; "map tiles aren't loading" banner; "Loading map…" (Android);
+  - name-led titles for cars without a registration; 44 px / 44 dp touch targets on phones;
+  - Android: tap on the map tucks the list away; the sheet resizes with TalkBack and with a tap on the handle; tracker unlinking asks first; reduced motion is respected inside the map; today's history refreshes every minute.
+
+**Checks:**
+- **Website** `e2e/live-tracking.e2e.mjs`, headless Chrome (CDP): **52/52** ✅. New checks:
+  - full screen fills the window and Esc restores it (desktop and phone);
+  - refreshes no longer move the map after "Fit all";
+  - no label overlaps another;
+  - zoom buttons; Online and Moving chips filter;
+  - Esc closes the panel; Enter on a focused marker opens that car; markers are labelled for screen readers;
+  - a real click on empty map closes the panel;
+  - the route is drawn; the chosen trip is drawn brighter; the route and trip survive a map-type switch;
+  - at 1024 px the tools and map types stay inside the map; an outside click closes the map types;
+  - on a phone the chosen car stays visible above the sheet.
+  - Earlier checks still pass. No page errors.
+  - The only console error is the expected 401 from the session check before signing in.
+- **Android map page** (`map-src`, built HTML), driven in headless Chrome the way the app does: **9/9** ✅. Checks:
+  - crowded labels: none overlap and some are hidden;
+  - zoomed in, the labels come back; the chosen car keeps its label;
+  - the arrow turns 350° → 10° by +20°;
+  - route plus chosen trip survive Streets plus the light theme (screenshot checked);
+  - no errors.
+- **Android:** tsc ✅, lint ✅ (clean), jest **32/32** ✅ (new: count-chip filters).
+- **Website:** `npm run build` ✅.
+- **Not yet done:** the on-phone check. The phone was not reachable over wireless adb, and the owner was asked to turn Wireless debugging back on.
+
+## T-69 · 22 Nov 2026 · S-17 · On-phone check of the Android Live tab (GPS-01)
+**Setup:**
+- Pixel 4a 5G over wireless adb (`adb connect`, port found with `dns-sd`).
+- `adb reverse tcp:4000` to the local API (`GPS_PROVIDER=simulated`).
+- Release APK built with `--max-workers=2` and installed with `adb install -r`.
+- **Account:** the owner chose a temporary STAFF account in the development database (random password kept in a mode-600 scratch file, never shown). Their customer account was signed out first. Afterwards the staff account was signed out on the phone, deleted (1 row) and the file removed. The owner signs back in.
+- Screens were read from `adb exec-out screencap` screenshots. The UI-automator dump showed a hidden screen, so taps used screen coordinates.
+
+**Checked on the phone ✅:**
+- bottom bar Today · Bookings · Fleet · **Live** · More, with Insights in More;
+- map, markers and crowded labels tucked away; the test-data banner;
+- full screen: the sheet, title, counts and tab bar slide away; a car tap shows the card (Online, last update, Details, Navigate) with the car framed above it; back closes the card, back again leaves full screen;
+- a handle tap steps the sheet to full, and it stops under the counts; an empty-map tap tucks the list away;
+- car detail flies the car into view above the sheet; the whole detail scrolls into reach at half height;
+- history route, marks and figures; a trip tap highlights it; switching to Dark keeps the route and recolours it; back history → car → list;
+- the **Moving** chip filters the list and map.
+- The first on-phone pass found **BUG-054**. Fixed, rebuilt, reinstalled and re-checked: status bar readable on Streets; chip filled when selected with no tap reaching the map; credits on two lines; picker inside the screen; car and route framed below the header.
+
+**Checks after the fixes:** tsc ✅, lint ✅, jest 32/32 ✅, map page rebuilt.
+
+**Not covered on the phone:** TalkBack resizing, reduced motion, and a WebView renderer restart. Those are covered by code review and the headless map-page test only.

@@ -343,3 +343,18 @@ Newest last. "Owner" = decided by the project owner; "Engineering" = technical c
 - Until Pinpoint is connected, `GPS_PROVIDER=simulated` shows deterministic test cars, labelled on every screen and refused in production. The Pinpoint connector is left empty rather than guessing endpoints.
 
 **Why:** the owner asked for both platforms on one centralized backend, with no vendor integration in the frontends and no fabricated data. The vendor has no public API documentation (owner has asked them).
+
+## D-033 · 22 Nov 2026 · Mappls maps through a web token, not the native SDK files
+**Context:** the owner asked for Mappls maps with satellite and other types, and downloaded `<appId>.a.conf` / `.a.olf` from the Mappls console.
+
+**Decision:**
+- Those files only work with Mappls' **native** Android SDK and are tied to one package name and signing key (Mappls' docs: "associated with Package Name and Signing Certificate SHA-256").
+- The website and the app both draw the map with MapLibre (the app in a WebView), so they cannot use those files.
+- Mappls will be added with a **web token** (Web/Map SDK key):
+  - kept in `backend/.env` as `MAPPLS_WEB_TOKEN`, handed to signed-in staff only;
+  - satellite, hybrid and Mappls street types are switched on only once they actually load with the owner's account.
+- The `.conf`/`.olf` files stay out of the project: the GitHub repository is public, and they are account credentials.
+
+**Why:** one map engine for both platforms, no app rewrite (the Mappls React Native SDK does not state support for this React Native version or Expo), and the website needs a web token in any case.
+
+**Owner's choice:** "Get a web token (Recommended)".

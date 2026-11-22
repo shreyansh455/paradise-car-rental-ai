@@ -10,6 +10,8 @@ import { FLEET_MAP_HTML } from './mapHtml.generated';
  * reports taps; it holds no session, cannot navigate anywhere, and loads no script from the internet, only tiles.
  */
 
+export type MapStyle = 'auto' | 'dark' | 'light' | 'streets';
+
 export interface MapPin {
   id: string;
   lat: number;
@@ -27,7 +29,8 @@ export type MapCommand =
   | { type: 'history'; lines: [number, number][][]; marks: { kind: 'start' | 'end' | 'stop'; lng: number; lat: number }[] }
   | { type: 'focus'; points: [number, number][] }
   | { type: 'theme'; theme: 'dark' | 'light' }
-  | { type: 'bottom'; bottom: number };
+  | { type: 'style'; style: MapStyle }
+  | { type: 'bottom'; bottom: number; top?: number };
 
 export interface FleetMapHandle {
   send: (cmd: MapCommand) => void;
@@ -42,14 +45,35 @@ interface WebViewHandle {
 }
 const WebView = WebViewBase as unknown as ComponentType<AndroidWebViewProps & { ref?: Ref<WebViewHandle> }>;
 
+/** Commands whose latest value is the map's state: replayed when the page (re)starts. */
+const STATE_COMMANDS = ['vehicles', 'history', 'select', 'focus'] as const;
+
 export const FleetMapView = forwardRef<
   FleetMapHandle,
-  { theme: 'dark' | 'light'; bottom: number; onSelect: (id: string) => void; onTap?: () => void; onReady?: () => void; onError?: (message: string) => void }
->(function FleetMapView({ theme, bottom, onSelect, onTap, onReady, onError }, ref) {
+  {
+    theme: 'dark' | 'light';
+    style: MapStyle;
+    bottom: number;
+    /** Height of the app's header over the map; routes and cars are framed below it. */
+    top?: number;
+    reduceMotion?: boolean;
+    onSelect: (id: string) => void;
+    onTap?: () => void;
+    onReady?: () => void;
+    /** Map tiles or style failing (true) or loading again (false). */
+    onTrouble?: (bad: boolean) => void;
+  }
+>(function FleetMapView({ theme, style, bottom, top = 110, reduceMotion = false, onSelect, onTap, onReady, onTrouble }, ref) {
   const web = useRef<WebViewHandle>(null);
   const booted = useRef(false);
-  const queue = useRef<MapCommand[]>([]);
-  const initial = useRef({ theme, bottom });
+  const firstBoot = useRef(true);
+  // One-off camera moves sent before the page is up ('fit').
+  const pending = useRef<MapCommand[]>([]);
+  // The latest of each state command, so a restarted page (after Android kills the renderer) shows the same thing.
+  const last = useRef(new Map<MapCommand['type'], MapCommand>());
+  // The current settings (not the ones from the first render), used whenever the page starts.
+  const current = useRef({ theme, bottom, top, style, reduceMotion });
+  current.current = { theme, bottom, top, style, reduceMotion };
 
   const inject = useCallback((msg: object) => {
     web.current?.injectJavaScript(`window.__paradise && window.__paradise(${JSON.stringify(msg)});true;`);
@@ -59,9 +83,13 @@ export const FleetMapView = forwardRef<
     ref,
     () => ({
       send: (cmd) => {
+        if ((STATE_COMMANDS as readonly string[]).includes(cmd.type)) {
+          last.current.set(cmd.type, cmd);
+          // A new route replaces the chosen trip.
+          if (cmd.type === 'history') last.current.delete('focus');
+        }
         if (!booted.current) {
-          // Keep only the latest of each kind until the page is up.
-          queue.current = [...queue.current.filter((q) => q.type !== cmd.type || cmd.type === 'history'), cmd];
+          if (cmd.type === 'fit') pending.current = [cmd];
           return;
         }
         inject(cmd);
@@ -80,14 +108,23 @@ export const FleetMapView = forwardRef<
       }
       if (m.type === 'boot') {
         booted.current = true;
-        inject({ type: 'init', theme: initial.current.theme, bottom: initial.current.bottom });
-        queue.current.splice(0).forEach(inject);
+        const restart = !firstBoot.current;
+        firstBoot.current = false;
+        inject({ type: 'init', ...current.current });
+        for (const t of ['vehicles', 'history', 'focus', 'select'] as const) {
+          const cmd = last.current.get(t);
+          if (!cmd) continue;
+          // After a restart, put the chosen car back without flying around again.
+          inject(restart && cmd.type === 'select' ? { ...cmd, fly: false } : cmd);
+        }
+        pending.current.splice(0).forEach(inject);
       } else if (m.type === 'ready') onReady?.();
       else if (m.type === 'select' && typeof m.id === 'string') onSelect(m.id);
       else if (m.type === 'tap') onTap?.();
-      else if (m.type === 'error' && m.message) onError?.(m.message);
+      else if (m.type === 'error') onTrouble?.(true);
+      else if (m.type === 'recovered') onTrouble?.(false);
     },
-    [inject, onSelect, onTap, onReady, onError],
+    [inject, onSelect, onTap, onReady, onTrouble],
   );
 
   return (

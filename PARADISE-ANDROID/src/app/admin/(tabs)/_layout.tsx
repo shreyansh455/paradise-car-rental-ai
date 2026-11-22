@@ -12,7 +12,7 @@ const ADMIN_ICONS: TabIcons = {
   index: ['speedometer', 'speedometer-outline'],
   bookings: ['receipt', 'receipt-outline'],
   fleet: ['car-sport', 'car-sport-outline'],
-  revenue: ['stats-chart', 'stats-chart-outline'],
+  live: ['navigate-circle', 'navigate-circle-outline'],
   more: ['person-circle', 'person-circle-outline'],
 };
 
@@ -32,7 +32,7 @@ export default function AdminTabs() {
           <Tabs.Screen name="index" options={{ title: 'Today' }} />
           <Tabs.Screen name="bookings" options={{ title: 'Bookings' }} />
           <Tabs.Screen name="fleet" options={{ title: 'Fleet', tabBarBadge: attention || undefined }} />
-          <Tabs.Screen name="revenue" options={{ title: 'Insights' }} />
+          <Tabs.Screen name="live" options={{ title: 'Live' }} />
           <Tabs.Screen name="more" options={{ title: 'More' }} />
         </Tabs>
       </GlassTarget>

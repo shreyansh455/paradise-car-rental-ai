@@ -1,16 +1,16 @@
 # Current status
 
-> **Updated:** 22 Nov 2026, 14:40 IST, session S-17 (since 12:30: Render test deploy prepared and pushed to GitHub, CI green; Live fleet tracking GPS-01 built with test data — Pinpoint connection GPS-02 waiting on the vendor)
+> **Updated:** 22 Nov 2026, 22:45 IST, session S-17 (Live fleet tracking GPS-01: Live tab, map types, full-screen map, deep review on web and Android (T-68) and on-phone check (T-69, BUG-054 fixed); Mappls MAP-01 waits for a web token; Pinpoint GPS-02 waits for the vendor)
 
 ## Right now
 
 | | |
 |---|---|
-| **Active project** | **ALL:** the website now runs on the real API (WEB-02 ✅); one sign-in page for customers and the owner/staff (D-030); security audit and fixes (SEC-01 ✅, BUG-039 to BUG-044) |
-| **Last modification** | Security hardening (API, website, Android), Tailwind built at build time, private release signing. **Nothing committed yet** |
-| **Tests** | API 118/118 · website e2e: sign-in 11/11, booking → payment → pass → cancel 41/41 · app: tsc, lint, jest 25/25 · signed APK verified and checked on the phone over Wi-Fi: data, link attack blocked, sign-in (`releases/Paradise-Car-Rental.apk`) |
-| **Next task** | SEC-02, production on the VPS (`guides/web-security-headers.md`). The owner checks the staff screenshot block with their staff sign-in |
-| **Waiting on the owner** | Commit approval · back up the release key (`~/.paradise/paradise-upload.jks` + `~/.gradle/gradle.properties`) · OK to delete the RETIRED legacy web files · VPS/domain for SEC-02 · Firebase files · Razorpay keys · the dev admin `admin@paradise.local` · MSG91/Resend |
+| **Active project** | **WEB + ANDROID + BACKEND:** Live fleet tracking GPS-01 (test data until Pinpoint): Live tab, map types, full-screen map, deep review fixes BUG-049 to BUG-053 |
+| **Last modification** | Live page on web (`Tracking.tsx`, `admin.css`) and Android (`LiveFleet.tsx`, `FleetMapView.tsx`, `map-src/`). Commits `d1218ef`, `bbf9a89`, `dbc0d34` are pushed; **the Live tab, map types and review fixes are not committed yet** |
+| **Tests** | T-68/T-69: website e2e 52/52 · Android map page 9/9 · app tsc, lint, jest 32/32 · Live tab checked on the phone (Pixel 4a 5G) · API 135/135 (T-66) |
+| **Next task** | Commit and push this round (needs the owner's OK). Then MAP-01 (Mappls) once the web token is in `backend/.env`; GPS-02 when the Pinpoint API arrives |
+| **Waiting on the owner** | Commit approval · turn Wireless debugging on · Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
 
 **Earlier status (21 Nov):** the secure admin system, fleet finance, the web admin panel and the admin assistant (D-023); walk-in booking ADMIN-09 (T-38). The Super Admin `owner@paradise.local` has a simple development password (told to the owner directly) that **must be replaced before launch**.
 

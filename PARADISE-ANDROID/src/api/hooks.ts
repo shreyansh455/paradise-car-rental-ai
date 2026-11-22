@@ -542,10 +542,12 @@ export const useFleetTracking = (enabled = true) =>
   });
 
 /** Recorded route, trips and stops of one car (tracking:history). */
-export const useTrackingHistory = (unitId: string | null, range: { from: string; to: string } | null) =>
+export const useTrackingHistory = (unitId: string | null, range: { key?: string; from: string; to: string } | null) =>
   useQuery({
-    queryKey: ['tracking', 'history', unitId, range?.from, range?.to],
+    queryKey: ['tracking', 'history', unitId, range?.key ?? '', range?.from, range?.to],
     enabled: Boolean(unitId && range),
+    // "Today" refreshes by moving its end time; keep showing the route meanwhile. A different range or car starts clean.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === unitId && prevQuery?.queryKey[3] === (range?.key ?? '') ? prev : undefined),
     queryFn: () => api.get<TrackingHistoryResponse>(`/v1/staff/tracking/units/${unitId}/history?from=${encodeURIComponent(range!.from)}&to=${encodeURIComponent(range!.to)}`),
     staleTime: 60_000,
   });

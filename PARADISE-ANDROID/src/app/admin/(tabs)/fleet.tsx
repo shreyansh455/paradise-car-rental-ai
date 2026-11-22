@@ -139,7 +139,7 @@ export default function AdminFleet() {
     <Screen
       backdrop="shared"
       inTabs
-      right={canTrack ? <IconButton icon="map-outline" label="Live fleet map" tone="accent" onPress={() => router.push('/admin/tracking')} /> : undefined}
+      right={canTrack ? <IconButton icon="map-outline" label="Live fleet map" tone="accent" onPress={() => router.navigate('/admin/live')} /> : undefined}
       title="Fleet" subtitle={fleet.data ? `${active.length} cars · ${active.filter((u) => u.state === 'ON_RENT' || u.state === 'OVERDUE').length} on trip` : undefined} refreshing={fleet.isRefetching} onRefresh={() => void fleet.refetch()}>
       <TextInput
         value={q}

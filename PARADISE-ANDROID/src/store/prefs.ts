@@ -17,6 +17,9 @@ interface PrefsState {
   /** Interaction & haptics (Settings): vibration feedback on/off, and motion (follow the phone, always reduce, or full). */
   hapticsEnabled: boolean;
   reduceMotion: 'system' | 'on' | 'off';
+  /** Admin Live map type (auto follows the theme). */
+  mapStyle: 'auto' | 'dark' | 'light' | 'streets';
+  setMapStyle: (v: PrefsState['mapStyle']) => void;
   setHapticsEnabled: (v: boolean) => void;
   setReduceMotion: (v: PrefsState['reduceMotion']) => void;
   setOnboardingDone: () => void;
@@ -39,6 +42,8 @@ export const usePrefs = create<PrefsState>()(
       hapticsEnabled: true,
       // Full motion by default (owner's choice); Settings → Motion can still follow the phone or reduce it.
       reduceMotion: 'off',
+      mapStyle: 'auto',
+      setMapStyle: (mapStyle) => set({ mapStyle }),
       setHapticsEnabled: (hapticsEnabled) => set({ hapticsEnabled }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
       setOnboardingDone: () => set({ onboardingDone: true }),

@@ -132,7 +132,7 @@ export default function AdminToday() {
         ) : t ? (
           <Animated.View entering={enter(1)}>
             <BeamBorder radius={radius.xl} width={2} innerStyle={{ backgroundColor: 'transparent' }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Open insights" onPress={() => router.push('/admin/revenue')} style={[styles.hero, { shadowColor: c.accent, borderColor: 'transparent' }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Open insights" onPress={() => router.push('/admin/insights')} style={[styles.hero, { shadowColor: c.accent, borderColor: 'transparent' }]}>
               <LinearGradient colors={c.scheme === 'dark' ? ['#2A2419', '#17140F'] : ['#FFF8EA', '#F1E5CF']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
               <LinearGradient colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0)']} start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 0.6 }} style={StyleSheet.absoluteFill} />
               <Text variant="label" tone="accent">
@@ -258,7 +258,7 @@ export default function AdminToday() {
 
           {canSeeMoney && trend.data ? (
             <Animated.View entering={enter(6)} style={{ gap: space.sm }}>
-              <SectionHeader title="Last 12 months" action="Insights" onAction={() => router.push('/admin/revenue')} />
+              <SectionHeader title="Last 12 months" action="Insights" onAction={() => router.push('/admin/insights')} />
               <Card style={{ gap: space.md }}>
                 <MoneyChart points={trend.data.series.map((p) => ({ key: p.period, label: p.label.split(' ')[0]!, revenuePaise: p.revenuePaise, expensesPaise: p.expensesPaise, count: p.bookings }))} emptyText="No earnings or expenses recorded in the last 12 months yet." />
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>

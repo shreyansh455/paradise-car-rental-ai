@@ -275,3 +275,80 @@ No new dependency and no native rebuild.
   - a more specific `.trk-stage > .trk-map` rule;
   - no page animation on the map page, and `isolation: auto` on phones.
 - **Test:** T-66.
+
+## BUG-048 · WEB + ANDROID (Medium) · Changing the map type dropped the history route · ✅ Fixed 22 Nov 2026
+- **Seen:** the new map-type check. After switching style and back, the style had 47 layers instead of 50; the route, trip ends and stops were gone until the history reloaded.
+- **Cause:** the `style.load` handler re-adds the route layers, but bailed out because `isStyleLoaded()` is still false at that moment (tiles pending).
+- **Fix:** on `style.load` the layers are added without that check (web `Tracking.tsx`, Android `map-src/fleet-map.ts`).
+- **Test:** T-67.
+
+## BUG-049 · WEB (Medium) · After "Fit all", the map kept snapping back to the whole fleet · ✅ Fixed 22 Nov 2026
+- **Seen:** deep review of the Live page (owner's request). After pressing "Fit all" once, every 10-second refresh, search keystroke and filter change re-fitted the map, undoing panning, the fly-to a car and the history view.
+- **Cause:** the fit effect only skipped re-fitting while the fit counter was 0.
+- **Fix:** the map remembers which "Fit all" press it last handled and fits only on a new one (`Tracking.tsx`). Fit also keeps cars clear of an open panel.
+- **Test:** T-68 ("After Fit all, refreshes no longer move the map back").
+
+## BUG-050 · WEB + ANDROID (Medium) · History route could be missing, stale or left behind · ✅ Fixed 22 Nov 2026
+- **Seen:** deep review.
+  - Opening history while tiles were still loading drew nothing (`isStyleLoaded()` is false while any tile loads), with no retry.
+  - Switching the map type could drop the route: MapLibre's style diff can skip `style.load`.
+  - Web: a slow "7 days" answer could replace a newer "Today" one; a chosen trip survived a range change.
+  - Android: picking another car during history left the old route drawn; changing the range kept the old route while loading, or for good if loading failed.
+- **Fix:**
+  - the route is drawn as soon as the style allows, otherwise when the map is idle;
+  - `setStyle(…, { diff: false })`;
+  - web history requests are numbered and only the newest is shown; the chosen trip is cleared on a range change;
+  - Android clears the route on a car change, range change or error.
+- **Test:** T-68.
+
+## BUG-051 · WEB + ANDROID (Medium) · Live page layout: overlapping labels, squashed or hidden content · ✅ Fixed 22 Nov 2026
+- **Seen:** deep review screenshots.
+  - Car labels piled on top of each other where cars stand together.
+  - On phones, the panel squeezed the location and GPS-time rows to nothing.
+  - At laptop widths, the map tools and the map-type picker were cut off by the panel.
+  - The test-data banner ran under the panel.
+  - The assistant button covered the map credits and the phone sheet.
+  - Android: the bottom part of the sheet's content could not be reached at half height; the sheet covered the map buttons; at full height it covered the counts.
+- **Fix:**
+  - labels that would overlap are hidden (the chosen car first, then moving cars) and come back on zoom or hover;
+  - panel sections no longer shrink;
+  - on narrow maps the tools move to the bottom-left;
+  - banners stop at the panel; credits are bottom-left; the assistant button is hidden while the phone sheet is open;
+  - Android: the content is padded by the hidden part; the map buttons ride on top of the sheet; full height stops under the counts.
+- **Test:** T-68.
+
+## BUG-052 · ANDROID (Medium) · Live screen: sheet jumps, lost map state, back button · ✅ Fixed 22 Nov 2026
+- **Seen:** deep review of `LiveFleet.tsx`, `FleetMapView.tsx`, `map-src/fleet-map.ts`.
+  - A tap on the sheet handle reused the last fling's speed and could throw the sheet to full height.
+  - After Android restarted the map's renderer, the map came back with the first-render theme and type, no route and no cars until the next poll.
+  - Selecting a car flew the camera with the old sheet height, leaving the car near the top.
+  - Back left the tab instead of closing the car or leaving full screen.
+- **Fix:**
+  - the handle tracks whether a drag really started; a tap steps through the heights;
+  - the bridge keeps the latest cars, route, trip and selection and replays them with the current settings;
+  - the new sheet height is sent before the fly;
+  - back steps out one level at a time: map types, full screen, history, car.
+- **Test:** T-68.
+
+## BUG-053 · WEB + ANDROID (Low) · Count chips did not filter; heading arrows snapped · ✅ Fixed 22 Nov 2026
+- **Seen:** deep review. "Online" and "Moving" both showed every car, and "Online" looked active whenever the filter was All. The heading arrow jumped to a new direction (its HTML was rebuilt) instead of turning.
+- **Fix:** `online` and `moving` filters (web and `src/lib/tracking.ts`); the arrow is rotated in place, the short way round.
+- **Test:** T-68 (web e2e chip checks; app jest; map page arrow check).
+
+## BUG-054 · ANDROID (Low) · Live tab details found on the phone · ✅ Fixed 22 Nov 2026
+- **Seen** in the on-phone check (T-69, Pixel 4a 5G):
+  - the status-bar clock and icons were unreadable over light maps;
+  - the count chips' enlarged touch area reached past the chip onto the map, so one tap both filtered and tucked the list away;
+  - the selected chip only had a thin border;
+  - with four map buttons the map credits were cut off ("© OpenFreeMap © OpenMapTiles ©…");
+  - routes and the chosen trip were framed under the header;
+  - the map-type picker could open under the status bar;
+  - a car card photo still loading left a black box.
+- **Fix:**
+  - a theme-aware fade behind the status bar;
+  - no enlarged touch area; chips 40 dp with a colour wash when selected;
+  - credits wrap onto two lines;
+  - the app tells the map how tall its header is, and the map frames below it;
+  - the picker opens from the top when it would not fit above the buttons;
+  - the car icon shows under every thumbnail until the photo loads.
+- **Test:** T-69.

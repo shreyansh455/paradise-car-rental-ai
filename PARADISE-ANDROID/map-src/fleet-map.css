@@ -125,3 +125,19 @@ html[data-theme='light'] .trk-tag {
 html[data-theme='light'] .trk-pin.is-selected .trk-tag {
   color: #94600a;
 }
+
+/* A tag hidden so close-together cars stay readable. */
+.trk-tag {
+  transition: opacity 0.2s;
+}
+.trk-tag.is-hidden {
+  opacity: 0;
+}
+html.reduce .trk-pin.is-moving .trk-pulse {
+  animation: none;
+}
+html.reduce .trk-dot,
+html.reduce .trk-dot svg,
+html.reduce .trk-tag {
+  transition: none;
+}

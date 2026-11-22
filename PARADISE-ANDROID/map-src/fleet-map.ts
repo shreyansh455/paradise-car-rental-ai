@@ -28,26 +28,41 @@ export interface Pin {
 }
 
 type Inbound =
-  | { type: 'init'; theme: 'dark' | 'light'; bottom: number }
+  | { type: 'init'; theme: 'dark' | 'light'; bottom: number; top?: number; style?: MapStyle; reduceMotion?: boolean }
   | { type: 'vehicles'; pins: Pin[]; selected: string | null; fit: boolean }
   | { type: 'select'; id: string | null; fly: boolean; zoom?: number }
   | { type: 'fit' }
   | { type: 'history'; lines: [number, number][][]; marks: { kind: 'start' | 'end' | 'stop'; lng: number; lat: number }[] }
   | { type: 'focus'; points: [number, number][] }
   | { type: 'theme'; theme: 'dark' | 'light' }
-  | { type: 'bottom'; bottom: number };
+  | { type: 'style'; style: MapStyle }
+  | { type: 'bottom'; bottom: number; top?: number };
 
-const STYLE = { dark: 'https://tiles.openfreemap.org/styles/dark', light: 'https://tiles.openfreemap.org/styles/positron' };
+/** Map types. `auto` follows the app theme. (Mappls and satellite types are added when the Mappls keys are set up.) */
+type MapStyle = 'auto' | 'dark' | 'light' | 'streets';
+const STYLE_URL = {
+  dark: 'https://tiles.openfreemap.org/styles/dark',
+  light: 'https://tiles.openfreemap.org/styles/positron',
+  streets: 'https://tiles.openfreemap.org/styles/liberty',
+} as const;
+let mapStyle: MapStyle = 'auto';
+const styleUrl = () => STYLE_URL[mapStyle === 'auto' ? theme : mapStyle];
 const post = (m: unknown) => window.ReactNativeWebView?.postMessage(JSON.stringify(m));
 
 let theme: 'dark' | 'light' = 'dark';
 let bottom = 160;
+// Space the app's header (title, counts, banners) takes at the top, so routes and cars are framed below it.
+let top = 110;
 let map: MlMap | null = null;
 let ready = false;
 let selected: string | null = null;
 let lastHistory: Extract<Inbound, { type: 'history' }> | null = null;
 let lastPins: Pin[] = [];
+let lastFocus: [number, number][] = [];
 let fitted = false;
+let reduceMotion = false;
+let troubled = false;
+const ms = (d: number) => (reduceMotion ? 0 : d);
 const queue: Inbound[] = [];
 
 interface PinState {
@@ -60,20 +75,63 @@ interface PinState {
 const pins = new Map<string, PinState>();
 let raf = 0;
 
-const pad = (): Required<PaddingOptions> => ({ top: 110, bottom: bottom + 30, left: 40, right: 40 });
+const pad = (): Required<PaddingOptions> => ({ top: top + 20, bottom: bottom + 30, left: 40, right: 40 });
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
 function pinHtml(el: HTMLDivElement, p: Pin) {
   const cls = ['trk-pin', `c-${p.connection.toLowerCase()}`, p.moving ? 'is-moving' : 'is-parked', p.id === selected ? 'is-selected' : ''].join(' ');
   if (el.className !== cls) el.className = cls;
-  const key = `${p.label}|${p.heading ?? ''}|${p.moving}`;
-  if (el.dataset.key === key) return;
-  el.dataset.key = key;
-  el.innerHTML = `<span class="trk-pulse"></span><span class="trk-dot">${
-    p.heading !== null && p.moving ? `<svg viewBox="0 0 24 24" style="transform:rotate(${Math.round(p.heading)}deg)"><path d="M12 3 19 20 12 16 5 20Z"/></svg>` : '<i></i>'
-  }</span><span class="trk-tag"></span>`;
-  (el.querySelector('.trk-tag') as HTMLSpanElement).textContent = p.label;
+  const arrow = p.heading !== null && p.moving;
+  const key = `${p.label}|${arrow}`;
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    el.innerHTML = `<span class="trk-pulse"></span><span class="trk-dot">${arrow ? '<svg viewBox="0 0 24 24"><path d="M12 3 19 20 12 16 5 20Z"/></svg>' : '<i></i>'}</span><span class="trk-tag"></span>`;
+    (el.querySelector('.trk-tag') as HTMLSpanElement).textContent = p.label;
+  }
+  // The arrow turns the short way round to the new heading (CSS animates it).
+  const svg = el.querySelector('svg');
+  if (svg && arrow) {
+    const prev = Number(svg.dataset.deg ?? p.heading);
+    const next = prev + ((((p.heading! - prev) % 360) + 540) % 360) - 180;
+    svg.dataset.deg = String(next);
+    svg.style.transform = `rotate(${next}deg)`;
+  }
 }
+
+/**
+ * Hides registration tags that would overlap another tag or a car, so close-together cars stay readable. The chosen
+ * car wins, then moving cars; hidden tags come back when zooming in separates the cars.
+ */
+let tidy = 0;
+function declutter() {
+  tidy = 0;
+  const moving = new Set(lastPins.filter((p) => p.moving).map((p) => p.id));
+  const boxes = [...pins.entries()].map(([id, p]) => {
+    const tag = p.el.querySelector<HTMLElement>('.trk-tag');
+    const dot = p.el.querySelector<HTMLElement>('.trk-dot');
+    return { id, tag, t: tag?.getBoundingClientRect(), d: dot?.getBoundingClientRect() };
+  });
+  const taken = boxes.flatMap((b) => (b.d ? [{ id: b.id, r: b.d }] : []));
+  const rank = (id: string) => (id === selected ? 0 : moving.has(id) ? 1 : 2);
+  boxes.sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id));
+  const hide: HTMLElement[] = [];
+  const show: HTMLElement[] = [];
+  for (const b of boxes) {
+    if (!b.tag || !b.t) continue;
+    const r = b.t;
+    const hit = taken.some(({ id, r: o }) => id !== b.id && r.left < o.right + 2 && r.right > o.left - 2 && r.top < o.bottom + 1 && r.bottom > o.top - 1);
+    if (hit) hide.push(b.tag);
+    else {
+      show.push(b.tag);
+      taken.push({ id: `${b.id}:tag`, r });
+    }
+  }
+  hide.forEach((t) => t.classList.add('is-hidden'));
+  show.forEach((t) => t.classList.remove('is-hidden'));
+}
+const scheduleDeclutter = () => {
+  if (!tidy) tidy = requestAnimationFrame(declutter);
+};
 
 function animate() {
   cancelAnimationFrame(raf);
@@ -82,12 +140,13 @@ function animate() {
     let busy = false;
     for (const p of pins.values()) {
       if (!p.start) continue;
-      const k = Math.min(1, (t - p.start) / 1200);
+      const k = reduceMotion ? 1 : Math.min(1, (t - p.start) / 1200);
       const e = ease(k);
       p.marker.setLngLat([p.from[0] + (p.to[0] - p.from[0]) * e, p.from[1] + (p.to[1] - p.from[1]) * e]);
       if (k < 1) busy = true;
       else p.start = 0;
     }
+    scheduleDeclutter();
     if (busy) raf = requestAnimationFrame(step);
   };
   raf = requestAnimationFrame(step);
@@ -136,18 +195,24 @@ function fitAll(animated: boolean) {
   const first = lastPins[0]!;
   const b = new LngLatBounds([first.lng, first.lat], [first.lng, first.lat]);
   lastPins.forEach((p) => b.extend([p.lng, p.lat]));
-  map.fitBounds(b, { padding: pad(), maxZoom: 14, duration: animated ? 900 : 0 });
+  map.fitBounds(b, { padding: pad(), maxZoom: 14, duration: animated ? ms(900) : 0 });
 }
 
 function fitPoints(points: [number, number][], maxZoom: number) {
   if (!map || !points.length) return;
   const b = new LngLatBounds(points[0]!, points[0]!);
   points.forEach((p) => b.extend(p));
-  map.fitBounds(b, { padding: pad(), maxZoom, duration: 800 });
+  map.fitBounds(b, { padding: pad(), maxZoom, duration: ms(800) });
 }
 
-function drawHistory() {
-  if (!map || !map.isStyleLoaded()) return;
+function drawHistory(styleJustLoaded = false) {
+  if (!map) return;
+  // Layers can be added once the style is in: on 'style.load' it is, even though isStyleLoaded() can still be false
+  // while tiles load. Otherwise wait for the map to settle and draw the latest data then.
+  if (!map.getSource('trk-route') && !styleJustLoaded && !map.isStyleLoaded()) {
+    map.once('idle', () => drawHistory());
+    return;
+  }
   const h = lastHistory;
   const route = {
     type: 'FeatureCollection' as const,
@@ -164,6 +229,23 @@ function drawHistory() {
     map.addLayer({ id: 'trk-route-glow', type: 'line', source: 'trk-route', paint: { 'line-color': '#d9bc86', 'line-width': 10, 'line-opacity': 0.18, 'line-blur': 4 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
     map.addLayer({ id: 'trk-route', type: 'line', source: 'trk-route', paint: { 'line-color': '#e3c58c', 'line-width': 3.5 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
   }
+  // The chosen trip, drawn brighter on top while the rest of the route steps back.
+  const focusLine = {
+    type: 'FeatureCollection' as const,
+    features: h && lastFocus.length > 1 ? [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: lastFocus } }] : [],
+  };
+  const f = map.getSource('trk-focus') as GeoJSONSource | undefined;
+  if (f) f.setData(focusLine);
+  else {
+    map.addSource('trk-focus', { type: 'geojson', data: focusLine });
+    map.addLayer({ id: 'trk-focus', type: 'line', source: 'trk-focus', paint: { 'line-color': '#fff1cf', 'line-width': 5.5 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+  }
+  // Pale gold reads on dark maps; light maps need a deeper gold.
+  const light = (mapStyle === 'auto' ? theme : mapStyle) !== 'dark';
+  map.setPaintProperty('trk-route', 'line-color', light ? '#a8771f' : '#e3c58c');
+  map.setPaintProperty('trk-route-glow', 'line-color', light ? '#c9a36a' : '#d9bc86');
+  map.setPaintProperty('trk-focus', 'line-color', light ? '#6b4508' : '#fff1cf');
+  map.setPaintProperty('trk-route', 'line-opacity', focusLine.features.length ? 0.4 : 1);
   const m = map.getSource('trk-marks') as GeoJSONSource | undefined;
   if (m) m.setData(marks);
   else {
@@ -192,10 +274,14 @@ function handle(msg: Inbound) {
       if (map) return;
       theme = msg.theme;
       bottom = msg.bottom;
+      top = msg.top ?? top;
+      mapStyle = msg.style ?? 'auto';
+      reduceMotion = Boolean(msg.reduceMotion);
       document.documentElement.dataset.theme = theme;
+      document.documentElement.classList.toggle('reduce', reduceMotion);
       map = new MlMap({
         container: 'map',
-        style: STYLE[theme],
+        style: styleUrl(),
         center: [81.28, 21.18],
         zoom: 10.5,
         attributionControl: { compact: true },
@@ -207,7 +293,7 @@ function handle(msg: Inbound) {
       map.setMissingStyleImageResolver((id) => {
         if (!map!.hasImage(id)) map!.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
       });
-      map.on('style.load', () => drawHistory());
+      map.on('style.load', () => drawHistory(true));
       map.on('load', () => {
         ready = true;
         post({ type: 'ready' });
@@ -216,8 +302,19 @@ function handle(msg: Inbound) {
           fitAll(false);
         }
       });
-      map.on('error', (e) => post({ type: 'error', message: String((e as unknown as { error?: { message?: string } }).error?.message ?? 'map error') }));
+      // Report trouble once (not once per failed tile), and report when the map has loaded again.
+      map.on('error', (e) => {
+        if (troubled) return;
+        troubled = true;
+        post({ type: 'error', message: String((e as unknown as { error?: { message?: string } }).error?.message ?? 'map error') });
+      });
+      map.on('idle', () => {
+        if (!troubled) return;
+        troubled = false;
+        post({ type: 'recovered' });
+      });
       map.on('click', () => post({ type: 'tap' }));
+      map.on('move', scheduleDeclutter);
       queue.splice(0).forEach(handle);
       return;
     }
@@ -232,11 +329,14 @@ function handle(msg: Inbound) {
     case 'select': {
       selected = msg.id;
       setPins(lastPins);
+      scheduleDeclutter();
       const p = lastPins.find((x) => x.id === msg.id);
       if (msg.fly && p && map) {
         // An offset, not `padding`: padding given to flyTo stays on the map and would be added to every later fit.
         const q = pad();
-        map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), msg.zoom ?? 14), speed: 1.4, curve: 1.3, offset: [(q.left - q.right) / 2, (q.top - q.bottom) / 2], essential: true });
+        const opts = { center: [p.lng, p.lat] as [number, number], zoom: Math.max(map.getZoom(), msg.zoom ?? 14), offset: [(q.left - q.right) / 2, (q.top - q.bottom) / 2] as [number, number] };
+        if (reduceMotion) map.jumpTo(opts);
+        else map.flyTo({ ...opts, speed: 1.4, curve: 1.3, essential: true });
       }
       return;
     }
@@ -245,20 +345,35 @@ function handle(msg: Inbound) {
       return;
     case 'history':
       lastHistory = msg.lines.length || msg.marks.length ? msg : null;
+      lastFocus = [];
       drawHistory();
       if (lastHistory) fitPoints(msg.lines.flat(), 15);
       return;
     case 'focus':
+      lastFocus = msg.points;
+      drawHistory();
       fitPoints(msg.points, 16);
       return;
-    case 'theme':
+    case 'theme': {
       if (msg.theme === theme || !map) return;
+      const before = styleUrl();
       theme = msg.theme;
       document.documentElement.dataset.theme = theme;
-      map.setStyle(STYLE[theme]);
+      // diff: false always rebuilds the style, so 'style.load' fires and the route layers are added back.
+      if (styleUrl() !== before) map.setStyle(styleUrl(), { diff: false });
       return;
+    }
+    case 'style': {
+      if (!map || msg.style === mapStyle) return;
+      const before = styleUrl();
+      mapStyle = msg.style;
+      // diff: false always rebuilds the style, so 'style.load' fires and the route layers are added back.
+      if (styleUrl() !== before) map.setStyle(styleUrl(), { diff: false });
+      return;
+    }
     case 'bottom':
       bottom = msg.bottom;
+      top = msg.top ?? top;
       return;
   }
 }

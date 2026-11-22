@@ -2,6 +2,34 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-22 · S-17 (night): Live page — full-screen map, deep review fixes, Live tab (GPS-01)
+
+### Added
+- **Full-screen map:**
+  - **web:** a button on the map; Esc leaves.
+  - **Android:** an expand button; the sheet, title, counts and tab bar slide away. Tapping a car shows a small card with Details and Navigate.
+- **Android admin bottom bar:** Today · Bookings · Fleet · **Live** · More. Insights moved to More (T-67).
+- **Map types** Auto / Dark / Light / Streets on both, remembered per device. Satellite, hybrid and Mappls types wait for a Mappls web token.
+- **Web:** zoom buttons with the map tools; keyboard-reachable car markers; Esc steps back (map types, full screen, history, panel); a click on empty map closes the panel.
+- **Android:**
+  - map buttons ride on top of the sheet;
+  - a tap on the map tucks the list away;
+  - the handle resizes on tap and with TalkBack;
+  - "Loading map…" and "map tiles aren't loading" notices;
+  - today's history refreshes every minute.
+
+### Fixed
+- BUG-049 to BUG-053:
+  - "Fit all" no longer keeps snapping the map back;
+  - the history route is drawn reliably and kept across map types, and the newest request wins;
+  - car labels no longer overlap;
+  - the phone panel no longer squashes its rows;
+  - the tools stay visible at laptop widths;
+  - Android: the sheet's bottom content can be reached; no sheet jump on tap; the map state is restored after a renderer restart; back steps out one level at a time;
+  - the Online and Moving chips filter;
+  - heading arrows turn smoothly.
+- BUG-054, found on the phone (T-69): status bar readable over light maps; clearer selected chips; map credits no longer cut off; routes framed below the header; the map-type picker stays on screen.
+
 ## 2026-11-22 · S-17 (evening): Live fleet tracking (GPS-01, test data until Pinpoint)
 
 ### Added

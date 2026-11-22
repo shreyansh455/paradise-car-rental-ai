@@ -6,12 +6,18 @@
 
 - **Web admin → Live** (`/admin/#/tracking`): a full-height dark map (light in light mode) with every car, plus:
   - a vehicle sidebar with search by registration or car, filters (All / Available / Rented / Maintenance / Offline) and a city filter;
-  - "fit all" and a live counter (online / moving);
+  - map tools: full-screen map (Esc leaves), map type (Auto / Dark / Light / Streets), fit all, zoom;
+  - a live counter; the Online / Moving / Offline counts also filter the list;
+  - labels of cars standing close together are tucked away (the chosen car and moving cars first) and come back on zoom or hover;
   - a detail panel for the chosen car: photo, registration, status, tracker connection, speed, ignition, last update, coordinates (copy), GPS time, tracker ID and the current booking;
   - actions: View on map, Navigate (Google Maps directions), History & trips, Vehicle details;
   - history: Today, Yesterday, Last 24 h, 7 days or a custom range; the route (gold line), trip starts (green) and ends (red), stops (amber); trips and stops lists; tapping a trip zooms to it;
   - linking or unlinking a tracker (device ID / IMEI) for staff with `vehicles:manage`.
-- **Android admin → More → Live fleet tracking** (also the map button on the Fleet tab): the same map full screen, a draggable bottom sheet (peek / half / full) with the list, search, filters, city chips, the car detail with the same actions (Navigate opens the Google Maps app), and history with presets plus any earlier day.
+- **Android admin → Live tab** (also the map button on the Fleet tab):
+  - the same map with a draggable bottom sheet (small / half / full; drag or tap the handle) holding the list, search, filters, city chips, the car detail with the same actions (Navigate opens the Google Maps app), and history with presets plus any earlier day (today refreshes every minute);
+  - map buttons ride on top of the sheet: full screen, map type, show all cars, centre on the chosen car;
+  - **full screen:** the sheet, title, counts and tab bar slide away; tapping a car shows a small card (Details, Navigate); back leaves full screen;
+  - back steps out one level at a time (map types → full screen → history → car).
 - Both show **"Test data: positions are simulated…"** while `GPS_PROVIDER=simulated`, and a warning banner when the provider fails ("showing the last positions received").
 
 ## 2. Architecture
@@ -33,7 +39,7 @@ Android ───┘
   - `poller.ts`: starts with the API when `JOBS_ENABLED=true` and a provider is set.
   - `routes.ts`: the endpoints below.
 - **Web:** `PARADISE-WEB/src/admin/pages/Tracking.tsx` (MapLibre GL 6.16.0, OpenFreeMap tiles; the map worker is bundled with the site).
-- **Android:** `src/app/admin/tracking.tsx` and `src/components/fleet-map/`. The map is MapLibre in a WebView, built into the app by `npm run build:map` (`map-src/` → `mapHtml.generated.ts`), so the app loads no third-party script, only tiles. The WebView holds no session, cannot navigate anywhere, and has file access off.
+- **Android:** `src/app/admin/(tabs)/live.tsx` → `src/components/fleet-map/LiveFleet.tsx`, and `src/components/fleet-map/FleetMapView.tsx` (the WebView bridge; it keeps the latest cars, route and selection and replays them if Android restarts the map's renderer). The map is MapLibre in a WebView, built into the app by `npm run build:map` (`map-src/` → `mapHtml.generated.ts`), so the app loads no third-party script, only tiles. The WebView holds no session, cannot navigate anywhere, and has file access off.
 - **Live updates:** clients refresh every 10 s while the screen is open (paused in the background); markers glide to new positions. The backend polls the provider every 30 s by default. Webhooks or streaming will be used only if Pinpoint documents them.
 
 ## 3. API (staff only, mounted behind `staffOnly`)
@@ -101,7 +107,7 @@ Do not scrape the vendor's dashboard or app.
   - provider failure: reported, back-off, recovery;
   - invalid fixes dropped;
   - Pinpoint "not connected".
-- Website `PARADISE-WEB/e2e/live-tracking.e2e.mjs` (headless Chrome, 27 checks):
+- Website `PARADISE-WEB/e2e/live-tracking.e2e.mjs` (headless Chrome, 52 checks; T-68 added full screen, "Fit all" not repeating, no overlapping labels, zoom, count-chip filters, keyboard and Esc, empty-map click, route and chosen trip across a map-type switch, 1024 px layout, phone car visibility):
   - map style and tiles load; a marker per car, labelled with its registration;
   - test-data banner; live movement without reload;
   - search, filters and city;
@@ -110,4 +116,9 @@ Do not scrape the vendor's dashboard or app.
   - no-tracker message;
   - light theme and phone layout;
   - no page errors; the browser contacts only the API, map tiles and car photos.
-- Android `src/__tests__/tracking.test.ts` (route split at gaps, trip and stop marks, filters, India-time day ranges, "x min ago"). On-phone check: see TESTING_LOG.
+- Android `src/__tests__/tracking.test.ts` (route split at gaps, trip and stop marks, filters including the count chips, India-time day ranges, "x min ago").
+- Android map page (`map-src`, built HTML) driven in headless Chrome like the app does (T-68): crowded labels, arrow turning, route and chosen trip across map types. On-phone check: see TESTING_LOG.
+
+## 8. Map types and Mappls
+
+Auto (follows the theme), Dark, Light and Streets come from OpenFreeMap. Satellite, hybrid and Mappls street maps are planned through a Mappls **web token** kept on the backend (D-033, task MAP-01). The Mappls `.a.conf`/`.a.olf` files are for Mappls' native Android SDK only and are not used.
