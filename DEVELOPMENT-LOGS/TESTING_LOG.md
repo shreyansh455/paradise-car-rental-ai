@@ -1084,3 +1084,8 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
 - Pending changes scanned for secrets and large files before any push: no keys, no `.env`, no file over 5 MB (only `backend/.env.example` with a `CHANGE_ME` placeholder).
 
 **Not yet done:** the actual deploy (needs commit/push approval and the owner's Render account) and the APK built against the Render address.
+
+## T-65 · 22 Nov 2026 · S-17 · First push to GitHub and CI (BUG-046)
+- `gh auth login` done by the owner; pushed `main` (`2e7cb67..d1218ef`) ✅
+- GitHub Actions run 44999089570: web ✅, pricing ✅, android ✅, api ✖ (key parsed as a number; hung, cancelled).
+- Local run with exactly the CI environment (`env -i`, CI variables, fixed values): API **121/121** ✅. CI re-run result recorded below.

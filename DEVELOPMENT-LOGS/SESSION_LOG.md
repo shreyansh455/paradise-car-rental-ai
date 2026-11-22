@@ -735,3 +735,5 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 **Pending (owner):** approve committing and pushing to GitHub (`shreyansh455/paradise-car-rental-ai`); create a Render account and apply the Blueprint; send the API address.
 
 **Next task:** after the deploy: check `/health`, sign in with the test number, then build the APK with `EXPO_PUBLIC_API_URL=https://<render address>` and `APP_ENV=production`, and copy it to `releases/`.
+
+**Update 13:05 (IST):** the owner noticed GitHub wasn't updating. Cause: this Mac has no GitHub sign-in, so every push failed ("could not read Username"); 13 commits were local only. Scanned the unpushed commits and the pending work for keys, `.env` files and large files (clean), then committed the remaining work as `d1218ef` (with the owner's go-ahead). `main` is 14 commits ahead of GitHub. Waiting for the owner to push (VS Code → Source Control → Sync Changes, which signs in to GitHub).

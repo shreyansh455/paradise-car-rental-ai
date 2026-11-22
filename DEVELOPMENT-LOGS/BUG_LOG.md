@@ -257,3 +257,9 @@ No new dependency and no native rebuild.
 - **Cause:** the light palette was a cool grey that fought the warm film; the sign-in header light was two straight linear gradients (they draw an edge); cards had no shadow in light mode; `Pill` was always tinted and see-through.
 - **Fix:** a warm light palette (`tokens.ts`), a soft `lift()` shadow on cards in light mode, a lighter film wash, a round soft-glow image for the sign-in header, a warmer frosted tab bar, and `Pill onPhoto` (solid card-coloured backing) for the badges on car photos.
 - **Test:** T-63.
+
+## BUG-046 · CI (Medium) · GitHub API tests failed at start and the job hung · ✅ Fixed 22 Nov 2026
+- **Seen:** first GitHub Actions run (pushes had never reached GitHub before): web, pricing and android passed; the api job failed every test file with "Invalid configuration: DOCUMENT_ENCRYPTION_KEY …" and then hung until cancelled (11+ min).
+- **Cause:** in `ci.yml` the all-digit test key was unquoted, so YAML read it as the number 1. Also, CI lacked `DEV_SIGN_IN=true`, which the sign-in tests need (the local `.env.test` has it).
+- **Fix:** key quoted, `DEV_SIGN_IN: 'true'` added, `timeout-minutes: 15` on the api job.
+- **Test:** T-65.
