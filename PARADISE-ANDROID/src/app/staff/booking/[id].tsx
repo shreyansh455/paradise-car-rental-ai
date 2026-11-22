@@ -1,4 +1,5 @@
 import { Image } from 'expo-image';
+import { usePreventScreenCapture } from 'expo-screen-capture';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, View } from 'react-native';
@@ -18,13 +19,21 @@ import { Text } from '@/components/Text';
 import { countdown, dateTime, prettyPhone, rupees } from '@/lib/format';
 import { km } from '@/lib/fleet';
 import { choosePhoto } from '@/lib/pickPhoto';
-import { haptic } from '@/lib/haptics';
+import { interact, type Interaction } from '@/lib/feedback';
 import { DOC_LABEL, STATUS } from '@/lib/status';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { BookingPhoto, DocumentType, StaffBooking, StaffBookingDocument } from '@shared/api-types';
 
 type Viewing = { filePath: string; label: string };
+
+const ACTION_FEEDBACK: Partial<Record<string, Interaction>> = {
+  approve: 'adminApprove',
+  reject: 'adminReject',
+  start: 'pickupConfirmed',
+  complete: 'returnConfirmed',
+  cancel: 'adminDanger',
+};
 
 /** Condition photos for one stage, with an "add photo" tile while that stage is open. */
 function PhotoStrip({ b, stage, onOpen, canAdd }: { b: StaffBooking; stage: BookingPhoto['stage']; onOpen: (v: Viewing) => void; canAdd: boolean }) {
@@ -38,9 +47,9 @@ function PhotoStrip({ b, stage, onOpen, canAdd }: { b: StaffBooking; stage: Book
     if (!f) return;
     try {
       await upload.mutateAsync({ stage, file: f });
-      haptic.success();
+      interact('saved');
     } catch (err) {
-      haptic.error();
+      interact('actionFailed');
       toast(errorMessage(err), 'error');
     }
   };
@@ -109,10 +118,10 @@ function AddDocuments({ b }: { b: StaffBooking }) {
     setBusy(type);
     try {
       await upload.mutateAsync({ bookingId: b.id, type, file });
-      haptic.success();
+      interact('documentUploaded');
       toast(`${DOC_LABEL[type]} added`, 'success');
     } catch (err) {
-      haptic.error();
+      interact('actionFailed');
       toast(errorMessage(err), 'error');
     } finally {
       setBusy(null);
@@ -128,6 +137,8 @@ function AddDocuments({ b }: { b: StaffBooking }) {
 }
 
 export default function StaffBookingDetail() {
+  // Customers' licence and Aadhaar images are shown here: no screenshots, screen recording or recent-apps preview.
+  usePreventScreenCapture('staff-booking-documents');
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useStaffBooking(id);
   const act = useStaffAction(id);
@@ -148,28 +159,33 @@ export default function StaffBookingDetail() {
   const run = async (action: Parameters<typeof act.mutateAsync>[0]['action'], body?: unknown, done?: string) => {
     try {
       await act.mutateAsync({ action, body });
-      haptic.success();
+      // Each decision has its own feel: approve (rich confirm), reject/cancel (warning), pickup/return (success).
+      interact(ACTION_FEEDBACK[action] ?? 'saved');
       toast(done ?? 'Updated', 'success');
       setMode(null);
       setReason('');
       setUnusual(null);
     } catch (err) {
-      haptic.error();
       // An unusual reading is not an error: show why, and let staff confirm it is right.
-      if (err instanceof ApiError && err.code === 'ODOMETER_UNUSUAL') setUnusual(err.message);
-      else toast(errorMessage(err), 'error');
+      if (err instanceof ApiError && err.code === 'ODOMETER_UNUSUAL') {
+        interact('odometerUnusual');
+        setUnusual(err.message);
+      } else {
+        interact('actionFailed');
+        toast(errorMessage(err), 'error');
+      }
     }
   };
 
   const saveCorrection = async () => {
     try {
       await correct.mutateAsync({ reading: which, km: Number(odo), reason: reason.trim() });
-      haptic.success();
+      interact('saved');
       toast('Reading corrected. The old value stays in the history.', 'success');
       setMode(null);
       setReason('');
     } catch (err) {
-      haptic.error();
+      interact('actionFailed');
       toast(errorMessage(err), 'error');
     }
   };

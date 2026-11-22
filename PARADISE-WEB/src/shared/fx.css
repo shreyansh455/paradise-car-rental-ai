@@ -1,0 +1,195 @@
+/*
+ * Paradise motion and card effects, shared by the website and the web admin (driven by ./motion.ts).
+ * Only transform and opacity move, so every effect runs on the compositor at 60 fps. Colours come from each app's own
+ * tokens (website: --accent-amber, --glass-border; admin: --gold, --hairline-2) with fallbacks.
+ * With "reduce motion" on, lifts, presses, sheens and rises become plain fades.
+ */
+:root {
+  --fx-accent: var(--accent-amber, var(--gold, #fbbf24));
+  --fx-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --fx-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --fx-glow: color-mix(in srgb, var(--fx-accent) 16%, transparent);
+  --fx-glow-core: color-mix(in srgb, #fff 7%, transparent);
+  --fx-skel: color-mix(in srgb, var(--text-primary, var(--text, #fff)) 6%, transparent);
+  --fx-skel-hi: color-mix(in srgb, var(--text-primary, var(--text, #fff)) 11%, transparent);
+}
+[data-theme='light'] {
+  --fx-glow: color-mix(in srgb, var(--fx-accent) 13%, transparent);
+  --fx-glow-core: color-mix(in srgb, #fff 30%, transparent);
+}
+
+/* ---------------------------------------------------------------- card spotlight (cursor-following glow) */
+.fx-card {
+  position: relative;
+  overflow: hidden;
+}
+.fx-card::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 460px;
+  height: 460px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--fx-glow-core) 0%, var(--fx-glow) 22%, transparent 62%);
+  transform: translate3d(calc(var(--mx, -999px) - 50%), calc(var(--my, -999px) - 50%), 0);
+  opacity: 0;
+  transition: opacity 0.4s var(--fx-ease);
+  pointer-events: none;
+}
+.fx-card[data-hot]::after {
+  opacity: 1;
+  will-change: transform, opacity;
+}
+
+/* ---------------------------------------------------------------- lift on hover, springy press */
+.fx-lift {
+  transition: transform 0.5s var(--fx-ease), border-color 0.4s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .fx-lift:hover {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+.fx-lift:active {
+  transform: translate3d(0, -2px, 0) scale(0.985);
+  transition: transform 0.14s var(--fx-ease);
+}
+/* A card that lifts inside a lifting wrapper (a border-beam card) stays put, so the beam stays on its edge. */
+.fx-lift .glass-card:hover,
+.fx-lift .card-click:hover,
+.fx-lift .card-click:active {
+  transform: translateZ(0);
+}
+
+/* Buttons and chips: a quick press, a springy release. `scale` adds to any transform the element already has. */
+.fx-press {
+  transition-property: scale, color, background-color, border-color, opacity, transform;
+  transition-duration: 0.45s, 0.3s, 0.3s, 0.3s, 0.3s, 0.45s;
+  transition-timing-function: var(--fx-spring), ease, ease, ease, ease, var(--fx-ease);
+}
+.fx-press:active:not(:disabled) {
+  scale: 0.96;
+  transition-duration: 0.12s;
+}
+
+/* Keyboard focus: a clear ring on cards, buttons and links (the mouse never shows it). */
+.fx-card:focus-visible,
+.fx-ring:focus-visible,
+:where(button, a, [role='button'], [tabindex]):focus-visible {
+  outline: 2px solid var(--fx-accent);
+  outline-offset: 3px;
+}
+
+/* Primary buttons: a soft band of light crosses on hover. The element needs position: relative and overflow: hidden. */
+.fx-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.42) 50%, transparent 68%);
+  transform: translate3d(-110%, 0, 0);
+  pointer-events: none;
+  border-radius: inherit;
+  will-change: transform; /* its own small layer from the start: no layer set-up on the first frame of a hover */
+}
+@media (hover: hover) and (pointer: fine) {
+  .fx-sheen:hover::after {
+    transform: translate3d(110%, 0, 0);
+    transition: transform 0.95s var(--fx-ease);
+  }
+}
+
+/* ---------------------------------------------------------------- lists and sections rise in when they first show */
+[data-reveal]:not(.is-in) > * {
+  opacity: 0;
+}
+[data-reveal].is-in > * {
+  animation: fx-rise 0.75s var(--fx-ease) backwards;
+  animation-delay: calc(var(--fx-i, 0) * 70ms);
+}
+[data-reveal-item]:not(.is-in) {
+  opacity: 0;
+}
+[data-reveal-item].is-in:not([data-instant]) {
+  animation: fx-rise 0.75s var(--fx-ease) backwards;
+}
+[data-reveal] > :nth-child(2) { --fx-i: 1; }
+[data-reveal] > :nth-child(3) { --fx-i: 2; }
+[data-reveal] > :nth-child(4) { --fx-i: 3; }
+[data-reveal] > :nth-child(5) { --fx-i: 4; }
+[data-reveal] > :nth-child(6) { --fx-i: 5; }
+[data-reveal] > :nth-child(n + 7) { --fx-i: 6; }
+@keyframes fx-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.985);
+  }
+}
+.fx-no-io [data-reveal-item],
+.fx-no-io [data-reveal] > * {
+  opacity: 1;
+}
+
+/* Pictures fade in once decoded (no blank flash, no pop). */
+img[data-fade]:not([data-loaded]) {
+  opacity: 0 !important;
+}
+img[data-fade][data-loaded] {
+  animation: fx-img-in 0.6s var(--fx-ease) backwards;
+}
+@keyframes fx-img-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Sections out of view pause their decorative animations (motion.ts sets [data-offscreen]). */
+[data-offscreen] *,
+[data-offscreen] *::before,
+[data-offscreen] *::after {
+  animation-play-state: paused !important;
+}
+
+/* ---------------------------------------------------------------- loading skeletons */
+.fx-skel {
+  position: relative;
+  overflow: hidden;
+  background: var(--fx-skel);
+}
+.fx-skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--fx-skel-hi) 50%, transparent 80%);
+  transform: translate3d(-100%, 0, 0);
+  animation: fx-shimmer 1.5s ease-in-out infinite;
+}
+@keyframes fx-shimmer {
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-lift:hover,
+  .fx-lift:active {
+    transform: none;
+  }
+  .fx-press:active:not(:disabled) {
+    scale: none;
+  }
+  .fx-sheen::after {
+    display: none;
+  }
+  .fx-card::after {
+    transition-duration: 0.2s;
+  }
+  [data-reveal].is-in > *,
+  [data-reveal-item].is-in:not([data-instant]) {
+    animation-name: fx-img-in;
+    animation-duration: 0.4s;
+  }
+  .fx-skel::after {
+    animation: none;
+  }
+}

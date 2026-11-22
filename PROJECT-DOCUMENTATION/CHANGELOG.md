@@ -2,6 +2,130 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-22 · S-17 (afternoon): free test deployment prepared (Render)
+
+### Added
+- `render.yaml`: the API and PostgreSQL on Render's free plan, in test mode (codes shown, test checkout), for sharing the app with testers (D-031).
+- API: `DOCUMENT_STORAGE=database` keeps encrypted documents in PostgreSQL for hosts whose disk is wiped on restart (migration 007).
+
+### Changed
+- App: after a quiet spell the app waits for a sleeping server to wake (one `/health` call, up to 75 s) instead of timing out.
+- API: `DOCUMENT_ENCRYPTION_KEY` may also be base64 of 32 bytes.
+
+## 2026-11-22 · S-17 (noon): smoother cards, sign-in animations, "Code sent" / "Verified", light mode
+
+### Added
+- **Card effects:** a soft touch glow that follows the finger on cards; a soft lift shadow in light mode.
+- **Sign-in:** the screen rises in; the logo pops with a one-time gold bloom; content arrives in steps.
+- **"Code sent" and "Verified":** slower, premium moments: a self-drawing tick in a white disc, a sheen, a ring ripple on Verified, and matching haptics (a tap on Code sent, a success double pulse on Verified).
+
+### Changed
+- **Light mode (BUG-045):** a warm cream palette, a lighter film wash, a round glow in the sign-in header (no strip), a warmer frosted tab bar, and badges on car photos with a solid backing so "Available" is readable.
+- **Smoothness:** the border beam steps at 30 fps; no forced software blur on Android 11.
+
+## 2026-11-22 · S-17 (morning): website on the real API, one sign-in page, security hardening
+
+### Added
+- **Website on the real API (WEB-02):** cars, availability, a 4-step booking (Trip with the server quote, Driver, Documents, Review), my bookings with the rental pass, test checkout with the success/failure screen, cancellation with the refund preview, and the customer notification banner.
+- **One sign-in page (D-030):** customers use a code (shown and filled in while SMS isn't set up); owner and staff use "Owner or staff? Sign in here", which opens the admin panel's own sign-in.
+
+### Security (BUG-039 to BUG-044)
+- **API:**
+  - reset codes are never returned in responses;
+  - staff and owner accounts can't be reset with a code;
+  - dev sign-in needs an explicit `DEV_SIGN_IN`;
+  - the API listens on `HOST` (localhost by default);
+  - staff web sessions only from `ADMIN_ORIGINS`;
+  - at most 2 open unpaid requests (race-safe);
+  - approving needs `documents:view`;
+  - sign-in is checked before uploads are read;
+  - verified documents are locked during a live booking;
+  - logout can't be undone by a concurrent refresh;
+  - a refunded Razorpay payment never confirms a booking;
+  - the assistant's odometer limits.
+- **Website:**
+  - no AI key in the bundle (the assistant goes through the API);
+  - Tailwind built at build time (no third-party script);
+  - frame and other security headers;
+  - no service worker or import map;
+  - retired legacy code removed from the bundle;
+  - unused server packages removed (npm audit: 0);
+  - document blob URLs revoked;
+  - sign-out race fixed.
+- **Android:**
+  - sign-in codes never come from links;
+  - cleartext only for the dev API host, and a production build needs https;
+  - release builds signed with a private key (no debug key);
+  - no screenshots on the staff document screen.
+
+## 2026-11-22 · S-17 (night): rental pass, website parity, smoother film, shareable APK
+
+### Added
+- **Rental pass:**
+  - The app's booking page (`RentalPass`) and the customer website's Dashboard show Kokonut UI's "Boarding Pass", made for a car booking.
+  - Only changed characters roll over (0.32 s, 0.06 s apart). A changed value turns orange, with the old one struck through.
+  - Notched tear line, barcode, driver and pickup code.
+  - It replaces the tilting ticket on the app's booking page (`BookingPass` is kept).
+- **Website:**
+  - The fleet film behind every customer page (wide and portrait cuts, 30 fps) and the admin panel.
+  - Step progress on the booking form.
+  - The payment success and failure screens on Pay now.
+  - The rental pass on confirmed bookings.
+  - An in-panel notification banner in the website admin panel.
+- **Admin (app):**
+  - The film behind every admin tab and staff sign-in.
+  - Step progress and a "Payment received" moment on walk-in bookings.
+  - The Settings link mentions haptics and motion.
+- **Slide to pay:** detent vibrations get firmer along the track (light, medium, heavy), with a firm confirm at the release point.
+- **Motion:** "Full motion" is the default (existing phones migrate from "Follow phone").
+- **APK to share:** `releases/Paradise-Car-Rental.apk`, which talks to the laptop's API over Wi-Fi.
+
+### Changed
+- The film is a little less blurred (sigma 9). It's 30 fps on the phone, and each tab group shares one film (no reload on tab switches).
+
+### Fixed
+- BUG-036: black flash and stutter when switching admin tabs (app and website).
+
+## 2026-11-22 · S-17 (later): fleet film background, payment result, step progress, in-app notifications
+
+### Added
+- **Fleet film background:**
+  - Built from the owner's 87 MB Thar GIF: 8 s, 720p, 60 fps, about 1.9 MB.
+  - The blur (sigma 12) and grade are baked in when it's made (`brand/backdrop/make_backdrop.sh`), plus a theme-coloured wash in the app.
+  - Shown behind Sign in, Sign up, the OTP and email sign-in steps, Home and Profile (`DriveBackdrop`, `Screen backdrop`).
+  - It plays only on the screen in front, is muted and doesn't interrupt other audio. Reduce motion shows a still frame.
+  - Adds `expo-video`.
+- **Payment result (`PaymentResult`):** a full-screen moment, shown only after the server's answer.
+  - **Success:** a green disc springs in (260/14), the tick draws itself, rings ripple out, sparks burst, and the success vibration plays. Then it goes to Trips after 2.6 s, or at once with "View my trips" or Back.
+  - **Failure:** a red cross, a shake, the failed vibration and what happens to the money, with Try again or Close.
+  - A cancelled checkout only shows a note.
+- **Step progress (`StepProgress`)** on the 4-step booking form ("Step Progress" motion study).
+  - Springs: line 160/22, fill 260/24, tick 140/20, pop 500/14, current step 300/26.
+  - Gold line and finished steps; the current step in the text colour.
+  - Earlier steps can be tapped; all four turn gold when the request is sent.
+- **In-app notification banner (`NotificationBanner`):** new inbox items appear as a card dropping from the top.
+  - Coloured icon per type; stays 5 s (holding keeps it).
+  - Tap opens the booking and marks it read; flick up to dismiss.
+  - The inbox is polled every 20 s while the app is open.
+  - Pushes that arrive while the app is open use this banner instead of the system one.
+  - The notification channel now uses heads-up vibration and lights.
+
+### Fixed
+- After a successful payment the app landed on Home instead of Trips. It now does a single `dismissTo('/trips')`.
+
+## 2026-11-22 · S-17: pull to refresh, app opens without the laptop
+
+### Added
+- **Android pull to refresh** ("Pull to Refresh" motion study, same springs: list follow 900/50, return 260/18, drop 380/20, drop size 420/18, spinner 400/26; threshold 88 px).
+  - A gold drop stretches out of a small handle, pops at the threshold (one haptic tick), snaps off and becomes the spinner while the list waits.
+  - The words change as you pull: "Pull to refresh" → "Release to refresh" → "Updating…" → "Up to date".
+  - Replaces Android's standard spinner on all 15 screens that refresh (`components/PullToRefresh.tsx`, used by `Screen` and by Trips, Explore and admin Bookings).
+  - The spinner shows only when you pull, not during background updates.
+  - Reduce motion makes every spring settle without overshoot.
+
+### Fixed
+- **The app would not open:** the debug build needed the laptop's Metro server. A release build with the code embedded is now on the phone.
+
 ## 2026-11-21 · S-17: smoother app, sign-in/sign-up fixes, weekend offer
 
 ### Added
@@ -19,6 +143,12 @@ Notable changes to the repository, newest first. Everything below up to S-05 is 
   - iOS-style screen transitions.
 - **Border beam (border-beam 1.4.1, Libraries.dev):** a gold light travels around the website's search card and the web admin's net-earnings card. When the device asks for reduced motion it shows as a still glow instead. The Android app can't use it (web-only library).
 - **Weekend offer (D-024):** pick up Fri–Sun, book 3+ days, and up to 12 extra hours are free, for pickups until 31 Dec 2026. It appears in app home offers, price breakdowns and the website banner.
+
+- **Springy mobile field on sign-in** ("Springy input" motion study, same springs: caret 700/32, label 420/26, shake 700/10, morph 300/20):
+  - Digits bounce in and the caret stretches as it moves; the number is grouped "98765 43210".
+  - A wrong number shakes red; sending turns the field into a green "Code sent to +91 …" pill.
+- **"Submit booking request" loading → success button** ("Loading to success", springs 300/22, 400/30, 300/28, 220/20, 200/30, 120/20): the button closes into a spinner, then opens into a green "Request sent" pill with a check before the booking opens. A failure brings the button back.
+- **Home: "Visit or call us" card** with the website footer's phones, email, address (Maps) and Instagram.
 
 - **Slide to pay:** Kokonut UI "Slide to Confirm" (MIT) rebuilt for the app, keeping its timing: spring 520/42, commit at 90 % or on a fast flick, 0.36 s ink flood, 0.8 s minimum spinner, 28 px tap nudge.
   - Replaces the pay buttons: "Slide to pay ₹X" on an approved booking (Razorpay), and in the test checkout.
@@ -63,6 +193,8 @@ Notable changes to the repository, newest first. Everything below up to S-05 is 
 ### Fixed
 - BUG-026: sign-up couldn't finish in development.
 - BUG-027: the keyboard hid the bottom button.
+- BUG-032: after signing in, the app went back to the login page; it now lands on Home.
+- "+91" and the typed number weren't on one line in phone fields; fixed in the shared field.
 - BUG-030: the walk-in car picker showed 12 of 14 cars, in small chips. It now shows large car cards.
 - BUG-028: lag and stutter (measured: Home 1.5% janky frames, Explore 4%).
 

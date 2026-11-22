@@ -592,3 +592,146 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 **Tests:** T-43. Three bugs were found on the phone and fixed.
 
 **Pending:** a real payment run with an approved booking: book, approve, then slide to pay in test mode.
+
+### S-17 addendum 6 · 21 Nov 2026 23:58 (IST) · ANDROID: springy sign-in field, "+91" alignment, land on Home, contact card, loading → success
+
+**Requests:**
+- The springy input on the login page, and fix the phone number alignment.
+- Add the footer details to the home page, and land on Home after sign-in or sign-up.
+- The "Loading to success" animation on the booking request.
+
+**Files:**
+- **New components:** `components/SpringyInput.tsx`, `components/LoadingSuccessButton.tsx`, `components/ContactCard.tsx`.
+- **Shared field:** `components/Input.tsx` (prefix alignment).
+- **Auth:** `auth/flow.ts` (`leaveSignIn`); `app/(auth)/sign-in.tsx`, `complete-profile.tsx`.
+- **Screens:** `app/(tabs)/index.tsx`, `app/book/[vehicleId].tsx`.
+
+**Tests:** T-44; bug BUG-032.
+
+**Pending:**
+- A real booking request from the phone.
+- Redeploying the website on the owner's server (it runs an old build).
+- The springy field on the website, if wanted.
+
+### S-17 addendum 7 · 22 Nov 2026 01:20 (IST) · ANDROID: app opening fixed, pull to refresh
+
+**Requests:**
+- "app open nhii hora" and "website also not working".
+- The "Pull to refresh" motion study. The owner chose all 15 refreshing screens.
+
+**Fixes:**
+- **App:** the installed debug build needed Metro. Built a release APK and installed it on the phone (T-45).
+- **Servers:** restarted the API (4000) and the website (3000).
+
+**Files:**
+- **New:** `PARADISE-ANDROID/src/components/PullToRefresh.tsx`.
+- **Changed:** `components/Screen.tsx`, `app/(tabs)/trips.tsx`, `app/(tabs)/explore.tsx`, `app/admin/(tabs)/bookings.tsx`.
+
+**Tests:** T-45 and T-46. The first build's gesture didn't activate; this was fixed and re-tested on the phone.
+
+**Pending:**
+- Check pull to refresh on the admin screens with an admin account.
+- Move the API to the VPS so the app works away from the laptop, and redeploy the website there.
+
+### S-17 addendum 8 · 22 Nov 2026 02:00 (IST) · ANDROID: fleet film background, payment result, step progress, notifications
+
+**Requests:**
+- The owner's GIF as the background of login/sign-up, Home and Profile.
+- A big success/failure payment animation, with success going to Trips plus vibration.
+- The "Step progress" component (the owner chose the booking steps).
+- Notifications: banners inside and outside the app.
+
+**Files:**
+- **New:**
+  - components: `DriveBackdrop.tsx`, `PaymentResult.tsx`, `StepProgress.tsx`, `NotificationBanner.tsx`;
+  - assets: `assets/brand/drive-loop.mp4` and `drive-still.jpg`;
+  - script: `brand/backdrop/make_backdrop.sh`.
+- **Changed:**
+  - components: `Screen.tsx`, `PullToRefresh.tsx` (transparent), `SlideToConfirm.tsx` (`feedback` prop), `TestCheckout.tsx`;
+  - screens: `app/booking/[id].tsx`, `app/book/[vehicleId].tsx`, `app/_layout.tsx`, auth and tab screens (`backdrop`);
+  - `lib/push.ts`, `api/hooks.ts`;
+  - `package.json` (expo-video).
+
+**Tests:** T-47 to T-50.
+
+**Pending:**
+- The owner sets up Firebase, then rebuild and test notifications with the app closed.
+- Re-test the payment success screen going to Trips, and the failure screen.
+- Two test notifications ("Test: pickup tomorrow") are in the owner's local inbox.
+
+### S-17 addendum 9 · 22 Nov 2026 03:10 (IST) · ANDROID + WEB: rental pass, admin film, website parity, jank fix, shareable APK
+
+**Requests:**
+- Vibration that scales with the slide; less blur; Full motion by default; useful changes in the admin panel; the film in the admin panel.
+- The Kokonut "Boarding pass", made for a car booking, after confirmation.
+- The same changes on the website, and the video behind the website.
+- Fix the admin flicker and jank on the phone and the website.
+- An APK that runs on another phone, placed in the project.
+
+**Files:**
+- **App:**
+  - New: `components/RentalPass.tsx`.
+  - Changed: `DriveBackdrop` (shared film, `active`, fade-in), `Screen` (`backdrop="shared"`), both tab layouts, `SlideToConfirm`, `haptics.ts`, `prefs.ts`, `settings.tsx`, `PaymentResult` (title, detail, next), `staff/new.tsx`, the admin tab screens, `staff-sign-in`, `booking/[id].tsx`, and `assets/brand/drive-loop.mp4` (now 30 fps).
+- **Website:**
+  - New: `src/shared/{DriveBackdrop,StepProgress,PaymentResult,RentalPass,spring}.ts(x)`, `src/admin/NotificationBanner.tsx`, `public/brand/drive-*`, `e2e/backdrop-pass-payment.e2e.mjs`.
+  - Changed: `App.tsx`, `Home`, `Auth`, `Dashboard`, `Booking`, `Listings`, `Footer`, `index.html`, `admin/App.tsx`, `admin.css`, `admin/pages/SignIn.tsx`.
+- **Repo:** `.gitignore` (`releases/`), `brand/backdrop/make_backdrop.sh`.
+
+**Tests:** T-51 (website e2e 16/16) and T-52 (APK on Wi-Fi; jank measurements); bug BUG-036.
+
+**Pending:**
+- The owner checks the rental pass on the phone (it was signed out when I tried).
+- The admin tabs measured with an admin sign-in.
+- Firebase files from the owner.
+- Deploy the API and website to the VPS so the APK works off this Wi-Fi.
+- The customer website's bookings still live in the browser (WEB-02).
+
+### S-17 addendum 10 · 22 Nov 2026 10:15 (IST) · ALL: one sign-in page, website on the real API (WEB-02), security audit and fixes
+
+**Requests:**
+- Same sign-in concept on the website for the owner and customers; keep the temporary code system.
+- Everything the app has on the website too; the background video in the website admin panel, less blur, 60 fps.
+- Check everything, very strictly, including security ("no chance of exploitation, especially the website").
+
+**Done:**
+- **D-030:** one sign-in page. Customers use a code (shown in test mode). Owner and staff go through "Owner or staff? Sign in here", which opens the admin panel's own sign-in (changed from in-page staff sign-in after BUG-040).
+- **WEB-02** (helper agent; reviewed and re-tested by me): cars, the 4-step booking with a server quote and documents, my bookings with the rental pass, test checkout, the payment result, cancel and the customer notification banner, all on the API.
+- **Security:** three read-only reviews (API + Android; website part 1; new website code). All findings were verified and fixed: BUG-039 to BUG-044. Production setup guide: `PROJECT-DOCUMENTATION/guides/web-security-headers.md`.
+- **Website film:** less blur, 60 fps, and visible in the admin panel (BUG-038).
+
+**Tests:** T-54 to T-58. API 118/118; website sign-in 11/11 and booking flow 41/41; app tsc, lint and jest 25/25. The Android device check is pending the phone unlock.
+
+**Pending:**
+- Owner unlocks the phone, then: Wi-Fi data load, malicious-link redirect, staff screenshot block.
+- Owner backs up `~/.paradise/paradise-upload.jks` and `~/.gradle/gradle.properties`.
+- Owner OK to delete the RETIRED legacy web files (`src/services/api.ts`, `src/services/socket.ts`, `src/pages/Admin.tsx`, `service-worker.js`) and the outdated `e2e/backdrop-pass-payment.e2e.mjs`.
+- Deploy the API and website to the VPS with the guide (separate admin host, `ADMIN_ORIGINS`, HTTPS, headers), and build the APK with `APP_ENV=production` and an https API.
+- Firebase files; Razorpay keys; decision on the dev admin `admin@paradise.local`.
+
+### S-17 addendum 11 · 22 Nov 2026 12:30 (IST) · WEB + ANDROID: smoothness and card effects, sign-in animations, "Code sent" / "Verified", light mode
+**Tasks:** owner requests: optimise smoothness and polish cards (T-60); better sign-in opening animation (T-61); premium, slower "Code sent" and "Verified" moments with haptics (T-62); light mode looks poor (T-63, BUG-045).
+
+**Files (Android):** `src/components/{PressableScale,Surface,VehicleCard,BookingCard,BeamBorder,Glass,AuthHero,DrawnCheck (new),SpringyInput,OtpInput,DriveBackdrop}.tsx`, `src/lib/haptics.ts`, `src/theme/tokens.ts`, `src/app/(auth)/{sign-in,register,verify}.tsx`, `src/app/_layout.tsx`, `assets/brand/soft-glow.png` (new). **Website:** smoothness pass (T-60).
+
+**Done:**
+- Touch glow on cards, soft lift shadow in light mode; beam steps at 30 fps; no forced software blur on Android 11.
+- Sign-in opens with fade-from-bottom, the logo pops with a one-time gold bloom, content enters in steps.
+- "Code sent": a white disc draws its tick, a sheen, a confirm tap; held 1.9 s. "Verified": merge, green, self-drawn tick, ring ripple, a success double pulse; held 1.5 s.
+- Light mode: warm palette, lighter film wash, round header glow (no strip), warmer tab bar, solid badges on car photos.
+
+**Tests:** T-60 to T-63 (all pass). APK rebuilt and copied to `releases/`.
+
+**Pending:** the owner checks the Verified moment (needs a sign-out/in), the staff screenshot block and the rental pass on a confirmed booking. Waiting on the owner: commit approval, Firebase files, key backup, legacy deletion OK, VPS for SEC-02, Razorpay keys.
+
+**Next task:** SEC-02 (production on the VPS) once the owner provides the server/domain.
+
+### S-17 addendum 12 · 22 Nov 2026 12:50 (IST) · BACKEND + ANDROID: free test deployment on Render prepared (DEPLOY-01, D-031)
+**Task:** owner: deploy free so the app can be sent to others for testing.
+
+**Files:** `render.yaml` (new), `backend/src/integrations/storage.ts`, `backend/src/config.ts`, `backend/src/db/migrations/007_document_blobs.sql` (new), `backend/test/storage-database.test.ts` (new), `PARADISE-ANDROID/src/api/client.ts`, `PARADISE-ANDROID/src/__tests__/client.test.ts`.
+
+**Done:** database document storage for wiped disks; base64 document key; the app waits for a sleeping server; Render blueprint in test mode. Tests: T-64 (API 121/121, app jest 26/26).
+
+**Pending (owner):** approve committing and pushing to GitHub (`shreyansh455/paradise-car-rental-ai`); create a Render account and apply the Blueprint; send the API address.
+
+**Next task:** after the deploy: check `/health`, sign in with the test number, then build the APK with `EXPO_PUBLIC_API_URL=https://<render address>` and `APP_ENV=production`, and copy it to `releases/`.

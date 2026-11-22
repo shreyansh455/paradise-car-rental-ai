@@ -1,35 +1,25 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { 
   ArrowLeft, Users, Fuel, Settings, ShieldCheck, 
   MapPin, CheckCircle2, Star, Calendar, Info, Zap, Cog, Sparkles, CreditCard, Disc
 } from 'lucide-react';
-import { Car, City } from '../types';
+import type { Vehicle } from '../../../shared/api-types';
+import { rupees } from '../shared/format';
+import { fadeIn, useScrolledPast } from '../shared/motion';
 
 interface CarDetailsProps {
-  car: Car;
-  pickupCity?: City;
+  car: Vehicle;
+  pickupCity?: string;
   onBack: () => void;
   onBook: () => void;
 }
 
 const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook }) => {
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    let ticking = false;
-    const handleScroll = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(() => {
-          setScrolled(window.scrollY > 40);
-          ticking = false;
-        });
-        ticking = true;
-      }
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  const scrolled = useScrolledPast(40);
+  // Real photos from the API: the main photo first, then any extra gallery photos.
+  const photos = [car.imageUrl, ...car.images.map((i) => i.url)].filter((u, i, a): u is string => Boolean(u) && a.indexOf(u) === i);
+  const [photo, setPhoto] = useState(0);
 
   // Dynamic Sub-header positioning
   const subHeaderTop = scrolled ? 'top-28 md:top-24' : 'top-32 md:top-36';
@@ -37,7 +27,7 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
   return (
     <div className="min-h-screen bg-transparent pb-32">
       {/* Sticky Sub-header */}
-      <div className={`backdrop-blur-xl bg-[var(--bg-deep)]/90 border-b border-[var(--glass-border)] py-5 md:py-6 fixed ${subHeaderTop} left-0 right-0 z-40 transition-all duration-500 shadow-lg`}>
+      <div className={`fx-solid-on-film backdrop-blur-xl bg-[var(--bg-deep)]/90 border-b border-[var(--glass-border)] py-5 md:py-6 fixed ${subHeaderTop} left-0 right-0 z-40 transition-all duration-500 shadow-lg`}>
         <div className="max-w-7xl mx-auto px-6 flex justify-between items-center">
           <button 
             onClick={onBack}
@@ -58,11 +48,15 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
           
           {/* Visual Showcase */}
           <div className="lg:col-span-7 space-y-10">
-            <div className="glass-card rounded-[3rem] overflow-hidden border border-[var(--glass-border)] group relative shadow-2xl">
+            {/* A fixed 16:9 frame (the car photos' own shape), so the page does not jump when the photo arrives. */}
+            <div className="glass-card fx-card rounded-[3rem] overflow-hidden border border-[var(--glass-border)] group relative shadow-2xl aspect-video bg-[var(--surface-elevated)]">
               <img 
-                src={car.image} 
-                alt={car.name} 
-                className="w-full h-auto object-cover opacity-90 group-hover:scale-105 transition-transform duration-1000 will-change-transform"
+                key={photos[photo]}
+                src={photos[photo] ?? ''} 
+                alt={`${car.brand} ${car.name}`} 
+                decoding="async"
+                {...fadeIn}
+                className="w-full h-full object-cover opacity-90 group-hover:scale-105 transition-transform duration-1000"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-60"></div>
               <div className="absolute bottom-10 left-10">
@@ -72,10 +66,20 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
               </div>
             </div>
 
+            {photos.length > 1 && (
+              <div className="flex gap-4 overflow-x-auto pb-2">
+                {photos.map((u, i) => (
+                  <button key={u} type="button" onClick={() => setPhoto(i)} aria-label={`Photo ${i + 1}`} className={`fx-press w-28 h-20 shrink-0 rounded-2xl overflow-hidden border-2 transition-all hover:-translate-y-0.5 ${i === photo ? 'border-amber-500' : 'border-[var(--glass-border)] opacity-70 hover:opacity-100'}`}>
+                    <img src={u} alt="" loading="lazy" decoding="async" width={112} height={80} {...fadeIn} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="h-px w-full bg-[var(--glass-border)] my-8"></div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
-              <div className="glass-card p-10 rounded-[2.5rem] border border-[var(--glass-border)] bg-[var(--surface-elevated)]">
+            <div data-reveal className="grid grid-cols-1 sm:grid-cols-2 gap-8">
+              <div className="glass-card fx-card p-10 rounded-[2.5rem] border border-[var(--glass-border)] bg-[var(--surface-elevated)]">
                 <h4 className="text-xs font-black text-amber-500 uppercase tracking-[0.4em] mb-6">Security Rating</h4>
                 <div className="flex items-center gap-5">
                   <ShieldCheck size={40} className="text-emerald-500" />
@@ -85,12 +89,12 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
                   </div>
                 </div>
               </div>
-              <div className="glass-card p-10 rounded-[2.5rem] border border-[var(--glass-border)] bg-[var(--surface-elevated)]">
+              <div className="glass-card fx-card p-10 rounded-[2.5rem] border border-[var(--glass-border)] bg-[var(--surface-elevated)]">
                 <h4 className="text-xs font-black text-violet-400 uppercase tracking-[0.4em] mb-6">Security Deposit</h4>
                 <div className="flex items-center gap-5">
                   <CreditCard size={40} className="text-amber-500" />
                   <div>
-                    <p className="text-3xl font-black text-[var(--text-primary)]">₹{car.securityDeposit}</p>
+                    <p className="text-3xl font-black text-[var(--text-primary)]">{rupees(car.securityDepositPaise)}</p>
                     <p className="text-[10px] text-[var(--text-secondary)] font-bold uppercase tracking-widest mt-1">Refundable Deposit</p>
                   </div>
                 </div>
@@ -106,8 +110,9 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
                 <span className="text-xs font-black text-cyan-400 uppercase tracking-[0.5em]">System Identification</span>
               </div>
               <h1 className="text-5xl md:text-7xl font-heading text-[var(--text-primary)] tracking-tighter leading-none mb-6 uppercase drop-shadow-lg">{car.name}</h1>
+              <p className="text-xs font-black text-amber-500 uppercase tracking-[0.4em] mb-4">{car.brand}</p>
               <p className="text-[var(--text-secondary)] font-medium text-lg md:text-xl leading-relaxed mb-10">
-                The pinnacle of engineering for Chhattisgarh roads. A masterclass in comfort and performance, ready for your deployment.
+                {car.description || 'The pinnacle of engineering for Chhattisgarh roads. A masterclass in comfort and performance, ready for your deployment.'}
               </p>
             </div>
 
@@ -115,14 +120,14 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
 
             <div className="space-y-8">
               <h3 className="text-xs font-black text-[var(--text-tertiary)] uppercase tracking-[0.4em]">Unit Specifications</h3>
-              <div className="grid grid-cols-2 gap-5">
+              <div data-reveal className="grid grid-cols-2 gap-5">
                 {[
                   { icon: <Users size={22} />, label: 'Seating Capacity', val: `${car.seats} Person` },
                   { icon: <Zap size={22} />, label: 'Energy Source', val: car.fuel },
                   { icon: <Disc size={22} />, label: 'Transmission', val: car.transmission },
-                  { icon: <Settings size={22} />, label: 'Unit Class', val: car.type }
+                  { icon: <Settings size={22} />, label: 'Unit Class', val: car.category }
                 ].map((item, i) => (
-                  <div key={i} className="flex items-center gap-5 p-6 glass-card rounded-3xl border border-[var(--glass-border)] bg-[var(--surface-elevated)]">
+                  <div key={i} className="flex items-center gap-5 p-6 glass-card fx-card rounded-3xl border border-[var(--glass-border)] bg-[var(--surface-elevated)]">
                     <div className="text-amber-500">{item.icon}</div>
                     <div>
                       <p className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest mb-1">{item.label}</p>
@@ -137,9 +142,9 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
 
             <div className="space-y-8">
               <h3 className="text-xs font-black text-[var(--text-tertiary)] uppercase tracking-[0.4em]">Included Features</h3>
-              <div className="flex flex-wrap gap-4">
+              <div data-reveal className="flex flex-wrap gap-4">
                 {car.features.map((feature, i) => (
-                  <span key={i} className="flex items-center gap-3 bg-[var(--surface-elevated)] border border-[var(--glass-border)] px-5 py-3 rounded-2xl text-xs font-bold text-[var(--text-secondary)] tracking-wide uppercase shadow-sm">
+                  <span key={i} className="flex items-center gap-3 bg-[var(--surface-elevated)] border border-[var(--glass-border)] px-5 py-3 rounded-2xl text-xs font-bold text-[var(--text-secondary)] tracking-wide uppercase shadow-sm transition-[border-color,color,transform] duration-300 hover:border-amber-500/40 hover:text-[var(--text-primary)] hover:-translate-y-0.5">
                     <CheckCircle2 size={16} className="text-emerald-500" /> {feature}
                   </span>
                 ))}
@@ -150,9 +155,10 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
               <div>
                 <p className="text-[10px] font-black text-[var(--text-tertiary)] uppercase tracking-[0.4em] mb-2">Operational Cost</p>
                 <div className="flex items-baseline gap-2">
-                   <span className="text-5xl font-black text-[var(--text-primary)]">₹{car.pricePerDay}</span>
+                   <span className="text-5xl font-black text-[var(--text-primary)]">{rupees(car.basePricePaise)}</span>
                    <span className="text-sm font-black text-[var(--text-secondary)] tracking-widest">/ 24H</span>
                 </div>
+                <p className="text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-widest mt-2">Base rate · your exact price is shown for your dates</p>
               </div>
               <button 
                 onClick={onBook}

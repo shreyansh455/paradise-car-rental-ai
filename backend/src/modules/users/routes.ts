@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { one, pool, query, tx, pgCode, PG_UNIQUE_VIOLATION } from '../../db/pool.ts';
@@ -172,7 +172,12 @@ meRouter.get('/documents', async (req, res) => {
 });
 
 // POST /v1/me/documents  (multipart: type, file)
-meRouter.post('/documents', upload.single('file'), async (req, res) => {
+// Signed-in check before the file is read, so anonymous requests cannot make the API buffer uploads.
+const signedInFirst = (req: Request, _res: Response, next: NextFunction) => {
+  requireAuth(req);
+  next();
+};
+meRouter.post('/documents', signedInFirst, upload.single('file'), async (req, res) => {
   const auth = requireAuth(req);
   await consume(`docs:${auth.userId}`, 30, 3600, 'Too many uploads. Please try again later.');
   const { type } = parse(z.object({ type: z.enum(['DL_FRONT', 'DL_BACK', 'AADHAAR_FRONT', 'AADHAAR_BACK']) }), req.body);

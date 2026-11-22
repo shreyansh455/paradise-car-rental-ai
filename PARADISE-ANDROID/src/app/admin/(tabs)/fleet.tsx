@@ -133,7 +133,7 @@ export default function AdminFleet() {
 
   const active = fleet.data?.filter((u) => u.status === 'ACTIVE') ?? [];
   return (
-    <Screen inTabs title="Fleet" subtitle={fleet.data ? `${active.length} cars · ${active.filter((u) => u.state === 'ON_RENT' || u.state === 'OVERDUE').length} on trip` : undefined} refreshing={fleet.isRefetching} onRefresh={() => void fleet.refetch()}>
+    <Screen backdrop="shared" inTabs title="Fleet" subtitle={fleet.data ? `${active.length} cars · ${active.filter((u) => u.state === 'ON_RENT' || u.state === 'OVERDUE').length} on trip` : undefined} refreshing={fleet.isRefetching} onRefresh={() => void fleet.refetch()}>
       <TextInput
         value={q}
         onChangeText={setQ}

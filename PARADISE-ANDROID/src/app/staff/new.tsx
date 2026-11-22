@@ -15,10 +15,12 @@ import { PressableScale } from '@/components/PressableScale';
 import { Chip, Pill } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { rupees } from '@/lib/format';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { useLayout } from '@/lib/layout';
 import { choosePhoto } from '@/lib/pickPhoto';
 import { DOC_LABEL } from '@/lib/status';
+import { showPaymentResult } from '@/components/PaymentResult';
+import { StepProgress } from '@/components/StepProgress';
 import { defaultTrip } from '@/store/search';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
@@ -36,6 +38,7 @@ const PAYMENTS = [
   { id: 'CARD', label: 'Card', icon: 'card-outline' },
   { id: 'BANK_TRANSFER', label: 'Bank transfer', icon: 'business-outline' },
 ] as const;
+const WALK_IN_STEPS = ['Car', 'Trip', 'Customer', 'Documents', 'Payment'];
 const DOC_TYPES: DocumentType[] = ['DL_FRONT', 'DL_BACK', 'AADHAAR_FRONT', 'AADHAAR_BACK'];
 
 /** A numbered step of the form; the number turns into a tick once the step is complete. */
@@ -206,11 +209,11 @@ export default function NewManualBooking() {
   const chosen = cars.find((v) => v.id === vehicleId) ?? null;
   const choose = (v: VehicleSummary) => {
     if (v.availableForDates === false) {
-      haptic.error();
+      interact('actionFailed');
       toast(`${v.name} is booked for these dates. Change the dates or pick another car.`, 'error');
       return;
     }
-    haptic.tap();
+    interact('carSelect');
     setVehicleId(v.id);
     setPicking(false);
     setCarQuery('');
@@ -226,13 +229,14 @@ export default function NewManualBooking() {
   const pickDoc = async (type: DocumentType) => {
     const file = await choosePhoto(DOC_LABEL[type], type.toLowerCase());
     if (!file) return;
-    haptic.success();
+    interact('documentUploaded');
     setDocs((d) => ({ ...d, [type]: file }));
   };
 
   const customerDone = customer.name.trim().length >= 2 && customer.phone.length === 10 && customer.address.trim().length >= 3;
   const carDone = Boolean(chosen && chosen.availableForDates !== false);
   const paymentDone = !paid || paymentRef.trim().length >= 2;
+  const sectionsDone = [carDone, Boolean(cityCode) && dropAt > pickupAt, customerDone, !missingRequired.length, paymentDone];
 
   const save = async () => {
     if (!vehicleId || !cityCode) return toast('Choose a car and city.', 'error');
@@ -261,12 +265,26 @@ export default function NewManualBooking() {
           failed.push(type);
         }
       }
-      haptic.success();
+      const photosNote = failed.length ? ` ${failed.length === 1 ? 'One photo' : `${failed.length} photos`} didn't upload: add ${failed.length === 1 ? 'it' : 'them'} from the booking.` : '';
+      // Paid at the counter: the big "Payment received" moment (with the payment vibration), over the new booking.
+      if (paid && b.status === 'CONFIRMED') {
+        router.replace(`/staff/booking/${b.id}`);
+        showPaymentResult({
+          kind: 'success',
+          title: 'Payment received',
+          amount: rupees(b.breakdown.payablePaise),
+          reference: b.reference,
+          detail: `${b.reference} is confirmed. ${PAYMENTS.find((m) => m.id === paid)?.label ?? 'Payment'} collected at the counter.${photosNote}`,
+          next: { label: 'Open booking' },
+        });
+        return;
+      }
+      interact(failed.length ? 'actionFailed' : 'bookingSubmitted');
       if (failed.length) toast(`${b.reference} created, but ${failed.length === 1 ? 'one photo' : `${failed.length} photos`} didn't upload. Add ${failed.length === 1 ? 'it' : 'them'} from the booking.`, 'error');
       else toast(`${b.reference} created${toSend.length ? ` with ${toSend.length} document photo${toSend.length === 1 ? '' : 's'}` : ''}`, 'success');
       router.replace(`/staff/booking/${b.id}`);
     } catch (err) {
-      haptic.error();
+      interact('actionFailed');
       if (err instanceof ApiError && Object.keys(err.fields).length) setErrors(Object.fromEntries(Object.entries(err.fields).map(([k, v]) => [k.replace('customer.', ''), v])));
       toast(errorMessage(err), 'error');
     } finally {
@@ -321,6 +339,8 @@ export default function NewManualBooking() {
 
   return (
     <Screen back title="New offline booking" subtitle="Counter, phone or WhatsApp" footer={footer}>
+      {/* Where the form stands: the first section still missing something is the current step. */}
+      <StepProgress steps={WALK_IN_STEPS} current={sectionsDone.includes(false) ? sectionsDone.indexOf(false) : WALK_IN_STEPS.length - 1} complete={!sectionsDone.includes(false)} />
       <View style={styles.channels}>
         {CHANNELS.map((ch) => {
           const on = channel === ch.id;
@@ -329,7 +349,7 @@ export default function NewManualBooking() {
               key={ch.id}
               accessibilityRole="radio"
               accessibilityState={{ selected: on }}
-              onPress={() => (haptic.tap(), setChannel(ch.id))}
+              onPress={() => (channel !== ch.id && interact('optionSelect'), setChannel(ch.id))}
               style={[styles.channel, { backgroundColor: on ? c.accentSoft : c.surface, borderColor: on ? c.accent : c.border, borderWidth: on ? 2 : StyleSheet.hairlineWidth }]}
             >
               <Ionicons name={ch.icon} size={22} color={on ? c.accentText : c.textSecondary} />

@@ -17,7 +17,7 @@ Last updated: 21 Nov 2026, session S-16.
 | ID | Task | Status | Evidence / blocker |
 |---|---|---|---|
 | WEB-01 | Move website into `PARADISE-WEB/` without changing it | ✅ | Same bundle hash before and after; browser test 9/10, the failure being BUG-013, which already existed (TESTING_LOG T-05/T-06) |
-| WEB-02 | Connect website to the central API. **Sign-in is done (AUTH-02).** Bookings, documents and the car list still use the browser (IndexedDB) and `constants.tsx` | 🔵 | Sign-in part done; bookings next |
+| WEB-02 | Connect website to the central API: sign-in (AUTH-02), cars, booking with documents, my bookings, test payment, cancel, notifications | ✅ | 22 Nov 2026, T-57 (e2e 41/41). Real Razorpay checkout on the website still to build |
 | WEB-03 | Remove the Gemini key from the browser bundle. `vite.config.ts` injects `GEMINI_API_KEY` into client code, and the old key must be revoked | ⬜ | **Security, high priority.** Do before the site is next deployed |
 | WEB-04 | Fix 39 px horizontal overflow at tablet width | ⬜ | BUG-013 |
 | WEB-05 | Fix mobile menu panel overlapping the header | ⬜ | BUG-014 |
@@ -114,3 +114,7 @@ Last updated: 21 Nov 2026, session S-16.
 | OPS-01 | Confirm GST rate, SAC code and GSTIN for invoices | ⛔ | Chartered accountant |
 | OPS-02 | Decide the Aadhaar approach (masked upload vs DigiLocker KYC) | ⛔ | Legal advice |
 | OPS-03 | Privacy policy and terms under the DPDP Act; Play Data safety form | ⬜ | |
+
+| SEC-01 | Security audit and fixes (API, website, Android): BUG-039 to BUG-044 | ✅ | 22 Nov 2026, T-56 to T-58 (device check of the signed APK pending the phone unlock) |
+| SEC-02 | Production hardening on the VPS: separate admin host, `ADMIN_ORIGINS`, HTTPS, headers and CSP (`guides/web-security-headers.md`), APK with `APP_ENV=production` | ⬜ | Needs the VPS and the domain |
+| DEPLOY-01 | Free test deployment on Render (API + PostgreSQL, `render.yaml`) so testers can use the app; APK built against the Render https address | 🟡 | Prepared and tested locally (T-64). Needs the owner's commit/push approval and a Render account |

@@ -22,7 +22,7 @@ export default function Profile() {
 
   if (status !== 'signedIn' || !user) {
     return (
-      <Screen inTabs scroll={false}>
+      <Screen backdrop="shared" inTabs scroll={false}>
         <SignInPrompt icon="person-circle-outline" title="Your Paradise account" body="Sign in to manage bookings, documents, payments and preferences." />
       </Screen>
     );
@@ -48,7 +48,7 @@ export default function Profile() {
     ]);
 
   return (
-    <Screen inTabs refreshing={me.isRefetching} onRefresh={() => void me.refetch()}>
+    <Screen backdrop="shared" inTabs refreshing={me.isRefetching} onRefresh={() => void me.refetch()}>
       <View style={styles.head}>
         <View style={[styles.avatar, { backgroundColor: c.accent }]}>
           <Text variant="title" tone="onAccent">

@@ -77,38 +77,39 @@ export const dark: Palette = {
   shadow: '#000000',
 };
 
+// Light: warm ivory and paper whites (not cold grey), so the gold reads as gold and the screen feels like premium paper.
 export const light: Palette = {
   scheme: 'light',
-  bg: '#F5F5F7',
+  bg: '#F7F4EE',
   surface: '#FFFFFF',
-  surfaceRaised: '#F2F2F5',
-  surfaceSunken: '#ECECEF',
-  border: 'rgba(0,0,0,0.07)',
-  borderStrong: 'rgba(0,0,0,0.12)',
-  text: '#111114',
-  textSecondary: '#5B5B63',
-  textTertiary: '#6E6E76',
+  surfaceRaised: '#F4F0E8',
+  surfaceSunken: '#EFEAE1',
+  border: 'rgba(70,50,20,0.09)',
+  borderStrong: 'rgba(70,50,20,0.16)',
+  text: '#16130E',
+  textSecondary: '#5C5548',
+  textTertiary: '#7A7366',
   accent: '#E9A332',
   accentPressed: '#D48F1F',
   accent2: '#F6C566',
   onAccent: '#1A1206',
   accentSoft: 'rgba(233,163,50,0.16)',
-  accentText: '#9A6100',
+  accentText: '#94600A',
   success: '#1E8E3E',
   successSoft: 'rgba(30,142,62,0.12)',
   danger: '#D93025',
   dangerSoft: 'rgba(217,48,37,0.10)',
-  warning: '#9A6100',
+  warning: '#94600A',
   warningSoft: 'rgba(233,163,50,0.16)',
   info: '#0369A1',
   infoSoft: 'rgba(3,105,161,0.10)',
-  overlay: 'rgba(17,17,20,0.45)',
-  skeleton: '#E6E6EA',
-  skeletonHighlight: '#F4F4F7',
-  tabBar: '#F5F5F7',
+  overlay: 'rgba(22,19,14,0.45)',
+  skeleton: '#ECE6DC',
+  skeletonHighlight: '#F7F3EC',
+  tabBar: '#F7F4EE',
   glass: 'rgba(255,255,255,0.985)',
-  glassBorder: 'rgba(0,0,0,0.06)',
-  shadow: '#14141E',
+  glassBorder: 'rgba(70,50,20,0.08)',
+  shadow: '#4A3410',
 };
 
 export const font = {
@@ -122,6 +123,13 @@ export const font = {
 
 /** 4-pt spacing scale. */
 export const space = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24, xxxl: 32, huge: 48 } as const;
+
+/**
+ * Soft lift for cards in light mode: a warm, very low shadow so white cards separate from the ivory background
+ * (dark mode separates by tone, so nothing is added there). One elevation level: cheap on Android.
+ */
+export const lift = (scheme: 'light' | 'dark') =>
+  scheme === 'light' ? ({ shadowColor: '#5A4012', shadowOpacity: 0.1, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 2 } as const) : null;
 
 export const radius = { sm: 10, md: 14, lg: 20, xl: 24, xxl: 28, pill: 999 } as const;
 

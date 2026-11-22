@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { Extrapolation, interpolate, interpolateColor, SlideInDown, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { interact } from '@/lib/feedback';
 import { useAvailability, useConfig, useQuote, useToggleWishlist, useVehicle, useWishlist } from '@/api/hooks';
 import { requireSignIn } from '@/auth/flow';
 import { useSession } from '@/auth/session';
@@ -364,7 +365,7 @@ export default function VehicleDetail() {
         </Glass>
         {v && signedIn ? (
           <Glass target={target} radius={21} intensity={50} clear>
-            <IconButton icon={saved ? 'heart' : 'heart-outline'} label={saved ? 'Remove from favourites' : 'Save to favourites'} tone="clear" onPress={() => toggle.mutate({ vehicle: v, saved })} />
+            <IconButton icon={saved ? 'heart' : 'heart-outline'} label={saved ? 'Remove from favourites' : 'Save to favourites'} tone="clear" onPress={() => (interact(saved ? 'wishlistRemove' : 'wishlistAdd'), toggle.mutate({ vehicle: v, saved }))} />
           </Glass>
         ) : null}
       </View>

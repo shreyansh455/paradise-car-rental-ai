@@ -31,7 +31,6 @@ type Step =
   | { name: 'forgotReset'; challenge: OtpChallenge; destination: string; channel: 'SMS' | 'EMAIL' }
   | { name: 'profile'; user: ApiUser };
 
-const HERO = 'https://images.unsplash.com/photo-1449965408869-eaa3f722e40d?w=1600&q=80&auto=format&fit=crop';
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.trim());
 const isPhone = (s: string) => /^[6-9]\d{9}$/.test(s.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''));
 const digits = (s: string) => s.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(0, 10);
@@ -93,8 +92,17 @@ function useCountdown(untilIso: string | undefined) {
   return untilIso ? Math.max(0, Math.ceil((Date.parse(untilIso) - now) / 1000)) : 0;
 }
 
-const DevHint: React.FC = () =>
-  import.meta.env.DEV ? (
+/**
+ * Temporary code system (as in the app): while SMS/email sending isn't set up, the development API hands the code
+ * back (`devCode`), so it is shown here and filled in. Real codes are never returned once a provider is configured.
+ */
+const DevHint: React.FC<{ challenge?: OtpChallenge }> = ({ challenge }) =>
+  challenge?.devCode ? (
+    <div className="rounded-2xl bg-amber-500/10 ring-1 ring-amber-500/30 px-4 py-3 text-[13.5px] leading-5 text-[var(--text-primary)]">
+      <span className="font-bold text-amber-500">Test mode</span> · SMS isn’t set up yet, so your code is shown here and filled in:{' '}
+      <span className="font-extrabold tracking-[0.2em] tabular-nums">{challenge.devCode}</span>
+    </div>
+  ) : import.meta.env.DEV ? (
     <p className="text-[12.5px] leading-5 text-[var(--text-tertiary)]">
       Development mode: no SMS or email is sent. The code is printed in the API terminal (<code>[DEV ONLY]</code>).
     </p>
@@ -121,6 +129,27 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const googleRef = useRef<HTMLDivElement>(null);
+  // Press and hold the PARADISE name for owner/staff sign-in (as the app's logo); a long press never also goes home.
+  const hold = useRef<{ timer: number | null; fired: boolean }>({ timer: null, fired: false });
+  // Owner / staff sign in on the admin panel's own page (its own origin in production, see ADMIN_ORIGINS in the API):
+  // the customer site never handles a staff session, so nothing running here can obtain one.
+  const ADMIN_URL = (import.meta.env.VITE_ADMIN_URL as string | undefined) || '/admin/';
+  const openStaff = () => window.location.assign(ADMIN_URL);
+  const holdProps = {
+    onPointerDown: () => {
+      hold.current.fired = false;
+      hold.current.timer = window.setTimeout(() => {
+        hold.current.fired = true;
+        openStaff();
+      }, 700);
+    },
+    onPointerUp: () => hold.current.timer && clearTimeout(hold.current.timer),
+    onPointerLeave: () => hold.current.timer && clearTimeout(hold.current.timer),
+    onClick: () => {
+      if (hold.current.fired) return;
+      onNavigate('home');
+    },
+  };
 
   useEffect(() => {
     getConfig().then(setConfig).catch((e) => setConfigError(message(e)));
@@ -141,6 +170,11 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
     try {
       await fn();
     } catch (e) {
+      // An owner or staff account tried a customer sign-in: move to staff sign-in with the same ID.
+      if (e instanceof ApiError && e.code === 'USE_STAFF_SIGN_IN') {
+        setError('This is an owner or staff account. Use “Owner or staff? Sign in here” below to open the admin panel sign-in.');
+        return;
+      }
       setError(message(e));
       if (e instanceof ApiError && e.fields) setFieldErrors(e.fields);
       // A wrong code: keep the digits for the shake, then clear them for a fresh try.
@@ -211,7 +245,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
       if (channel === 'SMS' && !isPhone(destination)) throw new Error('Enter a valid 10-digit mobile number.');
       if (channel === 'EMAIL' && !isEmail(destination)) throw new Error('Enter a valid email address.');
       const challenge = await requestCode(channel, destination, 'LOGIN');
-      setCode('');
+      setCode(challenge.devCode ?? '');
       setVerified(false);
       setStep({ name: 'code', challenge, channel, destination });
     });
@@ -249,7 +283,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
         throw new Error('Please fix the highlighted fields.');
       }
       const challenge = await requestCode('SMS', digits(phone), 'VERIFY_CONTACT');
-      setCode('');
+      setCode(challenge.devCode ?? '');
       setVerified(false);
       setStep({ name: 'registerCode', challenge, phone: digits(phone) });
     });
@@ -269,7 +303,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
       if (!channel) throw new Error('Enter a valid mobile number or email address.');
       const destination = channel === 'SMS' ? digits(id) : id;
       const challenge = await requestCode(channel, destination, 'RESET_PASSWORD');
-      setCode('');
+      setCode(challenge.devCode ?? '');
       setVerified(false);
       setPassword('');
       setStep({ name: 'forgotReset', challenge, destination, channel });
@@ -289,10 +323,11 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
 
   const resend = () =>
     run(async () => {
-      if (step.name === 'code') setStep({ ...step, challenge: await requestCode(step.channel, step.destination, 'LOGIN') });
-      if (step.name === 'registerCode') setStep({ ...step, challenge: await requestCode('SMS', step.phone, 'VERIFY_CONTACT') });
-      if (step.name === 'forgotReset') setStep({ ...step, challenge: await requestCode(step.channel, step.destination, 'RESET_PASSWORD') });
-      setCode('');
+      let challenge: OtpChallenge | null = null;
+      if (step.name === 'code') setStep({ ...step, challenge: (challenge = await requestCode(step.channel, step.destination, 'LOGIN')) });
+      if (step.name === 'registerCode') setStep({ ...step, challenge: (challenge = await requestCode('SMS', step.phone, 'VERIFY_CONTACT')) });
+      if (step.name === 'forgotReset') setStep({ ...step, challenge: (challenge = await requestCode(step.channel, step.destination, 'RESET_PASSWORD')) });
+      setCode(challenge?.devCode ?? '');
       setVerified(false);
       setNotice('A new code is on its way.');
     });
@@ -326,12 +361,11 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
   );
 
   return (
-    <div className="min-h-screen w-full bg-[var(--bg-deep)] text-[var(--text-primary)] grid lg:grid-cols-[1.05fr_1fr]">
-      {/* Photo panel */}
-      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden p-12 text-white">
-        <img src={HERO} alt="" className="absolute inset-0 h-full w-full object-cover scale-105" />
+    <div className="relative min-h-screen w-full text-[var(--text-primary)] grid lg:grid-cols-[1.05fr_1fr]">
+      {/* The fleet film behind this page comes from App (one film for the whole site). */}
+      <aside className="relative z-10 hidden lg:flex flex-col justify-between overflow-hidden p-12 text-white">
         <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(8,8,10,0.55)_0%,rgba(8,8,10,0.15)_40%,rgba(8,8,10,0.9)_100%)]" />
-        <button type="button" onClick={() => onNavigate('home')} className="relative self-start font-['Syncopate'] font-bold tracking-[0.34em] text-[15px]">
+        <button type="button" {...holdProps} className="relative self-start font-['Syncopate'] font-bold tracking-[0.34em] text-[15px] select-none">
           PARADISE
         </button>
         <div className="relative max-w-[460px]">
@@ -347,10 +381,10 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
       </aside>
 
       {/* Form panel */}
-      <main className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
+      <main className="relative z-10 flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
         <div className="w-full max-w-[420px] flex flex-col gap-7">
           <div className="flex items-center justify-between lg:hidden">
-            <button type="button" onClick={() => onNavigate('home')} className="font-['Syncopate'] font-bold tracking-[0.34em] text-[14px]">PARADISE</button>
+            <button type="button" {...holdProps} className="font-['Syncopate'] font-bold tracking-[0.34em] text-[14px] select-none">PARADISE</button>
           </div>
 
           {step.name !== 'start' && step.name !== 'profile' ? (
@@ -444,6 +478,10 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
                   </div>
                 </form>
               )}
+
+              <div className="flex items-center justify-center gap-2 pt-1 text-[14px] text-[var(--text-secondary)]">
+                Owner or staff? <LinkButton onClick={openStaff}>Sign in here</LinkButton>
+              </div>
             </>
           )}
 
@@ -453,7 +491,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
               <OtpCode value={code} status={codeStatus} autoFocus onChange={(v) => { setCode(v); setError(null); if (v.length === 6 && !busy) void verifyLoginCode(v); }} />
               <PrimaryButton busy={busy} disabled={code.length !== 6}>Verify and continue</PrimaryButton>
               {ResendRow}
-              <DevHint />
+              <DevHint challenge={step.challenge} />
             </form>
           )}
 
@@ -490,7 +528,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
               <OtpCode value={code} status={codeStatus} autoFocus onChange={(v) => { setCode(v); setError(null); if (v.length === 6 && !busy) void finishRegister(v); }} />
               <PrimaryButton busy={busy} disabled={code.length !== 6}>Create account</PrimaryButton>
               {ResendRow}
-              <DevHint />
+              <DevHint challenge={step.challenge} />
             </form>
           )}
 
@@ -513,7 +551,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
               </Field>
               <PrimaryButton busy={busy} disabled={code.length !== 6 || password.length < 8}>Change password</PrimaryButton>
               {ResendRow}
-              <DevHint />
+              <DevHint challenge={step.challenge} />
             </form>
           )}
 

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { errorMessage } from '@/api/client';
 import { useUploadDocument } from '@/api/hooks';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { DOC_LABEL } from '@/lib/status';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
@@ -47,7 +47,6 @@ export function DocumentTile({ type, doc }: { type: DocumentType; doc?: UserDocu
   const [preview, setPreview] = useState<string | null>(null);
 
   const start = () => {
-    haptic.tap();
     Alert.alert(DOC_LABEL[type], 'Make sure all four corners are visible and the text is readable.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Choose photo', onPress: () => void run('library') },
@@ -62,11 +61,11 @@ export function DocumentTile({ type, doc }: { type: DocumentType; doc?: UserDocu
       const ready = await prepare(uri);
       setPreview(ready);
       await upload.mutateAsync({ type, uri: ready });
-      haptic.success();
+      interact('documentUploaded');
       toast('Document uploaded', 'success');
     } catch (err) {
       setPreview(null);
-      haptic.error();
+      interact('actionFailed');
       toast(errorMessage(err), 'error');
     }
   };

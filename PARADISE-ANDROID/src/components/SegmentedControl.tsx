@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { spring } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius } from '@/theme/tokens';
@@ -41,7 +41,7 @@ export function SegmentedControl<K extends string>({ options, value, onChange }:
             accessibilityState={{ selected: on }}
             onPress={() => {
               if (on) return;
-              haptic.tap();
+              interact('optionSelect');
               onChange(o.key);
             }}
             style={styles.item}

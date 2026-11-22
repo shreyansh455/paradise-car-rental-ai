@@ -14,7 +14,9 @@ import { api } from '@/api/client';
  */
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+  // A notification arriving while the app is open: no system banner on top of the app; the app's own banner shows it
+  // (NotificationBanner, with one soft tick). It still goes into the phone's notification list.
+  handleNotification: async () => ({ shouldShowBanner: false, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
 });
 
 let registeredToken: string | null = null;
@@ -24,8 +26,13 @@ async function ensureChannel() {
   await Notifications.setNotificationChannelAsync('bookings', {
     name: 'Bookings and payments',
     description: 'Approval, payment, pickup reminders and refunds',
+    // HIGH: shows as a banner at the top of the screen (heads-up) and on the lock screen, with sound and vibration.
     importance: AndroidImportance.HIGH,
+    vibrationPattern: [0, 180, 120, 180],
+    enableVibrate: true,
+    enableLights: true,
     lightColor: '#F59E0B',
+    showBadge: true,
   });
 }
 
@@ -59,7 +66,7 @@ export async function unregisterPush(): Promise<void> {
   await api.del('/v1/me/devices', { token }).catch(() => undefined);
 }
 
-const SAFE_LINK = /^\/(booking|staff\/booking)\/[0-9a-f-]{36}$|^\/(notifications|trips)$/;
+export const SAFE_LINK = /^\/(booking|staff\/booking)\/[0-9a-f-]{36}$|^\/(notifications|trips)$/;
 
 /** Opens the screen a tapped notification points to. Only known in-app paths are followed. */
 export function useNotificationLinks(enabled: boolean) {

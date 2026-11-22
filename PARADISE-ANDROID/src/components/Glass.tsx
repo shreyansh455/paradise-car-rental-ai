@@ -26,11 +26,14 @@ const TargetContext = createContext<GlassTargetRef | null>(null);
 export const REAL_BLUR = Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 31);
 
 /**
- * `blur="always"`: also a real blur source on Android 11 and older, for one small glass surface (the tab bar).
- * Blurring a bar-sized strip is cheap there; it was full-width headers and sheets that made scrolling stutter.
+ * `blur="always"` (the tab bar) used to force a real blur on Android 11 and older too. Measured on the Pixel 4a it is
+ * not cheap there: the blur library redraws the whole screen behind the bar in software whenever anything on it moves
+ * (the background film, the gold beam), so Home ran at 25+ ms a frame (100 % janky). Now only cheap blur is real
+ * (iOS, Android 12+); on older Android the bar is a translucent frosted tint with the same sheen and rim.
  */
 export function GlassTarget({ targetRef, children, style, blur = 'auto' }: { targetRef: GlassTargetRef; children: ReactNode; style?: StyleProp<ViewStyle>; blur?: 'auto' | 'always' }) {
-  if (!REAL_BLUR && blur !== 'always') {
+  void blur;
+  if (!REAL_BLUR) {
     return (
       <View ref={targetRef} style={[{ flex: 1 }, style]} collapsable={false}>
         {children}
@@ -72,8 +75,10 @@ export function Glass({ children, style, radius = 28, intensity = 60, target, cl
   const blurTarget = target ?? scoped ?? undefined;
   const dark = c.scheme === 'dark';
   // With no blur behind it (Android without a target), use a denser tint so text stays readable.
-  const canBlur = (REAL_BLUR || (blur === 'always' && Platform.OS === 'android')) && (Platform.OS === 'ios' || Boolean(blurTarget));
-  const tint = tintColor && canBlur ? tintColor : clear ? (dark ? 'rgba(18,18,22,0.28)' : 'rgba(255,255,255,0.30)') : canBlur ? (dark ? 'rgba(20,20,24,0.4)' : 'rgba(255,255,255,0.55)') : c.glass;
+  const canBlur = REAL_BLUR && (Platform.OS === 'ios' || Boolean(blurTarget));
+  // No blur (older Android): the tab bar keeps a see-through frosted tint; other glass gets the dense readable tint.
+  const frosted = blur === 'always' ? (dark ? 'rgba(16,16,20,0.86)' : 'rgba(252,250,246,0.9)') : c.glass;
+  const tint = tintColor && canBlur ? tintColor : clear ? (dark ? 'rgba(18,18,22,0.28)' : 'rgba(255,255,255,0.30)') : canBlur ? (dark ? 'rgba(20,20,24,0.4)' : 'rgba(255,255,255,0.55)') : frosted;
 
   return (
     <View style={[{ borderRadius: radius, overflow: 'hidden' }, style]}>

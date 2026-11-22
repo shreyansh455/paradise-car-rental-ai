@@ -27,7 +27,7 @@ export function FleetCard({ u }: { u: FleetUnit }) {
           ? `Next: ${u.nextBooking.customerName} · ${new Date(u.nextBooking.pickupAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
           : 'No upcoming booking';
   return (
-    <GoldBeam hover className="beam-fill">
+    <GoldBeam hover className="beam-fill fx-lift">
     <Card className={`fleet-card ${u.state === 'OVERDUE' ? 'card-alert' : ''}`} onClick={() => navigate(`/car/${u.unitId}`)}>
       <div className="fleet-media">
         <CarThumb src={u.imageUrl} alt={u.name} className="thumb-hero" />

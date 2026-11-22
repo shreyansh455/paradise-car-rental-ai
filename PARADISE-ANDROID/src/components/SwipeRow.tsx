@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import { Text } from './Text';
@@ -34,7 +34,7 @@ function Action({ a, i, count, progress, close }: { a: SwipeAction; i: number; c
         accessibilityRole="button"
         accessibilityLabel={a.label}
         onPress={() => {
-          haptic.tap();
+          interact('cardOpen');
           close();
           a.onPress();
         }}
@@ -59,7 +59,7 @@ export function SwipeRow({ children, actions }: { children: ReactNode; actions: 
       friction={1.6}
       rightThreshold={ACTION_W * 0.6}
       overshootRight={false}
-      onSwipeableWillOpen={() => haptic.tap()}
+      onSwipeableWillOpen={() => interact('optionSelect')}
       renderRightActions={(progress: SharedValue<number>, _t: SharedValue<number>, methods: SwipeableMethods) => (
         <View style={styles.actions}>
           {actions.map((a, i) => (

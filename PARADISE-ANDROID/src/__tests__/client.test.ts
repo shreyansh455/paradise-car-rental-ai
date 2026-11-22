@@ -13,6 +13,22 @@ const rejection = (request: Promise<unknown>) =>
     (e: unknown) => e as ApiError,
   );
 
+describe('API client: sleeping server', () => {
+  it('first wakes the server with one shared /health call, then sends requests normally', async () => {
+    setTokenProvider({ getAccessToken: () => null, needsToken: () => false, refreshAccessToken: async () => null });
+    global.fetch = jest.fn(async (url: string) => {
+      if (url.endsWith('/health')) await new Promise((r) => setTimeout(r, 30)); // waking up
+      return json(200, { ok: true });
+    }) as jest.Mock;
+    await Promise.all([api.get('/v1/home', { auth: false }), api.get('/v1/vehicles', { auth: false })]);
+    await api.get('/v1/config', { auth: false });
+    const urls = (global.fetch as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(urls[0]).toBe('https://api.test/health');
+    expect(urls.filter((u) => u.endsWith('/health'))).toHaveLength(1);
+    expect(urls.slice(1)).toEqual(expect.arrayContaining(['https://api.test/v1/home', 'https://api.test/v1/vehicles', 'https://api.test/v1/config']));
+  });
+});
+
 describe('API client', () => {
   let token = 'expired';
   let refreshes = 0;
@@ -39,7 +55,7 @@ describe('API client', () => {
     }) as jest.Mock;
     await expect(api.get('/v1/me')).resolves.toEqual({ ok: true });
     expect(refreshes).toBe(1);
-    expect((global.fetch as jest.Mock).mock.calls[0][0]).toBe('https://api.test/v1/me');
+    expect((global.fetch as jest.Mock).mock.calls.map((c) => c[0])).toContain('https://api.test/v1/me');
   });
 
   it('turns API error bodies into typed errors with field messages', async () => {

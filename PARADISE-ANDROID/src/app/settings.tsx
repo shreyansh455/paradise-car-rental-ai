@@ -11,13 +11,16 @@ import { Card, Chip, Divider, ListRow, SectionHeader } from '@/components/Surfac
 import { Text } from '@/components/Text';
 import { authenticate, biometricAvailable } from '@/lib/biometric';
 import { registerForPush, unregisterPush, type PushStatus } from '@/lib/push';
+import { interact } from '@/lib/feedback';
 import { usePrefs } from '@/store/prefs';
+import { useReducedMotion } from 'react-native-reanimated';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 
 export default function Settings() {
   const c = useTheme();
-  const { theme, setTheme, biometricLock, setBiometricLock } = usePrefs();
+  const { theme, setTheme, biometricLock, setBiometricLock, hapticsEnabled, setHapticsEnabled, reduceMotion, setReduceMotion } = usePrefs();
+  const systemReduce = useReducedMotion();
   const [canBio, setCanBio] = useState(false);
   const [push, setPush] = useState<PushStatus | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -28,6 +31,17 @@ export default function Settings() {
     void biometricAvailable().then(setCanBio);
     void registerForPush(false).then(setPush);
   }, []);
+
+  const toggleHaptics = (on: boolean) => {
+    setHapticsEnabled(on);
+    if (on) interact('toggleOn'); // felt only when turning it on
+  };
+  // A short sample of the feedback ladder: selection, success, then the payment cue.
+  const tryHaptics = () => {
+    interact('citySelect');
+    setTimeout(() => interact('saved'), 450);
+    setTimeout(() => interact('paymentSuccess'), 1000);
+  };
 
   const toggleBio = async (on: boolean) => {
     if (on && !(await authenticate('Confirm to turn on fingerprint unlock'))) return;
@@ -63,6 +77,42 @@ export default function Settings() {
         {(['system', 'dark', 'light'] as const).map((t) => (
           <Chip key={t} label={t === 'system' ? 'Automatic' : t === 'dark' ? 'Dark' : 'Light'} icon={t === 'dark' ? 'moon-outline' : t === 'light' ? 'sunny-outline' : 'phone-portrait-outline'} selected={theme === t} onPress={() => setTheme(t)} />
         ))}
+      </View>
+
+      <SectionHeader title="Interaction & haptics" />
+      <Card padded={false}>
+        <ListRow
+          icon="pulse-outline"
+          title="Haptic feedback"
+          subtitle={hapticsEnabled ? 'A light touch for choices, confirmations and payments' : 'Off: the app will not vibrate'}
+          trailing={<Switch value={hapticsEnabled} onValueChange={toggleHaptics} trackColor={{ true: c.accent, false: c.border }} thumbColor="#fff" accessibilityLabel="Haptic feedback" />}
+        />
+        {hapticsEnabled ? (
+          <>
+            <Divider inset={56} />
+            <ListRow icon="hand-left-outline" title="Feel it" subtitle="Selection, success and payment, one after another" onPress={tryHaptics} />
+          </>
+        ) : null}
+      </Card>
+      <View style={{ gap: space.sm }}>
+        <Text variant="label" tone="secondary">
+          Motion
+        </Text>
+        <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
+          {(
+            [
+              ['off', 'Full motion', 'sparkles-outline'],
+              ['system', 'Follow phone', 'phone-portrait-outline'],
+              ['on', 'Reduce motion', 'remove-circle-outline'],
+            ] as const
+          ).map(([v, label, icon]) => (
+            <Chip key={v} label={label} icon={icon} selected={reduceMotion === v} onPress={() => setReduceMotion(v)} />
+          ))}
+        </View>
+        <Text variant="caption" tone="tertiary">
+          {reduceMotion === 'system' ? `Your phone ${systemReduce ? 'removes' : 'keeps'} animations, so Paradise does too. ` : ''}
+          {"Android's own Touch feedback and Vibration settings always apply. Paradise has no sound effects of its own; tap sounds follow Android's Touch sounds setting."}
+        </Text>
       </View>
 
       <SectionHeader title="Security" />

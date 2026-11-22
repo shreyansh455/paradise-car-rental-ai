@@ -7,7 +7,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { rupees } from '@/lib/format';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius, space } from '@/theme/tokens';
+import { lift, radius, space } from '@/theme/tokens';
 import type { VehicleSummary } from '@shared/api-types';
 import { PressableScale } from './PressableScale';
 import { Pill } from './Surface';
@@ -36,15 +36,16 @@ export const VehicleCard = memo(function VehicleCard({ v, onPress }: { v: Vehicl
       accessibilityLabel={`${v.brand} ${v.name}, ${rupees(v.basePricePaise)} per day`}
       onPress={open}
       scaleTo={0.975}
+      glow
       dimTo={0.96}
-      style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}
+      style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }, lift(c.scheme)]}
     >
       <View style={[styles.photo, { backgroundColor: c.surfaceSunken }]}>
         <Image source={v.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" recyclingKey={v.id} accessibilityIgnoresInvertColors />
         <LinearGradient colors={['transparent', 'rgba(0,0,0,0.55)']} style={StyleSheet.absoluteFill} />
         <View style={styles.photoTags}>
-          <Pill label={v.category} tone="neutral" />
-          {v.availableForDates === false ? <Pill label="Booked for your dates" tone="danger" /> : v.availableForDates ? <Pill label="Available" tone="success" icon="checkmark" /> : null}
+          <Pill label={v.category} tone="neutral" onPhoto />
+          {v.availableForDates === false ? <Pill label="Booked for your dates" tone="danger" onPhoto /> : v.availableForDates ? <Pill label="Available" tone="success" icon="checkmark" onPhoto /> : null}
         </View>
       </View>
       <View style={styles.body}>
@@ -97,6 +98,7 @@ export const VehicleTile = memo(function VehicleTile({ v, width = 260, progress 
       accessibilityLabel={`${v.brand} ${v.name}, ${rupees(v.basePricePaise)} per day`}
       onPress={() => router.push({ pathname: '/vehicle/[id]', params: { id: v.id } })}
       scaleTo={0.96}
+      glow
       style={[
         styles.tile,
         {
@@ -134,7 +136,7 @@ export const VehicleTile = memo(function VehicleTile({ v, width = 260, progress 
 export function VehicleCardSkeleton() {
   const c = useTheme();
   return (
-    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
+    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }, lift(c.scheme)]}>
       <Skeleton height={190} rounded={0} />
       <View style={[styles.body, { gap: space.lg }]}>
         <View style={{ flex: 1, gap: 8 }}>

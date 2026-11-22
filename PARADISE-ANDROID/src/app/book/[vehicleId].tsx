@@ -2,12 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { ApiError, errorMessage } from '@/api/client';
 import { useConfig, useCreateBooking, useDocuments, useQuote, useVehicle } from '@/api/hooks';
 import { useSession } from '@/auth/session';
 import { Button } from '@/components/Button';
+import { LoadingSuccessButton } from '@/components/LoadingSuccessButton';
+import { StepProgress } from '@/components/StepProgress';
 import { Checkbox } from '@/components/Checkbox';
 import { DateTimeField } from '@/components/DateTimeField';
 import { DocumentTile } from '@/components/DocumentTile';
@@ -18,7 +20,7 @@ import { Screen } from '@/components/Screen';
 import { Card, Chip, Pill } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { cityName, dateTime, plural } from '@/lib/format';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { registerForPush } from '@/lib/push';
 import { usePrefs } from '@/store/prefs';
 import { defaultTrip, useSearch } from '@/store/search';
@@ -85,12 +87,15 @@ export default function Book() {
   };
 
   const next = () => {
-    if (step === 1 && !validateDriver()) return haptic.warning();
+    if (step === 1 && !validateDriver()) return interact('formInvalid');
     setStep((s) => Math.min(STEPS.length - 1, s + 1));
   };
 
-  const submit = async () => {
-    if (!quote) return;
+  // Sends the request; the button shows the spinner meanwhile and turns into a green "Request sent" pill on success.
+  const createdId = useRef<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const submit = async (): Promise<boolean> => {
+    if (!quote) return false;
     try {
       const b = await create.mutateAsync({
         quoteId: quote.id,
@@ -98,43 +103,40 @@ export default function Book() {
         acceptTerms: true,
         customer: { name: form.name.trim(), phone: form.phone, email: form.email.trim() || null, address: form.address.trim(), emergencyContact: form.emergencyContact },
       });
-      haptic.success();
-      search.setTrip(null, null);
-      void registerForPush(true); // ask now: the customer wants to hear when the booking is approved
-      router.replace({ pathname: '/booking/[id]', params: { id: b.id, created: '1' } });
+      createdId.current = b.id;
+      setSent(true); // every step turns gold while the button shows "Request sent"
+      return true;
     } catch (err) {
-      haptic.error();
       if (err instanceof ApiError && err.code === 'QUOTE_EXPIRED') {
         requote();
         toast('Your price was refreshed. Please review it and submit again.', 'info');
-        return;
+        return false;
       }
       if (err instanceof ApiError && err.code === 'DOCUMENTS_MISSING') setStep(2);
       if (err instanceof ApiError && (err.code === 'NOT_AVAILABLE' || err.code.startsWith('PICKUP') || err.code.startsWith('TRIP'))) setStep(0);
       toast(errorMessage(err), 'error');
+      return false;
     }
+  };
+  // After the success pill has shown: open the new booking.
+  const openCreated = () => {
+    if (!createdId.current) return;
+    search.setTrip(null, null);
+    void registerForPush(true); // ask now: the customer wants to hear when the booking is approved
+    router.replace({ pathname: '/booking/[id]', params: { id: createdId.current, created: '1' } });
   };
 
   const footer = (() => {
     if (step === 0) return <Button label="Continue" iconRight="arrow-forward" onPress={next} disabled={!quote?.available || quoteM.isPending} loading={quoteM.isPending} />;
     if (step === 1) return <Button label="Continue" iconRight="arrow-forward" onPress={next} />;
     if (step === 2) return <Button label={docsReady ? 'Continue' : 'Upload all documents to continue'} iconRight={docsReady ? 'arrow-forward' : undefined} onPress={next} disabled={!docsReady} />;
-    return <Button label="Submit booking request" icon="send" onPress={submit} loading={create.isPending} disabled={!Object.values(agree).every(Boolean) || !quote?.available} />;
+    return <LoadingSuccessButton label="Submit booking request" doneLabel="Request sent" icon="send" successFeedback="bookingSubmitted" onPress={submit} onDone={openCreated} disabled={!Object.values(agree).every(Boolean) || !quote?.available} />;
   })();
 
   const v = vehicle.data;
   return (
     <Screen back title="Book your car" subtitle={v ? `${v.brand} ${v.name}` : undefined} footer={footer}>
-      <View style={styles.steps} accessibilityLabel={`Step ${step + 1} of 4: ${STEPS[step]}`}>
-        {STEPS.map((s, i) => (
-          <View key={s} style={{ flex: 1, gap: 6 }}>
-            <View style={[styles.bar, { backgroundColor: i <= step ? c.accent : c.border }]} />
-            <Text variant="caption" tone={i === step ? 'primary' : 'tertiary'} weight={i === step ? 'bold' : 'medium'} onPress={() => i < step && setStep(i)}>
-              {s}
-            </Text>
-          </View>
-        ))}
-      </View>
+      <StepProgress steps={STEPS} current={step} complete={sent} onStepPress={setStep} />
 
       {step === 0 && (
         <Animated.View entering={FadeIn} style={{ gap: space.lg }}>
@@ -261,8 +263,3 @@ export default function Book() {
     </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  steps: { flexDirection: 'row', gap: space.sm },
-  bar: { height: 4, borderRadius: 2 },
-});

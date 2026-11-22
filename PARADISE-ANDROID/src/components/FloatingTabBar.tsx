@@ -6,7 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { easeOut, spring } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
@@ -231,7 +231,7 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
                       canPreventDefault: true,
                     });
                     if (!focused && !event.defaultPrevented) {
-                      haptic.tap();
+                      interact('tabSwitch');
                       navigateToTab(route.key);
                     }
                   }}

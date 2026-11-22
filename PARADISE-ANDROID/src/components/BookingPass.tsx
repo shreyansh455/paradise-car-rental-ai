@@ -5,7 +5,8 @@ import { useIsFocused } from 'expo-router';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, useFrameCallback, useReducedMotion, useSharedValue } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useFrameCallback, useSharedValue } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/accessibility';
 import { cityName } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -34,7 +35,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 
 export function BookingPass({ b, cities, width }: { b: Booking; cities?: City[]; width: number }) {
   const c = useTheme();
   const focused = useIsFocused();
-  const reduce = useReducedMotion();
+  const reduce = useReduceMotion();
   const W = width;
   const H = Math.round((W * 356) / 264); // the original card's proportions
 

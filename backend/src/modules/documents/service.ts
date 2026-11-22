@@ -1,5 +1,5 @@
 import { one, query, type Db } from '../../db/pool.ts';
-import { badRequest } from '../../lib/errors.ts';
+import { badRequest, conflict } from '../../lib/errors.ts';
 import { sha256Hex } from '../../lib/security.ts';
 import { putDocument, removeDocument } from '../../integrations/storage.ts';
 import type { DocumentType, UserDocument } from '../../../../shared/api-types.ts';
@@ -50,14 +50,20 @@ export async function currentDocuments(db: Db, userId: string): Promise<Document
 }
 
 /** Encrypts and stores a new document, superseding the previous one of the same type. */
-export async function storeDocument(db: Db, userId: string, type: DocumentType, bytes: Buffer): Promise<DocumentRow> {
+/** `byStaff`: counter staff, who check the originals in person, may replace a verified document at any time. */
+export async function storeDocument(db: Db, userId: string, type: DocumentType, bytes: Buffer, opts: { byStaff?: boolean } = {}): Promise<DocumentRow> {
   if (bytes.length > MAX_DOCUMENT_BYTES) throw badRequest('FILE_TOO_LARGE', 'The photo is larger than 5 MB.');
   const mime = sniffImage(bytes);
   if (!mime) throw badRequest('UNSUPPORTED_FILE', 'Upload a JPEG, PNG or WebP photo.');
 
   const key = await putDocument(bytes);
   try {
-    const previous = await one<{ id: string; storage_key: string }>(db, `SELECT id, storage_key FROM documents WHERE user_id = $1 AND type = $2 AND status IN ('PENDING','VERIFIED') FOR UPDATE`, [userId, type]);
+    const previous = await one<{ id: string; storage_key: string; status: string }>(db, `SELECT id, storage_key, status FROM documents WHERE user_id = $1 AND type = $2 AND status IN ('PENDING','VERIFIED') FOR UPDATE`, [userId, type]);
+    // A verified document is what staff checked for an approved, paid or running booking: it cannot be swapped then.
+    if (previous?.status === 'VERIFIED' && !opts.byStaff) {
+      const live = await one<{ n: number }>(db, `SELECT count(*)::int AS n FROM bookings WHERE user_id = $1 AND status IN ('APPROVED', 'CONFIRMED', 'ON_RENT')`, [userId]);
+      if ((live?.n ?? 0) > 0) throw conflict('DOCUMENT_IN_USE', 'This verified document is in use for a current booking. You can replace it after the trip.');
+    }
     if (previous) await db.query(`UPDATE documents SET status = 'SUPERSEDED' WHERE id = $1`, [previous.id]);
     const row = await one<DocumentRow>(
       db,

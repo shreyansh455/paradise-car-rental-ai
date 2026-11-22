@@ -3,7 +3,7 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { istParts, istToDate, shortDate, time } from '@/lib/format';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import { Button } from './Button';
@@ -35,7 +35,6 @@ export function DateTimeField({ label, value, onChange, minimumDate, maximumDate
   const [draft, setDraft] = useState<Date>(value ?? minimumDate ?? new Date());
 
   const open = () => {
-    haptic.tap();
     const start = value ?? minimumDate ?? new Date();
     if (Platform.OS === 'android') {
       DateTimePickerAndroid.open({
@@ -52,6 +51,7 @@ export function DateTimeField({ label, value, onChange, minimumDate, maximumDate
             onChange: (e2, pickedTime) => {
               if (e2.type !== 'set' || !pickedTime) return;
               const merged = new Date(pickedDate.getFullYear(), pickedDate.getMonth(), pickedDate.getDate(), pickedTime.getHours(), Math.round(pickedTime.getMinutes() / 15) * 15);
+              interact('dateSet');
               onChange(fromPickerValue(merged));
             },
           });

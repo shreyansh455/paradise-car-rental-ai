@@ -103,11 +103,14 @@ export async function rotateSession(refreshToken: string): Promise<{ userId: str
 
 /** Signs out one device: revokes the family the refresh token belongs to. */
 export async function revokeByRefreshToken(refreshToken: string): Promise<void> {
-  await pool.query(
-    `UPDATE sessions SET revoked_at = now(), revoke_reason = 'logout'
-      WHERE family_id = (SELECT family_id FROM sessions WHERE refresh_token_hash = $1) AND revoked_at IS NULL`,
-    [sha256Hex(refreshToken)],
-  );
+  await tx(async (db) => {
+    // Lock the presented session first: a refresh rotating it at this moment finishes (and commits its new session)
+    // before we continue, and the family UPDATE below, a new statement, then sees and revokes that new session too.
+    // (A single UPDATE could miss it and leave the signed-out browser able to sign back in on reload.)
+    const row = await one<{ family_id: string }>(db, 'SELECT family_id FROM sessions WHERE refresh_token_hash = $1 FOR UPDATE', [sha256Hex(refreshToken)]);
+    if (!row) return;
+    await db.query(`UPDATE sessions SET revoked_at = now(), revoke_reason = 'logout' WHERE family_id = $1 AND revoked_at IS NULL`, [row.family_id]);
+  });
 }
 
 export async function revokeAllForUser(db: Db, userId: string, reason: string): Promise<void> {

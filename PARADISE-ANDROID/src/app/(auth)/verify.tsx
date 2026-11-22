@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { api, errorMessage } from '@/api/client';
@@ -16,7 +16,9 @@ import type { AuthResponse, OtpChallenge, OtpPurpose } from '@shared/api-types';
 type Mode = 'login' | 'register';
 
 export default function Verify() {
-  const p = useLocalSearchParams<{ mode: Mode; challengeId: string; destination: string; raw: string; resendAt: string; devCode?: string }>();
+  // From memory only (see PendingCode): nothing here comes from the link that opened the screen.
+  const pending = useAuthFlow((s) => s.code);
+  const p = pending ?? { mode: 'login' as Mode, challengeId: '', destination: '', raw: '', resendAt: new Date().toISOString(), devCode: undefined };
   const [challengeId, setChallengeId] = useState(p.challengeId);
   const [resendAt, setResendAt] = useState(new Date(p.resendAt).getTime());
   // Development only: the API returns the code only while SMS is not set up (config.devSignIn, which production
@@ -49,9 +51,9 @@ export default function Verify() {
         res = await api.post<AuthResponse>('/v1/auth/otp/verify', { challengeId, code: value, device: deviceInfo() }, { auth: false });
       }
       // Let the boxes turn into the green "Verified" pill before the next screen takes over.
+      // The boxes merge, turn green, draw their tick and ripple; the code field gives the "verified" double pulse.
       setVerified(true);
-      haptic.success();
-      await new Promise((r) => setTimeout(r, 750));
+      await new Promise((r) => setTimeout(r, 1500));
       await completeSignIn(res);
       finishSignIn(res.isNewUser && p.mode === 'login');
     } catch (err) {
@@ -81,8 +83,11 @@ export default function Verify() {
     }
   };
 
+  // Opened without a code started in this app (e.g. by a link): back to sign-in.
+  if (!pending) return <Redirect href="/sign-in" />;
+
   return (
-    <Screen narrow back footer={<Button label={p.mode === 'register' ? 'Create account' : 'Verify and continue'} onPress={() => submit()} loading={loading} disabled={code.length !== 6} />}>
+    <Screen backdrop narrow back footer={<Button label={p.mode === 'register' ? 'Create account' : 'Verify and continue'} onPress={() => submit()} loading={loading} disabled={code.length !== 6} />}>
       <AuthHero
         title="Enter the code"
         subtitle={

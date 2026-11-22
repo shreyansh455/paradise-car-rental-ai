@@ -1,17 +1,51 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BarChart3, CarFront, Gauge, LogOut, Moon, ReceiptText, Sun, Wrench } from 'lucide-react';
 import type { User } from '../../../shared/api-types';
 import { onSession, restoreSession, signOut } from './api';
 import { navigate, useRoute } from './lib';
-import { Toasts } from './ui';
+import { Skeleton, Toasts } from './ui';
+import { NotificationBanner } from './NotificationBanner';
+import DriveBackdrop from '../shared/DriveBackdrop';
 import { ChangePassword, SignIn } from './pages/SignIn';
-import { Dashboard } from './pages/Dashboard';
-import { Fleet } from './pages/Fleet';
-import { CarProfile } from './pages/Car';
-import { Bookings } from './pages/Bookings';
-import { Services } from './pages/Services';
-import { Analytics } from './pages/Analytics';
-import { AssistantLauncher, AssistantPage } from './assistant/Assistant';
+
+// The sign-in screen loads alone; the console's pages (charts, the assistant...) are their own chunks, fetched right
+// after sign-in while the browser is idle, or at once when a page is opened first.
+const load = {
+  dashboard: () => import('./pages/Dashboard'),
+  fleet: () => import('./pages/Fleet'),
+  car: () => import('./pages/Car'),
+  bookings: () => import('./pages/Bookings'),
+  services: () => import('./pages/Services'),
+  analytics: () => import('./pages/Analytics'),
+  assistant: () => import('./assistant/Assistant'),
+};
+const Dashboard = lazy(() => load.dashboard().then((m) => ({ default: m.Dashboard })));
+const Fleet = lazy(() => load.fleet().then((m) => ({ default: m.Fleet })));
+const CarProfile = lazy(() => load.car().then((m) => ({ default: m.CarProfile })));
+const Bookings = lazy(() => load.bookings().then((m) => ({ default: m.Bookings })));
+const Services = lazy(() => load.services().then((m) => ({ default: m.Services })));
+const Analytics = lazy(() => load.analytics().then((m) => ({ default: m.Analytics })));
+const AssistantPage = lazy(() => load.assistant().then((m) => ({ default: m.AssistantPage })));
+const AssistantLauncher = lazy(() => load.assistant().then((m) => ({ default: m.AssistantLauncher })));
+function prefetchConsole() {
+  const all = () => Object.values(load).forEach((l) => void l().catch(() => undefined));
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (idle) idle(all, { timeout: 2000 });
+  else window.setTimeout(all, 800);
+}
+
+/** While a page's code arrives (normally prefetched already): the page's shape, not a blank. */
+const PageLoading = () => (
+  <div className="page" aria-busy="true">
+    <Skeleton h={44} className="skel-title" />
+    <div className="grid-4">
+      {[0, 1, 2, 3].map((i) => (
+        <Skeleton key={i} h={96} />
+      ))}
+    </div>
+    <Skeleton h={320} />
+  </div>
+);
 
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'paradise_admin_theme';
@@ -69,6 +103,14 @@ export default function App() {
       </div>
     );
   }
+  return <Console user={user} notice={notice} theme={theme} toggleTheme={toggleTheme} route={route} />;
+}
+
+function Console({ user, notice, theme, toggleTheme, route }: { user: User | null; notice?: string; theme: Theme; toggleTheme: () => void; route: string }) {
+  const staff = Boolean(user && user.role !== 'CUSTOMER' && !user.mustChangePassword);
+  useEffect(() => {
+    if (staff) prefetchConsole();
+  }, [staff]);
   if (!user || user.role === 'CUSTOMER') return <SignIn notice={notice} />;
   if (user.mustChangePassword) return <ChangePassword onDone={() => void restoreSession()} />;
 
@@ -98,7 +140,9 @@ export default function App() {
   const unitId = section === 'car' ? param : undefined;
 
   return (
-    <div className="shell">
+    <div className="shell has-film">
+      {/* The fleet film behind the glass panels (same level as the panel's ambient light). */}
+      <DriveBackdrop bgVar="--bg" zIndex={-1} strength={0.85} />
       <aside className="sidebar glass">
         <div className="side-brand" onClick={() => navigate('/')}>
           <div className="brand-mark"><img src="/brand/monogram-192.png" alt="" /></div>
@@ -149,7 +193,7 @@ export default function App() {
       </header>
 
       <main className="main" key={section ?? 'home'}>
-        {page}
+        <Suspense fallback={<PageLoading />}>{page}</Suspense>
       </main>
 
       <nav className="tabbar glass">
@@ -161,7 +205,12 @@ export default function App() {
         ))}
       </nav>
 
-      {section !== 'assistant' ? <AssistantLauncher unitId={unitId} /> : null}
+      {section !== 'assistant' ? (
+        <Suspense fallback={null}>
+          <AssistantLauncher unitId={unitId} />
+        </Suspense>
+      ) : null}
+      <NotificationBanner />
       <Toasts />
     </div>
   );

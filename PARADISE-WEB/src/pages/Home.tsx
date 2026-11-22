@@ -2,11 +2,14 @@
 import React, { useState, useEffect, memo } from 'react';
 import { GoldBeam } from '../shared/GoldBeam';
 import { Calendar, MapPin, ArrowRight, Zap, ChevronRight, Search, Activity, Shield, Sparkles, Globe, Radar, Smartphone, ShieldCheck, Gauge, Gift, Users, CreditCard, Car } from 'lucide-react';
-import { CITIES, MOCK_CARS } from '../constants';
-import { City } from '../types';
+import type { City as ApiCity, VehicleSummary } from '../../../shared/api-types';
+import { getConfig, listVehiclesPage } from '../services/rental';
+import { fromIstKeys, istDateKey, rupees } from '../shared/format';
+import { fadeIn } from '../shared/motion';
 
 interface HomeProps {
-  onSearch: (city: City, pickup: string, drop: string) => void;
+  /** City code and, when a date was chosen, the pickup time (10:00 India time on that date). */
+  onSearch: (city: string, pickupAt?: Date) => void;
   onViewCar: (id: string) => void;
   onNavigate: (page: any) => void;
 }
@@ -28,39 +31,34 @@ const SectionDivider = () => (
 );
 
 const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
-  const [city, setCity] = useState<City>(CITIES[0]);
+  const [cities, setCities] = useState<ApiCity[]>([]);
+  const [city, setCity] = useState('');
   const [pickup, setPickup] = useState('');
+  const [featuredCars, setFeaturedCars] = useState<VehicleSummary[]>([]);
 
-  // Intersection Observer for scroll reveals
+  // Cities and the most booked cars come from the API.
   useEffect(() => {
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('active');
-        }
-      });
-    }, { threshold: 0.15 });
-
-    const elements = document.querySelectorAll('.reveal-on-scroll');
-    elements.forEach(el => observer.observe(el));
-    
-    return () => observer.disconnect();
+    getConfig()
+      .then((c) => {
+        setCities(c.cities);
+        setCity((v) => v || c.cities[0]?.code || '');
+      })
+      .catch(() => undefined);
+    listVehiclesPage({ sort: 'popular', limit: 2 })
+      .then((p) => setFeaturedCars(p.items))
+      .catch(() => undefined);
   }, []);
 
+  // Scroll reveals (.reveal-on-scroll, [data-reveal]) and pausing off-screen animations ([data-pause-offscreen]) are
+  // handled by the one shared observer in shared/motion.ts.
+
   const FEATURED_IMAGE = "https://lh3.googleusercontent.com/gps-cs/AOGcYQTOFkR3O_x8jd1FRvHctOmuJTq6aznRM7ipgXDFcXBfWDWd1SLY6mEPtXF1ISYho2vEM1K6tKSmXRHCZ--egFydMW2C8pTHAyjMChjeGtP_WrTE9xNG_Hje4I4D10xPLomffOxuxB9F6nM=w800";
-  const featuredCars = MOCK_CARS.slice(-2);
 
   return (
-    <div className="flex flex-col min-h-screen bg-[var(--bg-deep)]">
+    <div className="flex flex-col min-h-screen">
       {/* Hero Section */}
-      <section className="relative min-h-screen flex flex-col items-center justify-center overflow-hidden pt-44 md:pt-40 pb-20">
+      <section data-pause-offscreen className="relative min-h-screen flex flex-col items-center justify-center overflow-hidden pt-44 md:pt-40 pb-20">
         <div className="absolute inset-0 z-0">
-          <img 
-            src="https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?q=80&w=2000&auto=format&fit=crop" 
-            className="w-full h-full object-cover opacity-30 grayscale animate-slow-zoom" 
-            style={{ willChange: 'transform' }}
-            alt="Hero Background"
-          />
           <div className="absolute inset-0 bg-gradient-to-b from-[var(--bg-deep)]/80 via-[var(--bg-deep)]/50 to-[var(--bg-deep)]"></div>
           <div className="absolute inset-0 tactical-grid opacity-30"></div>
         </div>
@@ -109,7 +107,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                { icon: Globe, label: "Wide Network", val: "Across Cities", color: 'text-violet-400' },
                { icon: Shield, label: "Safe Booking", val: "Secure Payments", color: 'text-emerald-400' }
              ].map((item, i) => (
-               <div key={i} className="glass-slab p-8 rounded-[2.5rem] border-[var(--glass-border)] flex items-center gap-6 hover:border-amber-500/30 transition-all duration-500 bg-[var(--glass-card-bg)]">
+               <div key={i} className="fx-card fx-lift glass-slab p-8 rounded-[2.5rem] border-[var(--glass-border)] flex items-center gap-6 hover:border-amber-500/30 bg-[var(--glass-card-bg)]">
                   <div className={`p-4 rounded-2xl bg-[var(--surface-elevated)] ${item.color}`}>
                     <item.icon size={32} />
                   </div>
@@ -138,9 +136,9 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                    <select 
                     className="w-full bg-transparent border-none text-[var(--text-primary)] font-bold outline-none cursor-pointer text-xl appearance-none"
                     value={city}
-                    onChange={(e) => setCity(e.target.value as City)}
+                    onChange={(e) => setCity(e.target.value)}
                   >
-                    {CITIES.map(c => <option key={c} value={c} className="bg-[var(--bg-deep)] text-[var(--text-primary)]">{c}</option>)}
+                    {cities.map(c => <option key={c.code} value={c.code} className="bg-[var(--bg-deep)] text-[var(--text-primary)]">{c.name.toUpperCase()}</option>)}
                   </select>
                   <ChevronRight size={24} className="rotate-90 text-[var(--text-secondary)]" />
                 </div>
@@ -152,6 +150,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                    <Calendar className="text-amber-500 mr-4" size={28} />
                    <input 
                     type="date" 
+                    min={istDateKey(new Date())}
                     className="w-full bg-transparent border-none text-[var(--text-primary)] font-bold outline-none text-xl placeholder-[var(--text-tertiary)]"
                     value={pickup}
                     onChange={(e) => setPickup(e.target.value)}
@@ -160,8 +159,8 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
               </div>
 
               <button 
-                onClick={() => onSearch(city, pickup, '')}
-                className="bg-[var(--text-primary)] text-[var(--bg-deep)] h-[90px] w-full lg:w-auto px-16 rounded-3xl font-black text-base uppercase tracking-[0.2em] hover:bg-amber-500 hover:text-black hover:scale-105 transition-all shadow-2xl active:scale-95 flex items-center justify-center gap-4"
+                onClick={() => city && onSearch(city, fromIstKeys(pickup, '10:00') ?? undefined)}
+                className="fx-sheen relative overflow-hidden bg-[var(--text-primary)] text-[var(--bg-deep)] h-[90px] w-full lg:w-auto px-16 rounded-3xl font-black text-base uppercase tracking-[0.2em] hover:bg-amber-500 hover:text-black hover:scale-105 transition-all shadow-2xl active:scale-95 flex items-center justify-center gap-4"
               >
                 <Search size={28} /> FIND CARS
               </button>
@@ -172,7 +171,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
       </section>
 
       {/* Referral Rewards Section */}
-      <section className="py-32 px-6 relative reveal-on-scroll">
+      <section data-pause-offscreen className="py-32 px-6 relative reveal-on-scroll">
          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-amber-500/5 to-transparent pointer-events-none"></div>
          <div className="max-w-[1200px] mx-auto relative">
             <div className="text-center mb-24 space-y-8">
@@ -188,14 +187,14 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+            <div data-reveal className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
                {[
                   { count: '01', label: 'Friend', reward: '10% OFF', sub: 'Next Trip', icon: Users, color: 'text-[var(--text-tertiary)]' },
                   { count: '03', label: 'Friends', reward: '₹1500', sub: 'Wallet Credit', icon: CreditCard, color: 'text-violet-400' },
                   { count: '05', label: 'Friends', reward: 'HATCHBACK', sub: 'Free 1 Day Access', icon: Car, color: 'text-amber-500' },
                   { count: '10', label: 'Friends', reward: 'SUV CLASS', sub: 'Free 1 Day Access', icon: ShieldCheck, color: 'text-emerald-500' },
                ].map((tier, i) => (
-                  <div key={i} className="glass-slab p-10 rounded-[2.5rem] border-[var(--glass-border)] relative group hover:border-amber-500/30 transition-all duration-500 overflow-hidden bg-[var(--glass-card-bg)] shadow-lg">
+                  <div key={i} className="fx-card fx-lift glass-slab p-10 rounded-[2.5rem] border-[var(--glass-border)] relative group hover:border-amber-500/30 overflow-hidden bg-[var(--glass-card-bg)] shadow-lg">
                      <div className="absolute -right-10 -top-10 w-32 h-32 bg-[var(--surface-elevated)] rounded-full blur-3xl group-hover:bg-amber-500/20 transition-all"></div>
                      <div className="absolute top-8 right-8 opacity-40 group-hover:opacity-100 transition-opacity">
                         <tier.icon size={40} className={tier.color} />
@@ -222,7 +221,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                   </div>
                   <button 
                      onClick={() => onNavigate('dashboard')}
-                     className="bg-[var(--text-primary)] text-[var(--bg-deep)] px-10 py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] hover:bg-amber-500 hover:text-white transition-all shadow-xl hover:scale-105 active:scale-95"
+                     className="fx-sheen relative overflow-hidden bg-[var(--text-primary)] text-[var(--bg-deep)] px-10 py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] hover:bg-amber-500 hover:text-white transition-all shadow-xl hover:scale-105 active:scale-95"
                   >
                      Get Referral Code
                   </button>
@@ -232,7 +231,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
       </section>
 
       {/* How It Works Section */}
-      <section className="py-24 px-6 bg-[var(--surface-elevated)] relative reveal-on-scroll border-y border-[var(--glass-border)]">
+      <section data-pause-offscreen className="py-24 px-6 bg-[var(--surface-elevated)] relative reveal-on-scroll border-y border-[var(--glass-border)]">
          <div className="max-w-[1200px] mx-auto">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-32 items-center">
                <div className="space-y-16">
@@ -271,7 +270,10 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                      <div className="w-full h-full relative rounded-[3.5rem] overflow-hidden group">
                         <img 
                             src={FEATURED_IMAGE} 
-                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-[3s] ease-out will-change-transform" 
+                            loading="lazy"
+                            decoding="async"
+                            {...fadeIn}
+                            className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-[3s] ease-out" 
                             alt="Paradise Car Rental Featured Car"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-60"></div>
@@ -297,7 +299,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
       <SectionDivider />
 
       {/* Featured Cars */}
-      <section className="py-48 px-6 reveal-on-scroll">
+      <section data-pause-offscreen className="py-48 px-6 reveal-on-scroll">
         <div className="max-w-[1400px] mx-auto">
           <div className="flex flex-col md:flex-row justify-between items-end mb-24 gap-12">
              <div className="space-y-4">
@@ -309,12 +311,20 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
              </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
+          <div data-reveal className="grid grid-cols-1 md:grid-cols-2 gap-12">
              {featuredCars.map((car, i) => (
-               <GoldBeam key={i} hover>
-               <div className="glass-slab !rounded-[4rem] group cursor-pointer overflow-hidden transition-all duration-700 hover:shadow-[0_0_80px_rgba(245,158,11,0.15)] bg-[var(--glass-card-bg)]" onClick={() => onViewCar(car.id)}>
-                  <div className="relative h-[450px]">
-                     <img src={car.image} className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-1000" alt={car.name} />
+               <div key={car.id}>
+               <GoldBeam hover className="fx-lift">
+               <div
+                 className="fx-card glass-slab !rounded-[4rem] group cursor-pointer overflow-hidden transition-[border-color,box-shadow] duration-700 hover:shadow-[0_0_80px_rgba(245,158,11,0.15)] bg-[var(--glass-card-bg)]"
+                 onClick={() => onViewCar(car.id)}
+                 role="button"
+                 tabIndex={0}
+                 aria-label={`${car.brand} ${car.name}`}
+                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onViewCar(car.id))}
+               >
+                  <div className="relative h-[450px] overflow-hidden">
+                     <img src={car.imageUrl ?? ''} loading="lazy" decoding="async" {...fadeIn} className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-[filter,transform] duration-1000" alt={car.name} />
                      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/40 to-transparent"></div>
                      <div className="absolute top-10 right-10 flex gap-4">
                         <span className="px-6 py-2.5 rounded-full glass-slab bg-black/40 border-white/20 font-black text-[10px] text-white tracking-widest uppercase">{car.fuel}</span>
@@ -329,19 +339,20 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                      <div className="flex gap-16">
                         <div>
                            <p className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest mb-1">Price Per Day</p>
-                           <p className="text-3xl font-black text-[var(--text-primary)] uppercase">₹{car.pricePerDay}</p>
+                           <p className="text-3xl font-black text-[var(--text-primary)] uppercase">{rupees(car.basePricePaise)}</p>
                         </div>
                         <div>
                            <p className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest mb-1">Seats</p>
                            <p className="text-3xl font-black text-[var(--text-primary)] uppercase">{car.seats} Person</p>
                         </div>
                      </div>
-                     <button className="w-20 h-20 rounded-[2rem] bg-[var(--surface-elevated)] border border-[var(--glass-border)] flex items-center justify-center text-[var(--text-primary)] hover:bg-amber-500 hover:text-black hover:scale-110 transition-all duration-500 shadow-xl">
+                     <button tabIndex={-1} aria-hidden className="fx-press w-20 h-20 rounded-[2rem] bg-[var(--surface-elevated)] border border-[var(--glass-border)] flex items-center justify-center text-[var(--text-primary)] hover:bg-amber-500 hover:text-black hover:scale-110 group-hover:translate-x-1 transition-all duration-500 shadow-xl">
                         <ArrowRight size={32} />
                      </button>
                   </div>
                </div>
                </GoldBeam>
+               </div>
              ))}
           </div>
         </div>

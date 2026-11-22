@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { countdown, dateTime, rupees } from '@/lib/format';
 import { STATUS } from '@/lib/status';
 import { useTheme } from '@/theme/ThemeProvider';
-import { radius, space } from '@/theme/tokens';
+import { lift, radius, space } from '@/theme/tokens';
 import type { Booking, BookingStatus } from '@shared/api-types';
 import { Skeleton } from './Feedback';
 import { Pill } from './Surface';
@@ -21,7 +21,7 @@ export const BookingCard = memo(function BookingCard({ b, href }: { b: Booking; 
       accessibilityRole="button"
       accessibilityLabel={`${b.vehicle.name}, ${s.label}, pickup ${dateTime(b.pickupAt)}`}
       onPress={() => router.push((href ?? `/booking/${b.id}`) as never)}
-      style={({ pressed }) => [styles.card, { backgroundColor: c.surface, borderColor: b.status === 'APPROVED' ? c.accent : c.border, opacity: pressed ? 0.9 : 1 }]}
+      style={({ pressed }) => [styles.card, { backgroundColor: c.surface, borderColor: b.status === 'APPROVED' ? c.accent : c.border, opacity: pressed ? 0.9 : 1 }, lift(c.scheme)]}
     >
       <View style={styles.top}>
         <View style={[styles.thumb, { backgroundColor: c.surfaceSunken }]}>
@@ -71,7 +71,7 @@ export const BookingCard = memo(function BookingCard({ b, href }: { b: Booking; 
 export function BookingCardSkeleton() {
   const c = useTheme();
   return (
-    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
+    <View style={[styles.card, { backgroundColor: c.surface, borderColor: c.border }, lift(c.scheme)]}>
       <View style={styles.top}>
         <Skeleton width={72} height={54} rounded={radius.sm} />
         <View style={{ flex: 1, gap: 8 }}>

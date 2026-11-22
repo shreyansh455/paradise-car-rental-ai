@@ -1,23 +1,59 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Sparkles, Loader2, Cpu } from 'lucide-react';
-import { User, Car, City } from './types';
-import { api } from './services/api';
+import { User } from './types';
+import type { Booking as ApiBooking, Vehicle } from '../../shared/api-types';
 import { restoreSession, signOut, toSiteUser } from './services/auth';
+import { getVehicle } from './services/rental';
+import { defaultTrip } from './shared/format';
+import CustomerNotificationBanner from './components/CustomerNotificationBanner';
+import DriveBackdrop from './shared/DriveBackdrop';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Home from './pages/Home';
-import Listings from './pages/Listings';
-import CarDetails from './pages/CarDetails';
-import Booking from './pages/Booking';
-import Auth from './pages/Auth';
-import Dashboard from './pages/Dashboard';
-import Admin from './pages/Admin';
-import CreativeStudio from './pages/CreativeStudio';
 import NeuralAssistant from './components/NeuralAssistant';
+import { useScrolledPast } from './shared/motion';
+
+// Home ships with the first load; every other page is its own chunk, fetched while the browser is idle right after the
+// first paint (so opening it later is instant) or at once when it is opened first.
+const pages = {
+  listings: () => import('./pages/Listings'),
+  details: () => import('./pages/CarDetails'),
+  booking: () => import('./pages/Booking'),
+  auth: () => import('./pages/Auth'),
+  dashboard: () => import('./pages/Dashboard'),
+  creative: () => import('./pages/CreativeStudio'),
+};
+const Listings = lazy(pages.listings);
+const CarDetails = lazy(pages.details);
+const Booking = lazy(pages.booking);
+const Auth = lazy(pages.auth);
+const Dashboard = lazy(pages.dashboard);
+const CreativeStudio = lazy(pages.creative);
+function prefetchPages() {
+  const all = () => Object.values(pages).forEach((load) => void load().catch(() => undefined));
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  // After the page (fonts, hero, film) has fully loaded, so the prefetch never competes with the first view.
+  const later = () => window.setTimeout(() => (idle ? idle(all, { timeout: 3000 }) : all()), 1500);
+  if (document.readyState === 'complete') later();
+  else window.addEventListener('load', later, { once: true });
+}
+
+/** While a page's code arrives (normally already prefetched): a calm, full-height placeholder (no footer jump). */
+const PageFallback = () => (
+  <div className="min-h-screen flex items-center justify-center" aria-busy="true">
+    <Loader2 size={36} className="animate-spin text-[var(--text-tertiary)]" />
+  </div>
+);
 
 type Page = 'home' | 'listings' | 'details' | 'booking' | 'login' | 'dashboard' | 'admin' | 'about' | 'creative';
 type Theme = 'dark' | 'light';
+/** The trip being searched or booked: pickup city code (from /v1/config) and times. */
+export interface Trip {
+  city: string | null;
+  pickupAt: Date;
+  dropAt: Date;
+}
 
 const AnnouncementBar = ({ visible }: { visible: boolean }) => (
   <div className={`fixed top-0 left-0 right-0 z-[60] bg-gradient-to-r from-amber-500 via-orange-600 to-red-600 py-3 shadow-[0_5px_30px_rgba(0,0,0,0.5)] transition-all duration-700 ease-[cubic-bezier(0.23,1,0.32,1)] ${visible ? 'translate-y-0' : '-translate-y-full'}`}>
@@ -32,29 +68,40 @@ const AnnouncementBar = ({ visible }: { visible: boolean }) => (
   </div>
 );
 
+// Its pulse and ping run only while it shows: hidden, they were still re-styled on every frame of every page.
+// Over the film it is near-solid without a live blur (fx-solid-on-film), like the panels.
 const TransactionOverlay = ({ visible }: { visible: boolean }) => (
-  <div className={`fixed inset-0 z-[200] bg-[var(--bg-deep)]/90 backdrop-blur-2xl flex items-center justify-center transition-all duration-700 ${visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none scale-105'}`}>
+  <div aria-hidden={!visible} className={`fx-solid-on-film fixed inset-0 z-[200] bg-[var(--bg-deep)]/90 backdrop-blur-2xl flex items-center justify-center transition-[opacity,transform] duration-700 ${visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none scale-105 invisible [transition:opacity_.7s,transform_.7s,visibility_0s_.7s]'}`}>
     <div className="flex flex-col items-center gap-10 text-center px-10">
       <div className="relative">
         <div className="w-32 h-32 rounded-full border-2 border-[var(--text-primary)]/5 flex items-center justify-center">
-          <Cpu size={56} className="text-amber-500 animate-pulse" />
+          <Cpu size={56} className={`text-amber-500 ${visible ? 'animate-pulse' : ''}`} />
         </div>
-        <div className="absolute inset-0 border-2 border-amber-500/20 rounded-full animate-ping"></div>
+        <div className={`absolute inset-0 border-2 border-amber-500/20 rounded-full ${visible ? 'animate-ping' : ''}`}></div>
       </div>
       <div className="space-y-4">
         <h2 className="text-3xl font-[900] text-[var(--text-primary)] uppercase tracking-tighter">Neural Gateway Sync</h2>
-        <p className="text-[11px] font-black text-[var(--text-secondary)] uppercase tracking-[0.8em] animate-pulse">Authorizing Transaction Cluster...</p>
+        <p className={`text-[11px] font-black text-[var(--text-secondary)] uppercase tracking-[0.8em] ${visible ? 'animate-pulse' : ''}`}>Authorizing Transaction Cluster...</p>
       </div>
     </div>
   </div>
 );
 
+/** Opens the real admin panel (separate app, its own staff sign-in). */
+function GoToAdminPanel() {
+  useEffect(() => {
+    window.location.assign((import.meta.env.VITE_ADMIN_URL as string | undefined) || '/admin/');
+  }, []);
+  return null;
+}
+
 const App: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<Page>('home');
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [selectedCar, setSelectedCar] = useState<Car | null>(null);
-  const [filterCity, setFilterCity] = useState<City | undefined>(undefined);
-  const [scrolled, setScrolled] = useState(false);
+  const [selectedCar, setSelectedCar] = useState<Vehicle | null>(null);
+  const [trip, setTrip] = useState<Trip>(() => ({ city: null, ...defaultTrip() }));
+  const [carError, setCarError] = useState<string | null>(null);
+  const scrolled = useScrolledPast(40);
   const [isSyncing, setIsSyncing] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => {
     return (localStorage.getItem('paradise_theme') as Theme) || 'dark';
@@ -69,20 +116,7 @@ const App: React.FC = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
 
-  useEffect(() => {
-    let ticking = false;
-    const handleScroll = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(() => {
-          setScrolled(window.scrollY > 40);
-          ticking = false;
-        });
-        ticking = true;
-      }
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  useEffect(prefetchPages, []);
 
   // Restore the signed-in session from the API (HttpOnly cookie) once, when the site loads.
   useEffect(() => {
@@ -91,9 +125,14 @@ const App: React.FC = () => {
     });
   }, []);
 
+  // A new page starts at the top at once (smooth-scrolling up through the new page while it animates in looked
+  // like a jolt).
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [currentPage]);
+
+  // Stable callbacks: the pages are memoised, and the navbar's scroll state no longer re-renders the whole page.
+  const navigate = useCallback((page: string) => setCurrentPage(page as Page), []);
 
   const handleLogin = (user: User) => {
     setIsSyncing(true);
@@ -113,7 +152,6 @@ const App: React.FC = () => {
   const handleLogout = async () => {
     setIsSyncing(true);
     await signOut().catch(() => undefined);
-    await api.logout();
     setCurrentUser(null);
     setTimeout(() => {
       setCurrentPage('home');
@@ -121,42 +159,35 @@ const App: React.FC = () => {
     }, 400);
   };
 
-  const handleSearch = (city: City, pickup: string, drop: string) => {
-    setFilterCity(city);
+  // Home search: the chosen city and pickup date (10:00 by default, one day) carry into the fleet and the booking.
+  const handleSearch = useCallback((city: string, pickupAt?: Date) => {
+    setTrip((t) => {
+      if (!pickupAt) return { ...t, city };
+      const length = Math.max(4 * 3_600_000, t.dropAt.getTime() - t.pickupAt.getTime());
+      return { city, pickupAt, dropAt: new Date(pickupAt.getTime() + length) };
+    });
     setCurrentPage('listings');
-  };
+  }, []);
 
-  const handleViewCar = async (id: string) => {
+  // Cars come from the API (GET /v1/vehicles/:id): real photos, prices, deposit and features.
+  const openCar = useCallback(async (id: string, next: () => Page) => {
     setIsSyncing(true);
-    const car = await api.getCarById(id);
-    if (car) {
+    setCarError(null);
+    try {
+      const car = await getVehicle(id);
       setSelectedCar(car);
       setTimeout(() => {
-        setCurrentPage('details');
+        setCurrentPage(next());
         setIsSyncing(false);
       }, 400);
-    } else {
+    } catch (err) {
       setIsSyncing(false);
+      setCarError(err instanceof Error ? err.message : 'Could not open this car. Please try again.');
     }
-  };
-
-  const handleBookNow = async (id: string) => {
-    setIsSyncing(true);
-    const car = await api.getCarById(id);
-    if (car) {
-      setSelectedCar(car);
-      setTimeout(() => {
-        if (!currentUser) {
-          setCurrentPage('login');
-        } else {
-          setCurrentPage('booking');
-        }
-        setIsSyncing(false);
-      }, 400);
-    } else {
-      setIsSyncing(false);
-    }
-  };
+  }, []);
+  const handleViewCar = useCallback((id: string) => void openCar(id, () => 'details'), [openCar]);
+  const signedIn = Boolean(currentUser);
+  const handleBookNow = useCallback((id: string) => void openCar(id, () => (signedIn ? 'booking' : 'login')), [openCar, signedIn]);
 
   const handleStartBooking = () => {
     if (!currentUser) {
@@ -166,99 +197,54 @@ const App: React.FC = () => {
     setCurrentPage('booking');
   };
 
-  const handleConfirmBooking = async (details: any) => {
-    if (selectedCar && currentUser) {
-      setIsSyncing(true);
-      const chosenCity = filterCity || 'BHILAI';
-      
-      const rentalAmount = selectedCar.pricePerDay;
-      const gstAmount = rentalAmount * 0.18;
-      
-      try {
-        console.log("Submitting booking for:", selectedCar.name);
-        await api.createBooking({
-          carId: selectedCar.id,
-          userId: currentUser.id,
-          customerName: details.formData.name,
-          customerPhone: details.formData.phone,
-          customerEmail: details.formData.email,
-          customerAddress: details.formData.address,
-          emergencyContact: details.formData.emergencyContact,
-          pickupCity: chosenCity,
-          pickupDate: new Date().toLocaleDateString(),
-          dropDate: new Date(Date.now() + 86400000).toLocaleDateString(),
-          totalDays: 1,
-          rentalAmount,
-          gstAmount,
-          securityDeposit: selectedCar.securityDeposit,
-          totalAmount: details.total,
-          documents: {
-            dlFront: details.files.dlFront,
-            dlBack: details.files.dlBack,
-            aadhaarFront: details.files.aadhaarFront,
-            aadhaarBack: details.files.aadhaarBack
-          },
-          paymentId: `PAY-${Math.random().toString(36).substr(2, 9).toUpperCase()}`
-        });
-
-        // Delay to allow overlay to show processing, then switch page
-        setTimeout(() => {
-          setCurrentPage('dashboard');
-          setIsSyncing(false);
-        }, 1200);
-      } catch (err) {
-        console.error("Booking Confirm Error:", err);
-        setIsSyncing(false);
-        throw err; // Allow child component to handle retry if needed
-      }
-    }
+  // The booking request was accepted by the API: show it on the dashboard.
+  const handleBooked = (_booking: ApiBooking) => {
+    setCurrentPage('dashboard');
   };
 
   const renderPage = () => {
     return (
-      <div key={currentPage} className="page-transition-enter will-change-transform">
+      <div key={currentPage} className="page-transition-enter">
         {(() => {
           switch (currentPage) {
             case 'home':
-              return <Home onSearch={handleSearch} onViewCar={handleViewCar} onNavigate={(page) => setCurrentPage(page as Page)} />;
+              return <Home onSearch={handleSearch} onViewCar={handleViewCar} onNavigate={navigate} />;
             case 'listings':
-              return <Listings initialCity={filterCity} onViewCar={handleViewCar} onBookNow={handleBookNow} />;
+              return <Listings trip={trip} onTripChange={setTrip} onViewCar={handleViewCar} onBookNow={handleBookNow} />;
             case 'details':
               return selectedCar ? (
                 <CarDetails 
                   car={selectedCar} 
-                  pickupCity={filterCity} 
+                  pickupCity={trip.city ?? undefined} 
                   onBack={() => setCurrentPage('listings')} 
                   onBook={handleStartBooking} 
                 />
-              ) : <Listings onViewCar={handleViewCar} onBookNow={handleBookNow} />;
+              ) : <Listings trip={trip} onTripChange={setTrip} onViewCar={handleViewCar} onBookNow={handleBookNow} />;
             case 'booking':
               return selectedCar && currentUser ? (
                 <Booking 
                   car={selectedCar} 
                   user={currentUser} 
-                  pickupCity={filterCity || 'BHILAI'}
-                  onConfirm={handleConfirmBooking} 
+                  trip={trip}
+                  onTripChange={setTrip}
+                  onBooked={handleBooked} 
+                  onOpenBookings={() => setCurrentPage('dashboard')}
                   onCancel={() => setCurrentPage('details')} 
                 />
-              ) : <Home onSearch={handleSearch} onViewCar={handleViewCar} onNavigate={(page) => setCurrentPage(page as Page)} />;
+              ) : <Home onSearch={handleSearch} onViewCar={handleViewCar} onNavigate={navigate} />;
             case 'login':
-              return <Auth onLogin={handleLogin} onNavigate={(page) => setCurrentPage(page as Page)} />;
+              return <Auth onLogin={handleLogin} onNavigate={navigate} />;
             case 'dashboard':
               return currentUser ? (
-                <Dashboard user={currentUser} onLogout={handleLogout} onNavigate={(page) => setCurrentPage(page as Page)} />
-              ) : <Auth onLogin={handleLogin} onNavigate={(page) => setCurrentPage(page as Page)} />;
+                <Dashboard user={currentUser} onLogout={handleLogout} onNavigate={navigate} />
+              ) : <Auth onLogin={handleLogin} onNavigate={navigate} />;
             case 'admin':
-              return currentUser?.role === 'ADMIN' ? (
-                <Admin 
-                  onNavigate={(page) => setCurrentPage(page as Page)} 
-                  onLogout={handleLogout}
-                />
-              ) : <Home onSearch={handleSearch} onViewCar={handleViewCar} onNavigate={(page) => setCurrentPage(page as Page)} />;
+              // Staff work in the real admin panel (its own sign-in); the old browser-only admin page is retired.
+              return <GoToAdminPanel />;
             case 'creative':
               return <CreativeStudio />;
             default:
-              return <Home onSearch={handleSearch} onViewCar={handleViewCar} onNavigate={(page) => setCurrentPage(page as Page)} />;
+              return <Home onSearch={handleSearch} onViewCar={handleViewCar} onNavigate={navigate} />;
           }
         })()}
       </div>
@@ -268,24 +254,33 @@ const App: React.FC = () => {
   const hideLayout = currentPage === 'login' || currentPage === 'dashboard' || currentPage === 'admin';
 
   return (
-    <div className="flex flex-col min-h-screen bg-[var(--bg-deep)] transition-colors duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] text-[var(--text-primary)]">
+    <div className="flex flex-col min-h-screen transition-colors duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] text-[var(--text-primary)]">
+      {/* The fleet film behind every page (pages are see-through; the body keeps the background colour underneath). */}
+      <DriveBackdrop zIndex={-1} strength={1.1} />
       {!hideLayout && <AnnouncementBar visible={!scrolled} />}
       {!hideLayout && (
         <Navbar 
           user={currentUser} 
           onLogout={handleLogout} 
-          onNavigate={(page) => setCurrentPage(page as Page)} 
+          onNavigate={navigate} 
           hasAnnouncement={!scrolled}
           theme={theme}
           toggleTheme={toggleTheme}
         />
       )}
       <TransactionOverlay visible={isSyncing} />
+      {currentUser && currentUser.role !== 'ADMIN' && <CustomerNotificationBanner onOpen={() => setCurrentPage('dashboard')} />}
+      {carError && (
+        <div role="alert" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[150] max-w-[calc(100vw-32px)] glass-slab bg-[var(--glass-card-bg)] border border-rose-500/30 rounded-2xl px-6 py-4 flex items-center gap-4 shadow-2xl">
+          <span className="text-sm font-bold text-rose-500">{carError}</span>
+          <button type="button" onClick={() => setCarError(null)} className="text-xs font-black uppercase tracking-widest text-[var(--text-secondary)] hover:text-[var(--text-primary)]">Close</button>
+        </div>
+      )}
       <main className="flex-grow">
-        {renderPage()}
+        <Suspense fallback={<PageFallback />}>{renderPage()}</Suspense>
       </main>
-      {currentPage !== 'login' && <NeuralAssistant />}
-      {!hideLayout && <Footer onNavigate={(page) => setCurrentPage(page as Page)} />}
+      {currentPage !== 'login' && <NeuralAssistant key={currentUser?.id ?? 'guest'} signedIn={Boolean(currentUser)} />}
+      {!hideLayout && <Footer onNavigate={navigate} />}
       <style>{`
         @keyframes spin-slow {
           from { transform: rotate(0deg); }

@@ -1,9 +1,8 @@
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { ApiError, errorMessage } from '@/api/client';
 import { useConfig, useUpdateMe } from '@/api/hooks';
-import { useAuthFlow } from '@/auth/flow';
+import { leaveSignIn } from '@/auth/flow';
 import { Button } from '@/components/Button';
 import { Field } from '@/components/Input';
 import { Screen } from '@/components/Screen';
@@ -19,12 +18,7 @@ export default function CompleteProfile() {
   const [city, setCity] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const done = () => {
-    const { returnTo } = useAuthFlow.getState();
-    useAuthFlow.getState().reset();
-    if (router.canDismiss()) router.dismissAll();
-    if (returnTo) router.push(returnTo as never);
-  };
+  const done = () => leaveSignIn();
 
   const save = async () => {
     if (name.trim().length < 2) return setErrors({ name: 'Enter your full name.' });

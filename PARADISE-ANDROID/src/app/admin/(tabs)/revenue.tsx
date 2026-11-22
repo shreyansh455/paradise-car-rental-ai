@@ -114,7 +114,7 @@ export default function AdminInsights() {
 
   if (!canView) {
     return (
-      <Screen inTabs title="Insights">
+      <Screen backdrop="shared" inTabs title="Insights">
         <EmptyState icon="lock-closed-outline" title="Admins only" body="Ask an admin for the reports permission." />
       </Screen>
     );
@@ -122,7 +122,7 @@ export default function AdminInsights() {
 
   const t = d?.totals;
   return (
-    <Screen inTabs title="Insights" subtitle="Rental income excludes GST and deposits; refunds are taken off" refreshing={report.isRefetching} onRefresh={() => void report.refetch()}>
+    <Screen backdrop="shared" inTabs title="Insights" subtitle="Rental income excludes GST and deposits; refunds are taken off" refreshing={report.isRefetching} onRefresh={() => void report.refetch()}>
       <SegmentedControl
         options={[
           { key: 'today', label: 'Today' },

@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { memo } from 'react';
 import { Instagram, Twitter, Mail, Phone, MapPin, Facebook, ExternalLink } from 'lucide-react';
 
 interface FooterProps {
@@ -17,7 +17,7 @@ const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   ];
 
   return (
-    <footer className="bg-[var(--bg-deep)] pt-40 pb-20 px-6 md:px-10 border-t border-[var(--glass-border)]">
+    <footer data-pause-offscreen className="pt-40 pb-20 px-6 md:px-10 border-t border-[var(--glass-border)]" style={{ background: 'color-mix(in srgb, var(--bg-deep) 72%, transparent)' }}>
       <div className="max-w-[1400px] mx-auto">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-24">
           <div className="space-y-12">
@@ -43,7 +43,7 @@ const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                    href={item.url} 
                    target="_blank" 
                    rel="noopener noreferrer"
-                   className="w-14 h-14 bg-[var(--surface-elevated)] rounded-2xl flex items-center justify-center text-[var(--text-secondary)] hover:text-white hover:bg-amber-500 transition-all border border-[var(--glass-border)]"
+                   className="fx-press w-14 h-14 bg-[var(--surface-elevated)] rounded-2xl flex items-center justify-center text-[var(--text-secondary)] hover:text-white hover:bg-amber-500 hover:-translate-y-1 transition-all border border-[var(--glass-border)]"
                  >
                    <item.icon size={24} />
                  </a>
@@ -120,4 +120,4 @@ const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   );
 };
 
-export default Footer;
+export default memo(Footer);

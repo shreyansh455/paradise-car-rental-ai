@@ -2,20 +2,21 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, useAnimatedKeyboard, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '@/api/client';
 import { useAdminAssistant, useAssistantProposal, useFleet } from '@/api/hooks';
 import { Button, IconButton } from '@/components/Button';
 import { AssistantOrb, VoiceWave, type OrbState } from '@/components/AssistantOrb';
+import { PromptBox } from '@/components/PromptBox';
 import { PressableScale } from '@/components/PressableScale';
 import { Text } from '@/components/Text';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { spring } from '@/lib/motion';
 import { canListen, canSpeak, listen, speak, stopSpeaking, type VoiceLang } from '@/lib/voice';
 import { useTheme } from '@/theme/ThemeProvider';
-import { font, radius, space } from '@/theme/tokens';
+import { radius, space } from '@/theme/tokens';
 import type { AdminAssistantResponse } from '@shared/api-types';
 
 type Turn = { id: number; role: 'you'; text: string } | { id: number; role: 'assistant'; answer: AdminAssistantResponse } | { id: number; role: 'error'; text: string };
@@ -27,6 +28,9 @@ const STATE_LABEL: Record<OrbState, string> = { idle: 'Ask about revenue, cars, 
  * Paradise Assistant for admins. Answers come only from the database (POST /v1/staff/assistant); it never
  * changes anything. Voice: tap the mic and speak English, Hindi or Hinglish; replies can be read aloud.
  */
+// Number of the latest question; an answer to a stopped question is dropped. One assistant screen exists at a time.
+let latestAdminQuestion = 0;
+
 export default function AdminAssistant() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
@@ -46,6 +50,7 @@ export default function AdminAssistant() {
   const stopRef = useRef<(() => void) | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const nextId = useRef(1);
+  const [waiting, setWaiting] = useState(false);
   const car = fleet.data?.find((u) => u.unitId === unitId);
   const micAvailable = canListen();
   const { width } = useWindowDimensions();
@@ -63,14 +68,16 @@ export default function AdminAssistant() {
 
   const send = async (message: string) => {
     const m = message.trim();
-    if (!m || ask.isPending) return;
-    haptic.tap();
+    if (!m || waiting) return;
+    const qid = ++latestAdminQuestion;
+    setWaiting(true);
     setText('');
     stopSpeaking();
     setTurns((t) => [...t, { id: nextId.current++, role: 'you', text: m }]);
     setOrb('processing');
     try {
       const answer = await ask.mutateAsync({ message: m, unitId });
+      if (qid !== latestAdminQuestion) return; // stopped: drop the late answer
       if (answer.intent === 'EXECUTED' || answer.intent === 'CANCELLED' || answer.intent === 'PROPOSAL') {
         // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.
         setDecided((d) => {
@@ -80,14 +87,23 @@ export default function AdminAssistant() {
         });
       }
       setTurns((t) => [...t, { id: nextId.current++, role: 'assistant', answer }]);
-      haptic.success();
+      interact('assistantDone'); // one response when the answer lands; nothing while it was thinking
       if (voiceOut) speak(answer.speech, answer.language, { start: () => setOrb('speaking'), done: () => setOrb('idle') });
       else setOrb('idle');
     } catch (err) {
+      if (qid !== latestAdminQuestion) return;
+      interact('assistantFailed');
       setTurns((t) => [...t, { id: nextId.current++, role: 'error', text: errorMessage(err) }]);
       setOrb('idle');
+    } finally {
+      if (qid === latestAdminQuestion) setWaiting(false);
     }
     setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 120);
+  };
+  const stopAsking = () => {
+    latestAdminQuestion += 1;
+    setWaiting(false);
+    setOrb('idle');
   };
 
   const pushAnswer = (answer: AdminAssistantResponse) => {
@@ -98,14 +114,12 @@ export default function AdminAssistant() {
 
   const decide = async (p: NonNullable<AdminAssistantResponse['proposal']>, language: AdminAssistantResponse['language'], choice: 'confirm' | 'cancel') => {
     stopSpeaking();
-    haptic.tap();
     setDecided((d) => ({ ...d, [p.id]: choice === 'confirm' ? 'confirmed' : 'cancelled' }));
     try {
       if (choice === 'confirm') {
         setOrb('processing');
         const result = await proposal.confirm.mutateAsync({ id: p.id, language });
-        if (result.intent === 'EXECUTED') haptic.success();
-        else haptic.error();
+        interact(result.intent === 'EXECUTED' ? 'saved' : 'assistantFailed');
         pushAnswer(result);
         if (!voiceOut) setOrb('idle');
       } else {
@@ -124,7 +138,7 @@ export default function AdminAssistant() {
       return;
     }
     stopSpeaking();
-    haptic.tap();
+    interact('assistantListen'); // one soft pulse as listening starts, never during it
     let heard = '';
     setOrb('listening');
     stopRef.current = await listen(lang, {
@@ -307,21 +321,20 @@ export default function AdminAssistant() {
             </Text>
           </Pressable>
         ) : null}
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          placeholder="Ask in English, Hindi or Hinglish"
-          placeholderTextColor={c.textTertiary}
-          style={[styles.input, { color: c.text, backgroundColor: c.surfaceSunken, fontFamily: font.medium }]}
-          returnKeyType="send"
-          onSubmitEditing={() => void send(text)}
-          accessibilityLabel="Question for the assistant"
-        />
-        {text.trim() ? (
-          <IconButton icon="arrow-up" label="Ask" tone="accent" onPress={() => void send(text)} />
-        ) : micAvailable ? (
-          <IconButton icon={orb === 'listening' ? 'stop' : 'mic'} label={orb === 'listening' ? 'Stop listening' : 'Ask by voice'} tone="accent" onPress={() => void toggleMic()} />
-        ) : null}
+        <View style={{ flex: 1 }}>
+          <PromptBox
+            value={text}
+            onChangeText={setText}
+            onSend={(t) => void send(t)}
+            onStop={stopAsking}
+            busy={waiting}
+            placeholder="Ask in English, Hindi or Hinglish"
+            thinkingLabel="Looking it up in your bookings and fleet"
+            doneLabel="Answer ready"
+            accessibilityLabel="Question for the assistant"
+            trailingWhenEmpty={micAvailable ? <IconButton icon={orb === 'listening' ? 'stop' : 'mic'} label={orb === 'listening' ? 'Stop listening' : 'Ask by voice'} tone="accent" onPress={() => void toggleMic()} /> : undefined}
+          />
+        </View>
       </View>
     </Animated.View>
   );
@@ -348,5 +361,4 @@ const styles = StyleSheet.create({
   suggestion: { borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.md, paddingVertical: space.sm },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
   lang: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  input: { flex: 1, minHeight: 44, borderRadius: radius.pill, paddingHorizontal: space.lg, fontSize: 15 },
 });

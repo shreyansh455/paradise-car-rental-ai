@@ -14,6 +14,11 @@ interface PrefsState {
   biometricLock: boolean;
   cityCode: string | null;
   recentlyViewed: VehicleSummary[];
+  /** Interaction & haptics (Settings): vibration feedback on/off, and motion (follow the phone, always reduce, or full). */
+  hapticsEnabled: boolean;
+  reduceMotion: 'system' | 'on' | 'off';
+  setHapticsEnabled: (v: boolean) => void;
+  setReduceMotion: (v: PrefsState['reduceMotion']) => void;
   setOnboardingDone: () => void;
   setTheme: (t: PrefsState['theme']) => void;
   setBiometricLock: (v: boolean) => void;
@@ -31,6 +36,11 @@ export const usePrefs = create<PrefsState>()(
       biometricLock: false,
       cityCode: null,
       recentlyViewed: [],
+      hapticsEnabled: true,
+      // Full motion by default (owner's choice); Settings → Motion can still follow the phone or reduce it.
+      reduceMotion: 'off',
+      setHapticsEnabled: (hapticsEnabled) => set({ hapticsEnabled }),
+      setReduceMotion: (reduceMotion) => set({ reduceMotion }),
       setOnboardingDone: () => set({ onboardingDone: true }),
       setTheme: (theme) => set({ theme }),
       setBiometricLock: (biometricLock) => set({ biometricLock }),
@@ -41,6 +51,13 @@ export const usePrefs = create<PrefsState>()(
     {
       name: 'paradise.prefs',
       storage: createJSONStorage(() => AsyncStorage),
+      // v1: the motion default became "Full motion"; phones still on the old default ("Follow phone") move to it.
+      version: 1,
+      migrate: (persisted, version) => {
+        const s = (persisted ?? {}) as Partial<PrefsState>;
+        if (version < 1 && (s.reduceMotion === undefined || s.reduceMotion === 'system')) s.reduceMotion = 'off';
+        return s as PrefsState;
+      },
       partialize: ({ hydrated: _h, ...rest }) => rest,
       onRehydrateStorage: () => () => usePrefs.setState({ hydrated: true }),
     },

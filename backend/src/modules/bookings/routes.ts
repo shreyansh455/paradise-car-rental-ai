@@ -15,6 +15,9 @@ import { createOrder, payDemo, processRefunds, verifyCheckout } from '../payment
 import { renderInvoice } from './invoice.ts';
 import type { Booking, DocumentType, Paginated, PriceBreakdown } from '../../../../shared/api-types.ts';
 
+/** Unpaid booking requests (in review or approved) one customer may have open at once. */
+const MAX_OPEN_UNPAID = 2;
+
 export const bookingsRouter = Router();
 
 export const customerSchema = z
@@ -86,6 +89,11 @@ bookingsRouter.post('/', async (req, res) => {
   const now = Date.now();
   const reviewExpiresAt = new Date(Math.min(now + settings.reviewWindowMinutes * 60_000, trip.pickupAt.getTime()));
   const { booking, expired } = await tx(async (client) => {
+    // Each request holds a car for staff review: at most MAX_OPEN_UNPAID unpaid ones per customer, so nobody can tie up
+    // the fleet. Counted under a per-customer lock, so parallel requests (two tabs, a script) cannot all slip past it.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`booking-create:${auth.userId}`]);
+    const open = await one<{ n: number }>(client, `SELECT count(*)::int AS n FROM bookings WHERE user_id = $1 AND status IN ('IN_REVIEW', 'APPROVED')`, [auth.userId]);
+    if ((open?.n ?? 0) >= MAX_OPEN_UNPAID) throw conflict('TOO_MANY_OPEN', `You already have ${MAX_OPEN_UNPAID} booking requests waiting for approval or payment. Complete or cancel one first.`);
     const result = await createBookingWithHold(client, {
       userId: auth.userId,
       vehicleId: quote.vehicle_id,

@@ -3,7 +3,7 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { dayLabel } from '@/lib/fleet';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import { Button } from './Button';
@@ -23,7 +23,6 @@ export function DateField({ label, value, onChange, min, max, placeholder = 'Cho
   const [draft, setDraft] = useState(value ?? max ?? toYmd(new Date()));
 
   const open = () => {
-    haptic.tap();
     const start = value ?? (max && max < toYmd(new Date()) ? max : toYmd(new Date()));
     if (Platform.OS === 'android') {
       DateTimePickerAndroid.open({
@@ -32,7 +31,10 @@ export function DateField({ label, value, onChange, min, max, placeholder = 'Cho
         minimumDate: min ? toDate(min) : undefined,
         maximumDate: max ? toDate(max) : undefined,
         onChange: (e, d) => {
-          if (e.type === 'set' && d) onChange(toYmd(d));
+          if (e.type === 'set' && d) {
+            interact('dateSet');
+            onChange(toYmd(d));
+          }
         },
       });
     } else {

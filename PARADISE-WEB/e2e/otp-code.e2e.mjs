@@ -59,6 +59,8 @@ await fill('input[autocomplete="tel-national"]', '9000000001');
 const before = codeCountFor('+919000000001');
 await submit();
 check('Code step shows one input behind six boxes', await waitText('Enter your code'));
+// In development the API hands the code back and the page fills it in (temporary code system); start from empty boxes.
+await fill('input[autocomplete="one-time-code"]', ''); await sleep(300);
 const code = await waitNewCode('+919000000001', before);
 await sleep(500);
 let b = await boxes();

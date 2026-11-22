@@ -1,5 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { forwardRef, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
+import { useReduceMotion } from '@/lib/accessibility';
+import { interact } from '@/lib/feedback';
 import { Pressable, StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
@@ -20,18 +23,33 @@ export const Field = forwardRef<React.ComponentRef<typeof TextInput>, FieldProps
   const [focused, setFocused] = useState(false);
   const [hidden, setHidden] = useState(Boolean(secure));
   const borderColor = error ? c.danger : focused ? c.accent : c.border;
+  // When an error appears: a short, gentle shake (≈0.3 s) and one warning tap. Several fields failing at once give a
+  // single tap (the haptic manager drops repeats).
+  const reduce = useReduceMotion();
+  const shake = useSharedValue(0);
+  const hadError = useRef(Boolean(error));
+  useEffect(() => {
+    if (error && !hadError.current) {
+      interact('formInvalid');
+      if (!reduce) shake.set(withSequence(withTiming(-6, { duration: 50 }), withTiming(5, { duration: 60 }), withTiming(-3, { duration: 60 }), withTiming(2, { duration: 60 }), withTiming(0, { duration: 60 })));
+    }
+    hadError.current = Boolean(error);
+  }, [error, shake, reduce]);
+  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
 
   return (
     <View style={{ gap: space.xs }}>
       <Text variant="label" tone="secondary">
         {label}
       </Text>
-      <View style={[styles.box, { backgroundColor: c.surface, borderColor, minHeight: multiline ? 96 : 52, alignItems: multiline ? 'flex-start' : 'center' }]}>
+      <Animated.View style={[styles.box, shakeStyle, { backgroundColor: c.surface, borderColor, minHeight: multiline ? 96 : 52, alignItems: multiline ? 'flex-start' : 'center' }]}>
         {icon && <Ionicons name={icon} size={18} color={focused ? c.accentText : c.textTertiary} style={multiline ? { marginTop: 14 } : undefined} />}
         {prefix && (
-          <Text variant="bodyStrong" tone="secondary">
-            {prefix}
-          </Text>
+          // Same size, line height and font padding as the typed text, so "+91" and the number share one baseline.
+          <View style={styles.prefix}>
+            <Text style={[styles.prefixText, { color: c.textSecondary }]}>{prefix}</Text>
+            <View style={[styles.prefixSep, { backgroundColor: c.borderStrong }]} />
+          </View>
         )}
         <TextInput
           ref={ref}
@@ -42,7 +60,7 @@ export const Field = forwardRef<React.ComponentRef<typeof TextInput>, FieldProps
           secureTextEntry={hidden}
           multiline={multiline}
           textAlignVertical={multiline ? 'top' : 'center'}
-          style={[styles.input, { color: c.text, fontFamily: font.medium, paddingTop: multiline ? 14 : 0 }, style]}
+          style={[styles.input, { color: c.text, fontFamily: font.medium, paddingTop: multiline ? 14 : 0 }, !multiline && styles.single, style]}
           {...rest}
           onFocus={(e) => {
             setFocused(true);
@@ -58,7 +76,7 @@ export const Field = forwardRef<React.ComponentRef<typeof TextInput>, FieldProps
             <Ionicons name={hidden ? 'eye-outline' : 'eye-off-outline'} size={20} color={c.textTertiary} />
           </Pressable>
         )}
-      </View>
+      </Animated.View>
       {error ? (
         <Text variant="caption" tone="danger" accessibilityLiveRegion="polite">
           {error}
@@ -75,4 +93,9 @@ export const Field = forwardRef<React.ComponentRef<typeof TextInput>, FieldProps
 const styles = StyleSheet.create({
   box: { flexDirection: 'row', gap: space.sm, borderWidth: 1.5, borderRadius: radius.md, paddingHorizontal: space.lg },
   input: { flex: 1, fontSize: 16, minHeight: 48 },
+  // Android adds font padding and default vertical padding to TextInput, which pushed the number off the prefix's line.
+  single: { paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center' },
+  prefix: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  prefixText: { fontFamily: font.semibold, fontSize: 16, lineHeight: 20, includeFontPadding: false },
+  prefixSep: { width: 1, height: 18 },
 });

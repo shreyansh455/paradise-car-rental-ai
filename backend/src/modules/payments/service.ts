@@ -100,7 +100,9 @@ export async function applyProviderPayment(remote: RazorpayPayment): Promise<str
       }
       return booking.status;
     }
-    if (remote.status !== 'captured' && remote.status !== 'refunded') return booking.status;
+    // Only a captured payment confirms a booking; one already refunded at Razorpay is left for manual review.
+    if (remote.status === 'refunded') log.warn('payment already refunded at the provider; not applied', { bookingId: booking.id });
+    if (remote.status !== 'captured') return booking.status;
     if (payment.status === 'CAPTURED') return booking.status; // already applied
 
     await db.query(`UPDATE payments SET status = 'CAPTURED', provider_payment_id = $2, method = $3, captured_at = now(), updated_at = now() WHERE id = $1`, [payment.id, remote.id, remote.method]);

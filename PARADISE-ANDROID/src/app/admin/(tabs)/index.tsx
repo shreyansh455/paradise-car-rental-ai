@@ -114,7 +114,7 @@ export default function AdminToday() {
   const refresh = () => void Promise.all([fleet.refetch(), review.refetch(), canSeeMoney ? month.refetch() : null, canSeeMoney ? trend.refetch() : null]);
 
   return (
-    <Screen inTabs refreshing={fleet.isRefetching || month.isRefetching} onRefresh={refresh}>
+    <Screen backdrop="shared" inTabs refreshing={fleet.isRefetching || month.isRefetching} onRefresh={refresh}>
       <Animated.View entering={enter(0)} style={{ flexDirection: 'row', alignItems: 'center', paddingTop: space.sm }}>
         <View style={{ flex: 1, gap: 4 }}>
           <Wordmark size={12} />

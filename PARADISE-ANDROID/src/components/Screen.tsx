@@ -1,11 +1,13 @@
 import { router, useIsFocused } from 'expo-router';
 import type { ReactNode } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 import { IconButton } from './Button';
+import { DriveBackdrop } from './DriveBackdrop';
+import { PullToRefresh, type PullScrollProps } from './PullToRefresh';
 import { MAX_CONTENT, MAX_FORM } from '@/lib/layout';
 import { useTabBarSpace } from './FloatingTabBar';
 import { Text } from './Text';
@@ -26,9 +28,11 @@ interface ScreenProps {
   inTabs?: boolean;
   /** A form (sign-in, settings...): a narrower centred column on big screens. */
   narrow?: boolean;
+  /** The fleet film behind the screen. 'shared': a tab layout already draws it, so the screen is just see-through. */
+  backdrop?: boolean | 'shared';
 }
 
-export function Screen({ children, title, subtitle, back, right, scroll = true, footer, refreshing, onRefresh, contentStyle, inTabs, narrow }: ScreenProps) {
+export function Screen({ children, title, subtitle, back, right, scroll = true, footer, refreshing, onRefresh, contentStyle, inTabs, narrow, backdrop }: ScreenProps) {
   // Big screens (a foldable unfolded, tablets): keep lines and cards a comfortable width, centred.
   const cap = { width: '100%' as const, maxWidth: narrow ? MAX_FORM : MAX_CONTENT, alignSelf: 'center' as const };
   const c = useTheme();
@@ -42,21 +46,30 @@ export function Screen({ children, title, subtitle, back, right, scroll = true, 
   const keyboard = useAnimatedKeyboard();
   const keyboardLift = useAnimatedStyle(() => ({ paddingBottom: focused ? Math.max(0, keyboard.height.value - (footer ? insets.bottom : 0)) : 0 }));
 
-  const body = scroll ? (
+  const list = (pull?: PullScrollProps) => (
     <ScrollView
+      {...pull}
       contentContainerStyle={[styles.content, cap, { paddingBottom: footer ? space.xl : inTabs ? tabSpace : insets.bottom + space.xxl }, contentStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
-      refreshControl={onRefresh ? <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={c.accent} colors={[c.accent]} progressBackgroundColor={c.surface} /> : undefined}
     >
       {children}
     </ScrollView>
+  );
+  const body = !scroll ? null : onRefresh ? (
+    <PullToRefresh refreshing={refreshing} onRefresh={onRefresh} transparent={Boolean(backdrop)}>
+      {list}
+    </PullToRefresh>
   ) : (
+    list()
+  );
+  const fixed = scroll ? null : (
     <View style={[{ flex: 1 }, cap, contentStyle]}>{children}</View>
   );
 
   return (
-    <Animated.View style={[{ flex: 1, backgroundColor: c.bg }, keyboardLift]}>
+    <Animated.View style={[{ flex: 1, backgroundColor: backdrop === 'shared' ? 'transparent' : c.bg }, keyboardLift]}>
+      {backdrop === true ? <DriveBackdrop /> : null}
       <View style={{ paddingTop: insets.top, flex: 1 }}>
         {header ? (
           <View style={[styles.header, cap]}>
@@ -76,9 +89,9 @@ export function Screen({ children, title, subtitle, back, right, scroll = true, 
             {right}
           </View>
         ) : null}
-        {body}
+        {body ?? fixed}
         {footer ? (
-          <View style={[styles.footerWrap, { paddingBottom: insets.bottom + space.md, borderColor: c.border, backgroundColor: c.bg }]}>
+          <View style={[styles.footerWrap, { paddingBottom: insets.bottom + space.md, borderColor: backdrop ? 'transparent' : c.border, backgroundColor: backdrop ? 'transparent' : c.bg }]}>
             <View style={[styles.footer, cap]}>{footer}</View>
           </View>
         ) : null}

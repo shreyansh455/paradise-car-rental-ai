@@ -5,13 +5,13 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { errorMessage } from '@/api/client';
 import { useDemoPayment } from '@/api/hooks';
 import { rupees } from '@/lib/format';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { Booking } from '@shared/api-types';
 import { Button, type IconName } from './Button';
-import { toast } from './Feedback';
 import { Field } from './Input';
+import { showPaymentResult } from './PaymentResult';
 import { PressableScale } from './PressableScale';
 import { Sheet } from './Sheet';
 import { SlideToConfirm } from './SlideToConfirm';
@@ -97,7 +97,7 @@ function FakeQr({ seed, size }: { seed: string; size: number }) {
   );
 }
 
-export function TestCheckout({ b, visible, onClose }: { b: Booking; visible: boolean; onClose: () => void }) {
+export function TestCheckout({ b, visible, onClose, onRetry }: { b: Booking; visible: boolean; onClose: () => void; onRetry: () => void }) {
   const c = useTheme();
   const pay = useDemoPayment(b.id);
   const [method, setMethod] = useState<Method>('upi');
@@ -107,17 +107,26 @@ export function TestCheckout({ b, visible, onClose }: { b: Booking; visible: boo
 
   const [sliding, setSliding] = useState(false);
   // Slide to pay: resolves once the booking is confirmed; throws (the thumb springs back) if it is not.
+  const amount = rupees(b.breakdown.payablePaise);
+  // The sheet goes and the big result takes over (it sits above the app, below this sheet).
+  const succeeded = () => {
+    onClose();
+    showPaymentResult({ kind: 'success', amount, reference: b.reference });
+  };
+  const failed = (message: string) => {
+    onClose();
+    showPaymentResult({ kind: 'failure', amount, reference: b.reference, message, onRetry });
+  };
   const payBySlide = async () => {
     setSliding(true);
     try {
       const after = await pay.mutateAsync({ method, outcome: 'SUCCESS' });
       if (after.status !== 'CONFIRMED') throw new Error('The booking could not be confirmed.');
-      toast('Test payment done. Your booking is confirmed. (No money was charged.)', 'success');
-      // Let "Paid" show for a moment before the sheet goes.
-      setTimeout(onClose, 900);
-    } catch (err) {
-      toast(errorMessage(err), 'error');
       setSliding(false);
+      succeeded();
+    } catch (err) {
+      setSliding(false);
+      failed(`${errorMessage(err)} No money was taken (test mode).`);
       throw err;
     }
   };
@@ -128,17 +137,10 @@ export function TestCheckout({ b, visible, onClose }: { b: Booking; visible: boo
     await new Promise((r) => setTimeout(r, 1200));
     try {
       const after = await pay.mutateAsync({ method, outcome });
-      if (outcome === 'SUCCESS' && after.status === 'CONFIRMED') {
-        haptic.success();
-        toast('Test payment done. Your booking is confirmed. (No money was charged.)', 'success');
-        onClose();
-      } else {
-        haptic.error();
-        toast('Test payment failed. No money was taken. You can try again.', 'error');
-      }
+      if (outcome === 'SUCCESS' && after.status === 'CONFIRMED') succeeded();
+      else failed('The bank declined this test payment. No money was taken.');
     } catch (err) {
-      haptic.error();
-      toast(errorMessage(err), 'error');
+      failed(`${errorMessage(err)} No money was taken (test mode).`);
     } finally {
       setProcessing(false);
     }
@@ -165,7 +167,7 @@ export function TestCheckout({ b, visible, onClose }: { b: Booking; visible: boo
               accessibilityRole="radio"
               accessibilityState={{ selected: on }}
               disabled={processing}
-              onPress={() => (haptic.tap(), setMethod(m.id))}
+              onPress={() => (method !== m.id && interact('optionSelect'), setMethod(m.id))}
               style={[styles.method, { backgroundColor: on ? c.accentSoft : c.surfaceSunken, borderColor: on ? c.accent : c.border, borderWidth: on ? 2 : StyleSheet.hairlineWidth }]}
             >
               <Ionicons name={m.icon} size={22} color={on ? c.accentText : c.textSecondary} />
@@ -223,11 +225,13 @@ export function TestCheckout({ b, visible, onClose }: { b: Booking; visible: boo
       ) : (
         <View style={{ gap: space.sm }}>
           <SlideToConfirm
+            kind="payment"
             label={method === 'upi' ? `Slide when paid · ${rupees(b.breakdown.payablePaise)}` : `Slide to pay ${rupees(b.breakdown.payablePaise)}`}
             confirmingLabel="Paying"
-            doneLabel="Paid · booking confirmed"
+            doneLabel={`Paid ${rupees(b.breakdown.payablePaise)} · confirmed`}
             disabled={!canPay || !b.canPay}
             onConfirm={payBySlide}
+            feedback={false}
           />
           <Button label="Simulate a failed payment" variant="ghost" size="md" disabled={!canPay || sliding} onPress={() => void run('FAILURE')} />
         </View>

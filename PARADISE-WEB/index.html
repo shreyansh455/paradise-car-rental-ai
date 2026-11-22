@@ -17,7 +17,8 @@
     <link rel="icon" type="image/png" sizes="64x64" href="/brand/favicon-64.png">
     <link rel="apple-touch-icon" sizes="180x180" href="/brand/apple-touch-icon.png">
 
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syncopate:wght@700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -122,6 +123,22 @@
             transform: translateZ(0);
         }
 
+        /* While the fleet film plays behind a page (DriveBackdrop sets .has-film), frosted panels are near-solid instead of
+           live-blurred: a backdrop blur over a moving picture is redrawn every frame and made the page stutter. */
+        .has-film .glass-slab, .has-film .glass-card {
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            background: color-mix(in srgb, var(--bg-deep) 82%, transparent);
+        }
+        /* Big overlays and bars over the film (the transaction overlay, the car page's bar, the phone menu and filter
+           sheet): near-solid in the page colour instead of a live blur, like the panels. Their Tailwind classes
+           `bg-[var(--bg-deep)]/90` never produced any CSS (an opacity modifier cannot apply to a var() colour), so
+           until now they were a bare blur over moving content. */
+        .has-film .fx-solid-on-film {
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            background-color: color-mix(in srgb, var(--bg-deep) 92%, transparent) !important;
+        }
         .glass-card:hover {
             background: var(--surface-hover); 
             border-color: var(--accent-amber);
@@ -150,6 +167,29 @@
             background: var(--accent-amber);
             color: #000000;
             box-shadow: 0 10px 30px rgba(245, 158, 11, 0.3);
+        }
+        .neon-btn:active {
+            transform: scale(0.97);
+            transition-duration: 0.12s;
+        }
+        /* A soft band of light crosses the button on hover (transform only). */
+        .neon-btn::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.5) 50%, transparent 68%);
+            transform: translate3d(-110%, 0, 0);
+            pointer-events: none;
+            will-change: transform;
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .neon-btn:hover::after {
+                transform: translate3d(110%, 0, 0);
+                transition: transform 0.95s var(--fluid);
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .neon-btn::after { display: none; }
         }
 
         .text-glow-amber {
@@ -197,13 +237,19 @@
         }
 
         /* Animation utilities */
+        /* Page and item entrances: the fade holds its end (as before), the rise does not (`backwards`). A held transform
+           (the old single `forwards` animation) turned every page into the containing block of its position: fixed
+           children (the car page's bar, the filter sheet) and cancelled the cards' hover lift. */
         .page-transition-enter {
-            animation: pageFadeIn 0.6s var(--fluid) forwards;
+            animation: fadeInHold 0.6s var(--fluid) both, pageRise 0.6s var(--fluid) backwards;
         }
 
-        @keyframes pageFadeIn {
-            from { opacity: 0; transform: translateY(15px); }
-            to { opacity: 1; transform: translateY(0); }
+        @keyframes fadeInHold {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @keyframes pageRise {
+            from { transform: translateY(15px); }
         }
 
         .reveal-on-scroll {
@@ -218,13 +264,12 @@
         }
 
         .stagger-item {
-            opacity: 0;
-            animation: staggerIn 0.6s var(--fluid) forwards;
+            animation: fadeInHold 0.6s var(--fluid) both, pageRise 0.6s var(--fluid) backwards;
         }
-
-        @keyframes staggerIn {
-            from { opacity: 0; transform: translateY(15px); }
-            to { opacity: 1; transform: translateY(0); }
+        @media (prefers-reduced-motion: reduce) {
+            @keyframes pageRise { from { transform: none; } }
+            .reveal-on-scroll { transform: none; }
+            .glass-card:hover, .neon-btn:hover, .neon-btn:active { transform: translateZ(0); }
         }
         
         /* Utility for input focus rings */
@@ -234,27 +279,6 @@
             box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.15);
         }
     </style>
-<script type="importmap">
-{
-  "imports": {
-    "react": "https://esm.sh/react@^19.2.4",
-    "react/": "https://esm.sh/react@^19.2.4/",
-    "lucide-react": "https://esm.sh/lucide-react@^0.564.0",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
-    "@google/genai": "https://esm.sh/@google/genai@^1.41.0",
-    "jsonwebtoken": "https://esm.sh/jsonwebtoken@^9.0.3",
-    "express": "https://esm.sh/express@^5.2.1",
-    "bcryptjs": "https://esm.sh/bcryptjs@^3.0.3",
-    "multer": "https://esm.sh/multer@^2.0.2",
-    "mongoose": "https://esm.sh/mongoose@^9.2.1",
-    "socket.io-client": "https://esm.sh/socket.io-client@4.7.4",
-    "http": "https://esm.sh/http@^0.0.1-security",
-    "socket.io": "https://esm.sh/socket.io@^4.8.3",
-    "crypto": "https://esm.sh/crypto@^1.0.1"
-  }
-}
-</script>
-<link rel="stylesheet" href="/index.css">
 </head>
 <body>
     <div class="noise-overlay"></div>

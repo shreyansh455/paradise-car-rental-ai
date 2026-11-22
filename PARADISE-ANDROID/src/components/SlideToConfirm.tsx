@@ -8,7 +8,6 @@ import Animated, {
   Keyframe,
   runOnJS,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -16,7 +15,9 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { haptic } from '@/lib/haptics';
+import { useReduceMotion } from '@/lib/accessibility';
+import { interact } from '@/lib/feedback';
+import { play } from '@/lib/haptics';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font } from '@/theme/tokens';
 
@@ -35,6 +36,8 @@ const HEIGHT = 58;
 const INSET = 4;
 const THUMB = HEIGHT - INSET * 2;
 const COMMIT_AT = 0.9;
+/** Haptic detents along the track. */
+const DETENTS = 12;
 const FLICK_SPEED = 900;
 const FLICK_FROM = 0.45;
 const OVERDRAG = 8;
@@ -60,11 +63,15 @@ export interface SlideToConfirmProps {
   /** Go back to the start this many ms after it is done. `null` stays done. */
   resetAfter?: number | null;
   disabled?: boolean;
+  /** 'payment' uses the payment cues (verified success / gentle failure) instead of the generic ones. */
+  kind?: 'payment' | 'action';
+  /** false when a bigger result screen plays the success / failure feedback itself. */
+  feedback?: boolean;
 }
 
-export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabel = 'Done', onConfirm, resetAfter = null, disabled = false }: SlideToConfirmProps) {
+export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabel = 'Done', onConfirm, resetAfter = null, disabled = false, kind = 'action', feedback = true }: SlideToConfirmProps) {
   const c = useTheme();
-  const reduce = useReducedMotion();
+  const reduce = useReduceMotion();
   const [phase, setPhase] = useState<Phase>('idle');
   const [armed, setArmed] = useState(false);
   const [W, setW] = useState(0);
@@ -72,6 +79,7 @@ export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabe
   const cover = useSharedValue(0);
   const from = useSharedValue(0);
   const armedSV = useSharedValue(false);
+  const detentSV = useSharedValue(0);
   const spin = useSharedValue(0);
   const run = useRef(0);
   const confirmRef = useRef(onConfirm);
@@ -113,7 +121,7 @@ export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabe
     const alive = () => run.current === id;
     setPhase('confirming');
     setArmed(true);
-    haptic.press();
+    play('press');
     x.set(glide && !reduce ? withTiming(max, { duration: 420, easing: EASE_IN_OUT }) : reduce ? withTiming(max, { duration: 150, easing: EASE_OUT }) : withSpring(max, spring(velocity)));
     cover.set(withTiming(1, { duration: reduce ? 0 : 360, easing: EASE_OUT }));
     try {
@@ -121,18 +129,24 @@ export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabe
       await Promise.all([confirmRef.current(), wait(800)]);
     } catch {
       if (alive()) {
-        haptic.error();
+        // A gentle "no": the error cue in step with a small sideways shake as the thumb springs home.
+        if (feedback) interact(kind === 'payment' ? 'paymentFailed' : 'actionFailed');
+        if (!reduce) shake.set(withSequence(withTiming(-7, { duration: 55 }), withTiming(6, { duration: 65 }), withTiming(-3, { duration: 65 }), withTiming(0, { duration: 65 })));
         settleBack();
       }
       return;
     }
     if (!alive()) return;
-    haptic.success();
+    // Success comes only after the work resolved (for payments: after the server verified the payment).
+    if (feedback) interact(kind === 'payment' ? 'paymentSuccess' : 'saved');
     setPhase('done');
     if (resetAfter === null) return;
     await wait(resetAfter);
     if (alive()) rewind();
   };
+
+  const shake = useSharedValue(0);
+  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
 
   // Icon states, 200 ms ease-out (the spinner appears 100 ms late, so quick answers don't flash it).
   const busyV = useSharedValue(0);
@@ -170,6 +184,7 @@ export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabe
       'worklet';
       cancelAnimation(x);
       from.set(x.value);
+      detentSV.set(Math.floor((x.value / Math.max(1, max)) * DETENTS));
       runOnJS(setPhase)('dragging');
     },
     onUpdate: (e) => {
@@ -177,10 +192,19 @@ export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabe
       const raw = from.value + e.translationX;
       x.set(band(raw, max));
       const isArmed = raw >= max * COMMIT_AT;
+      // Detents that get firmer along the track: light for the first third, medium, then heavy; reaching the
+      // release point gives a firm confirm. They fire both ways, like a ratchet. (A fast slide skips most of them:
+      // the HapticManager never repeats a cue within 90 ms.)
+      const p = Math.min(Math.max(raw / Math.max(1, max), 0), 1);
+      const detent = Math.floor(p * DETENTS);
+      if (detent !== detentSV.value) {
+        detentSV.set(detent);
+        if (!isArmed && detent > 0) runOnJS(play)(p < 0.34 ? 'slideLight' : p < 0.67 ? 'slideMedium' : 'slideHeavy');
+      }
       if (isArmed !== armedSV.value) {
         armedSV.set(isArmed);
         runOnJS(setArmed)(isArmed);
-        if (isArmed) runOnJS(haptic.tap)();
+        if (isArmed) runOnJS(play)('success');
       }
     },
     onDeactivate: (e) => {
@@ -228,7 +252,7 @@ export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabe
   const swap = (d: number) => (reduce ? undefined : d);
 
   return (
-    <View
+    <Animated.View
       onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}
       accessible
       accessibilityRole="adjustable"
@@ -240,7 +264,7 @@ export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabe
       onAccessibilityAction={() => {
         if (idle) void commit(0, true);
       }}
-      style={[styles.track, { backgroundColor: c.surfaceSunken, borderColor: c.border, opacity: disabled ? 0.5 : 1 }]}
+      style={[styles.track, { backgroundColor: c.surfaceSunken, borderColor: c.border, opacity: disabled ? 0.5 : 1 }, shakeStyle]}
     >
       {/* The label as it reads on the empty track, nudged off the thumb by half its width. */}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.center, { paddingLeft: 24 }, emptyLabel]}>
@@ -276,7 +300,7 @@ export function SlideToConfirm({ label, confirmingLabel = 'Processing', doneLabe
           </View>
         </Animated.View>
       </GestureDetector>
-    </View>
+    </Animated.View>
   );
 }
 

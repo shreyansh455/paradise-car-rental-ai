@@ -68,7 +68,36 @@ function sendForm(method: string, url: string, headers: Record<string, string>, 
   });
 }
 
+/**
+ * Free cloud servers sleep after about 15 minutes without traffic and need up to a minute to wake, longer than a
+ * request's normal timeout. After a quiet spell, requests first wait for one shared wake-up call (/health, up to
+ * 75 s) instead of failing; while the server is in regular contact this costs nothing.
+ */
+const QUIET_MS = 10 * 60_000;
+const WAKE_TIMEOUT_MS = 75_000;
+let lastContact = 0;
+let waking: Promise<void> | null = null;
+
+function ensureAwake(): Promise<void> {
+  if (Date.now() - lastContact < QUIET_MS) return Promise.resolve();
+  waking ??= (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), WAKE_TIMEOUT_MS);
+    try {
+      const res = await fetch(`${API_URL}/health`, { signal: controller.signal });
+      if (res.status < 500) lastContact = Date.now();
+    } catch {
+      /* offline or still asleep: the real request reports the error */
+    } finally {
+      clearTimeout(timer);
+      waking = null;
+    }
+  })();
+  return waking;
+}
+
 async function send(method: string, path: string, opts: RequestOptions, token: string | null): Promise<Response> {
+  await ensureAwake();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 20_000);
   const headers: Record<string, string> = { Accept: opts.text ? 'text/html' : 'application/json', ...opts.headers };
@@ -80,8 +109,11 @@ async function send(method: string, path: string, opts: RequestOptions, token: s
     body = JSON.stringify(opts.body);
   }
   try {
-    if (opts.form) return await sendForm(method, `${API_URL}${path}`, headers, opts.form, opts.timeoutMs ?? 20_000);
-    return await fetch(`${API_URL}${path}`, { method, headers, body, signal: controller.signal });
+    const res = opts.form
+      ? await sendForm(method, `${API_URL}${path}`, headers, opts.form, opts.timeoutMs ?? 20_000)
+      : await fetch(`${API_URL}${path}`, { method, headers, body, signal: controller.signal });
+    if (res.status < 500) lastContact = Date.now();
+    return res;
   } catch (err) {
     // Development builds: show the real cause in the Metro log (production keeps the friendly message only).
     if (__DEV__) console.warn(`[network] ${method} ${path} failed: ${String(err)}`);

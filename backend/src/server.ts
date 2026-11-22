@@ -7,9 +7,10 @@ import { log } from './lib/logger.ts';
 
 await migrate();
 const app = createApp();
-const server = app.listen(config.PORT, () => {
+const server = app.listen(config.PORT, config.HOST, () => {
   log.info('Paradise API listening', {
     port: config.PORT,
+    host: config.HOST,
     env: config.NODE_ENV,
     payments: config.paymentsEnabled ? 'razorpay' : 'not configured',
     sms: config.SMS_PROVIDER,

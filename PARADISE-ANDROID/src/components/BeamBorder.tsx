@@ -2,7 +2,7 @@ import { useIsFocused } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState, type ReactNode } from 'react';
 import { View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 import { useTheme } from '@/theme/ThemeProvider';
 
 /**
@@ -41,14 +41,21 @@ export function BeamBorder({
   const angle = useSharedValue(0);
   const running = active && focused && size.w > 0;
 
+  // The ray moves slowly (one lap in ~4 s), so it steps 30 times a second, in time with the 30 fps background film:
+  // the screen then redraws 30 times a second instead of 60, and the movement looks the same (measured on Pixel 4a).
+  const pending = useSharedValue(0);
+  const frame = useFrameCallback((f) => {
+    'worklet';
+    // Collect frame time; move the ray only once ~33 ms have passed (and by exactly that much).
+    pending.set(pending.value + Math.min(f.timeSincePreviousFrame ?? 16, 100));
+    if (pending.value < 33) return;
+    angle.set((angle.value + (pending.value / duration) * 360) % 360);
+    pending.set(0);
+  }, false);
   useEffect(() => {
-    if (!running) {
-      cancelAnimation(angle);
-      return;
-    }
-    angle.set(withRepeat(withTiming(angle.value + 360, { duration, easing: Easing.linear }), -1, false));
-    return () => cancelAnimation(angle);
-  }, [running, duration, angle]);
+    frame.setActive(running);
+    return () => frame.setActive(false);
+  }, [running, frame]);
 
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.value}deg` }] }));
   const onLayout = (e: LayoutChangeEvent) => {

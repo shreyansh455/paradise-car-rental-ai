@@ -21,7 +21,7 @@ import { Card, Chip, Pill } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { dateTime, longDate, rupees } from '@/lib/format';
 import { BRANCHES, branchLabel, EXPENSE_CATEGORIES, expenseLabel, FLEET_STATE, km, monthLabel, rupeesShort, rupeesSigned, rupeesWhole, SERVICE_TYPES, serviceTypeLabel, todayIst } from '@/lib/fleet';
-import { haptic } from '@/lib/haptics';
+import { interact, type Interaction } from '@/lib/feedback';
 import { enter } from '@/lib/motion';
 import { choosePhoto } from '@/lib/pickPhoto';
 import { STATUS } from '@/lib/status';
@@ -227,14 +227,14 @@ export default function AdminCar() {
     setSheet(kind);
   };
 
-  const run = async (fn: () => Promise<unknown>, success: string) => {
+  const run = async (fn: () => Promise<unknown>, success: string, feel: Interaction = 'saved') => {
     try {
       await fn();
-      haptic.success();
+      interact(feel);
       toast(success, 'success');
       setSheet(null);
     } catch (err) {
-      haptic.error();
+      interact('actionFailed');
       toast(errorMessage(err), 'error');
     }
   };
@@ -263,12 +263,14 @@ export default function AdminCar() {
           receipt: receipt ?? undefined,
         }),
       'Service recorded',
+      'serviceSaved',
     );
 
   const saveExpense = () =>
     run(
       () => expense.mutateAsync({ body: { category: form.category as ExpenseCategory, amountPaise: paise(form.amount), spentOn: form.date!, vendor: form.vendor?.trim() || undefined, description: form.description?.trim() || undefined }, receipt: receipt ?? undefined }),
       'Expense added',
+      'expenseSaved',
     );
 
   const saveEdit = (extra?: { status: 'ACTIVE' | 'RETIRED' }) => {
@@ -286,6 +288,7 @@ export default function AdminCar() {
           ...extra,
         }),
       extra?.status === 'RETIRED' ? 'Car marked inactive' : extra?.status === 'ACTIVE' ? 'Car back in service' : 'Saved',
+      extra?.status === 'RETIRED' ? 'adminDanger' : 'saved',
     );
   };
 
@@ -303,7 +306,7 @@ export default function AdminCar() {
 
   const release = (allocationId: string) => run(() => maintenance.release.mutateAsync(allocationId), 'Back in service: the car can be booked again.');
 
-  const saveVoid = () => voidTarget && run(() => voidEntry.mutateAsync({ kind: voidTarget.kind, entryId: voidTarget.id, reason: form.reason!.trim() }), 'Entry voided. It stays on record but no longer counts.');
+  const saveVoid = () => voidTarget && run(() => voidEntry.mutateAsync({ kind: voidTarget.kind, entryId: voidTarget.id, reason: form.reason!.trim() }), 'Entry voided. It stays on record but no longer counts.', 'adminDanger');
 
   if (q.error && !u) {
     return (

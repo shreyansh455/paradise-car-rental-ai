@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVehicles } from '@/api/hooks';
 import { IconButton } from '@/components/Button';
@@ -15,6 +15,7 @@ import { dateTime } from '@/lib/format';
 import { usePrefs } from '@/store/prefs';
 import { activeFilterCount, useSearch } from '@/store/search';
 import { useLayout } from '@/lib/layout';
+import { PullToRefresh } from '@/components/PullToRefresh';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
 
@@ -123,47 +124,51 @@ export default function Explore() {
           ) : null}
         </View>
       </View>
-      <FlashList
-        key={`cols-${columns}`}
-        numColumns={columns}
-        data={items}
-        keyExtractor={(v) => v.id}
-        renderItem={({ item }) => (
-          <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
-            <VehicleCard v={item} />
-          </View>
+      <PullToRefresh refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={() => void list.refetch()}>
+        {(pull) => (
+          <FlashList
+            key={`cols-${columns}`}
+            numColumns={columns}
+            data={items}
+            keyExtractor={(v) => v.id}
+            renderItem={({ item }) => (
+              <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
+                <VehicleCard v={item} />
+              </View>
+            )}
+            ItemSeparatorComponent={() => <View style={{ height: space.lg }} />}
+            ListHeaderComponent={header}
+            contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabSpace }}
+            onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage()}
+            onEndReachedThreshold={0.6}
+            keyboardDismissMode="on-drag"
+            {...pull}
+            ListEmptyComponent={
+              list.isLoading ? (
+                <View style={{ gap: space.lg }}>
+                  <VehicleCardSkeleton />
+                  <VehicleCardSkeleton />
+                </View>
+              ) : list.error ? (
+                <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+              ) : (
+                <EmptyState
+                  icon="car-outline"
+                  title="No cars match"
+                  body={filters.onlyAvailable ? 'Nothing is free for those dates with these filters. Try other dates or fewer filters.' : 'Try a different search or fewer filters.'}
+                  action="Clear filters"
+                  onAction={() => {
+                    setQ('');
+                    useSearch.getState().resetFilters();
+                    setFilters({ q: '', onlyAvailable: false });
+                  }}
+                />
+              )
+            }
+            ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator color={c.accent} style={{ marginTop: space.lg }} /> : null}
+          />
         )}
-        ItemSeparatorComponent={() => <View style={{ height: space.lg }} />}
-        ListHeaderComponent={header}
-        contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabSpace }}
-        onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage()}
-        onEndReachedThreshold={0.6}
-        keyboardDismissMode="on-drag"
-        refreshControl={<RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={() => void list.refetch()} tintColor={c.accent} colors={[c.accent]} />}
-        ListEmptyComponent={
-          list.isLoading ? (
-            <View style={{ gap: space.lg }}>
-              <VehicleCardSkeleton />
-              <VehicleCardSkeleton />
-            </View>
-          ) : list.error ? (
-            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-          ) : (
-            <EmptyState
-              icon="car-outline"
-              title="No cars match"
-              body={filters.onlyAvailable ? 'Nothing is free for those dates with these filters. Try other dates or fewer filters.' : 'Try a different search or fewer filters.'}
-              action="Clear filters"
-              onAction={() => {
-                setQ('');
-                useSearch.getState().resetFilters();
-                setFilters({ q: '', onlyAvailable: false });
-              }}
-            />
-          )
-        }
-        ListFooterComponent={list.isFetchingNextPage ? <ActivityIndicator color={c.accent} style={{ marginTop: space.lg }} /> : null}
-      />
+      </PullToRefresh>
     </View>
   );
 }

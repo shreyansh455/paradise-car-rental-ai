@@ -1,6 +1,5 @@
 
 import React, { useState } from 'react';
-import { GoogleGenAI } from "@google/genai";
 import { Sparkles, Image as ImageIcon, Download, Loader2, Info, LayoutGrid } from 'lucide-react';
 
 const CreativeStudio: React.FC = () => {
@@ -13,46 +12,14 @@ const CreativeStudio: React.FC = () => {
   const handleGenerate = async () => {
     if (!prompt.trim()) return;
 
-    // Check for API key presence as Imagen 4.0 typically requires billing-enabled projects
-    const hasKey = await (window as any).aistudio.hasSelectedApiKey();
-    if (!hasKey) {
-      await (window as any).aistudio.openSelectKey();
-    }
-
+    // Image generation needs a server-side key (never one shipped to the browser); it is not set up yet.
     setGenerating(true);
     setError(null);
     setResultImages([]);
-
     try {
-      // Re-initialize to ensure latest API key is used
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      
-      const response = await ai.models.generateImages({
-        model: 'imagen-4.0-generate-001',
-        prompt: prompt,
-        config: {
-          numberOfImages: 4,
-          aspectRatio: aspectRatio,
-          outputMimeType: 'image/jpeg',
-        },
-      });
-
-      if (response.generatedImages && response.generatedImages.length > 0) {
-        const urls = response.generatedImages.map(img => 
-          `data:image/jpeg;base64,${img.image.imageBytes}`
-        );
-        setResultImages(urls);
-      } else {
-        throw new Error("Neural synthesis returned empty payload.");
-      }
-    } catch (err: any) {
-      console.error("Creative Studio Error:", err);
-      if (err.message?.includes("Requested entity was not found") || err.message?.includes("API key")) {
-        setError("API Auth Failure. Re-select project with active billing.");
-        await (window as any).aistudio.openSelectKey();
-      } else {
-        setError("Synthesis failed. Check connectivity or prompt safety guidelines.");
-      }
+      throw new Error('not available');
+    } catch {
+      setError('The design studio is not available yet.');
     } finally {
       setGenerating(false);
     }

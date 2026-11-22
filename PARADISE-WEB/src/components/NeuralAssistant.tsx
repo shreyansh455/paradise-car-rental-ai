@@ -1,9 +1,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { GoogleGenAI } from '@google/genai';
+import { API_URL, ApiError, authed } from '../services/auth';
 import { Bot, Send, X, Terminal, Sparkles, Loader2, Minimize2, Cpu, Zap } from 'lucide-react';
 
-const ParadiseAssistant: React.FC = () => {
+/** Keyed by the signed-in user in App, so a sign-out starts a fresh, empty chat. */
+const ParadiseAssistant: React.FC<{ signedIn?: boolean }> = ({ signedIn = false }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<{ role: 'user' | 'ai' | 'system', text: string }[]>([
     { role: 'system', text: 'CONNECTED TO PARADISE SUPPORT' },
@@ -26,17 +27,28 @@ const ParadiseAssistant: React.FC = () => {
     setIsTyping(true);
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: `You are the Paradise Car Rental Assistant. You help users rent cars in Chhattisgarh (Bhilai, Durg, Rajnandgaon). 
-        Use simple, friendly, and helpful language. Avoid technical jargon like "deployment" or "neural". 
-        If the user asks for a car, suggest the best one from the fleet.
-        User query: ${userMessage}`,
-        config: { systemInstruction: "Act as a friendly and helpful customer support agent for a premium car rental company." }
-      });
-
-      setMessages(prev => [...prev, { role: 'ai', text: response.text || "Sorry, I lost the connection. Please try again." }]);
+      // The Paradise API answers (its AI key stays on the server). Signed in, it may read this customer's own bookings.
+      const history = [...messages.filter((m) => m.role !== 'system').slice(1), { role: 'user' as const, text: userMessage }]
+        .slice(-12)
+        .map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', text: m.text.slice(0, 1000) }));
+      let text: string | undefined;
+      if (signedIn) {
+        // Through the customer's session: the assistant can then look up their own bookings (and nobody else's).
+        try {
+          text = (await authed<{ reply: string }>('POST', '/v1/assistant/chat', { messages: history })).reply;
+        } catch (e) {
+          text = e instanceof ApiError ? e.message : undefined;
+        }
+      } else {
+        const res = await fetch(`${API_URL}/v1/assistant/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Paradise-Client': 'web' },
+          body: JSON.stringify({ messages: history }),
+        });
+        const data = (await res.json().catch(() => null)) as { reply?: string; error?: { message?: string } } | null;
+        text = res.ok ? data?.reply : data?.error?.message;
+      }
+      setMessages(prev => [...prev, { role: 'ai', text: text || "Sorry, I couldn't answer that. Please try again." }]);
     } catch (err) {
       setMessages(prev => [...prev, { role: 'ai', text: "Something went wrong. Please check your internet." }]);
     } finally {

@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ComponentProps, ReactNode } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { PressableScale } from './PressableScale';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
@@ -65,7 +65,8 @@ export function Button({ label, onPress, variant = 'primary', size = 'lg', icon,
       disabled={inactive}
       scaleTo={0.97}
       onPress={() => {
-        haptic.press();
+        // Only the main call to action clicks; other buttons answer with the press scale alone.
+        if (variant === 'primary') interact('primaryPress');
         onPress?.();
       }}
       style={[
@@ -130,10 +131,7 @@ export function IconButton({
       hitSlop={6}
       scaleTo={0.88}
       dimTo={0.8}
-      onPress={() => {
-        haptic.tap();
-        onPress();
-      }}
+      onPress={onPress}
       style={{
         width: size,
         height: size,

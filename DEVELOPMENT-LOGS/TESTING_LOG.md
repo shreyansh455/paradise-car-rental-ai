@@ -703,3 +703,384 @@ A frame every 16.7 ms is 60 fps. No measurement was taken before the fix (the ph
 **Checks:** tsc and lint are clean; jest 17/17.
 
 **Not verified:** the two real payment uses (Razorpay "Slide to pay", and the test checkout sheet) with a real approved booking. Code paths: `pay()` and `payBySlide()` now reject on cancel or failure, so the thumb returns.
+
+## T-44 · 21 Nov 2026 · S-17 · Springy mobile field, "+91" alignment, landing on Home after sign-in, contact card, loading → success button
+
+**Tools:** the Pixel 4a over wireless adb (taps, `input text`, key events, screenshots, logcat), plus tsc, expo lint, jest 17/17 and the Metro production bundle (200).
+
+**Springy input on the sign-in mobile field:**
+- **Checked first on a temporary copy, then on the real screen:**
+  - digits land; the caret follows them;
+  - the number is grouped as "98765 43210", and the arrow lights up once it is valid;
+  - a short number + Enter gives a red field, a shake and the message;
+  - deleting works;
+  - success morphs into the green "Code sent to +91 …" pill, and the code screen opens.
+- **Bugs fixed on the way:**
+  - the field collapsed to zero width (an undefined animated width);
+  - the hidden input's text showed through (Android 11 drew `transparent` in black; opacity is used now);
+  - Enter took focus away (now `submitBehavior="submit"`, plus refocus on error);
+  - the caret was offset by the "+91" width (counted twice);
+  - the success pill was too narrow for its message.
+
+**"+91" alignment:** the shared `Field` now gives the prefix and the input the same text metrics (no Android font padding) and a divider. Checked on the phone: "+91 | 9876543210" sits on one line. The website's phone field was already aligned (screenshot from T-42).
+
+**Landing after sign-in (BUG-032):**
+- Signed out on the phone, opened sign-in from Profile, typed the owner's number, then got "Code sent", then the code screen (dev code filled), then pressed Verify.
+- The app now lands on the **Home** tab, signed in as the owner.
+
+**Contact card on Home:** checked on the phone: logo, two numbers (Call), email (Write), address (Map), and Instagram / Browse cars / Help.
+
+**Loading → success button ("Submit booking request"):**
+- Checked on a temporary copy that failed once, then succeeded: gold button → circle with a centred spinner → back to the button on failure → green "Request sent" pill with the check.
+- One fix: the spinner is now centred while the width changes.
+- Not checked: a real booking request, to avoid creating data.
+
+## T-45 · 22 Nov 2026 · S-17 · App would not open; release build on the phone; website back up
+**Problem reported:** "app open nhii hora" / "website also not working".
+**Cause:** the installed debug app loads its code from Metro on the laptop, and Metro, the API and the website dev servers had all stopped.
+
+**What was done:**
+- Restarted the API (port 4000) and the website (port 3000).
+- Built a release APK (`./gradlew assembleRelease --max-workers=2`). Its code is embedded, so the app no longer needs Metro.
+- Installed it on the Pixel 4a (Android 11) over wireless adb with `adb install -r`, and set `adb reverse tcp:4000`.
+
+**Checks:**
+- **Tool:** adb `screenrecord` plus an ffmpeg contact sheet.
+- **Cold launch:** no still logo or splash. The screen goes black, the car film plays, the PARADISE mark appears, then Home loads with the existing session (✅).
+- No FATAL or JS errors in logcat.
+- **curl:** http://localhost:3000 returned 200, http://192.168.29.78:3000 returned 200, and http://localhost:4000/health returned 200 (✅).
+
+**Note:** the release app reaches the API through `adb reverse`, so it only gets live data while the phone is connected to this laptop. Away from it, the app needs an API that is reachable on the internet (the VPS).
+
+## T-46 · 22 Nov 2026 · S-17 · Android pull to refresh (designbookmark "Pull to Refresh", rebuilt)
+**Static checks:** `tsc --noEmit` passed; `expo lint` reported 0 problems; Jest passed 23/23.
+
+**On the phone:** Pixel 4a (Android 11), release build, driven with adb `input swipe`, `screenrecord`, ffmpeg contact sheets, `dumpsys gfxinfo` and `dumpsys vibrator`.
+
+- **First build (❌):** the pull did nothing. Activation went through raw touch events with manual activation, and that never activated.
+  - Fix: the pan is now switched on only while the list is at its top (`enabled` is a shared value set from `onScroll`). It activates after a 5 px downward drag, and fails on an upward drag (−5 px) or a sideways one (±12 px).
+- **Home (Screen + ScrollView), ✅:**
+  - The drop grows out of the handle, the neck thins and breaks, and the words read "Pull to refresh" → "Release to refresh".
+  - On release, the spinner reads "Updating…" for about 0.7 s, then the list springs home.
+- **Trips (FlashList), ✅:** same sequence over the empty state.
+- **Scrolling, ✅:**
+  - Scrolling down and back up works as before.
+  - A downward drag that starts partway down the list scrolls it and does not refresh.
+- **Smoothness, ✅:**
+  - One pull on Trips: 148 frames, 1.35 % janky, 95th percentile 14 ms.
+  - One pull on Home: 314 frames, 1.91 % janky, 95th percentile 15 ms.
+- **Haptics, ✅:** one TOUCH vibration per pull (Prebaked effect 2), and nothing while dragging.
+
+**Not checked:**
+- the admin Bookings list and the staff screens (this test used a customer account);
+- reduce-motion mode;
+- TalkBack (it announces "Updating", but TalkBack users can't make the pull gesture).
+
+## T-47 · 22 Nov 2026 · S-17 · Fleet film background
+**Checks:** tsc, lint and Jest (23/23) passed.
+
+**On the phone:** Pixel 4a, release build, checked with adb screencap and screenrecord.
+- **Home and Profile, ✅:**
+  - The blurred clip shows behind the greeting and around the cards, and it moves.
+  - All text is readable.
+  - `gfxinfo` over 3 s of playback: 185 frames, 3.24 % janky.
+- **Sign in (opened by deep link), ✅:** the clip is visible behind the logo and heading; the field, button and terms text stay readable.
+- **Not checked:** light theme; reduce motion (still frame); Sign up, OTP and email screens (same `Screen backdrop` code path).
+
+## T-48 · 22 Nov 2026 · S-17 · Step progress on the booking form
+**Checks:** tsc, lint and Jest passed.
+
+**On the phone:**
+- Step 1 shows the white current circle.
+- After Trip, step 1 turns gold with a tick and the line fills to step 2.
+- The owner booked PCR100014 on the phone: the sequence ran through all four steps.
+- ✅ from contact sheets.
+
+## T-49 · 22 Nov 2026 · S-17 · Payment result screen
+**Checks:** tsc, lint and Jest passed.
+
+**On the phone:**
+- The owner paid PCR100012 in test mode (UPI) on this build. The booking events show APPROVED → CONFIRMED, and the payment is DEMO CAPTURED.
+- **Bug found:** after success the app ended on Home instead of Trips (two-step navigation). Fixed with a single `dismissTo('/trips')`.
+- The fix is installed but not yet re-tested with a new payment (the owner was using the phone).
+- **Not recorded by me:** the success animation frames and the failure screen. The owner tested on the phone, so ask them to confirm what they saw.
+
+## T-50 · 22 Nov 2026 · S-17 · In-app notification banner
+**Checks:** tsc, lint and Jest passed.
+
+**On the phone:**
+- I sent a test notification through the server's own `notify()` with a scratch script; it was labelled "Test: pickup tomorrow".
+  - Sent before the owner signed in: no banner (correct, since it was older than the session) and it appeared in the inbox.
+- The owner's real booking PCR100014 produced BOOKING_SUBMITTED. The banner "Request received · We are checking your documents for PCR100014…" dropped in, showed "+1 more in your inbox" (my second test), and stayed about 5 s (✅).
+- **Not possible yet:** system notifications when the app is closed. They need Firebase (`google-services.json` plus `FCM_SERVICE_ACCOUNT_JSON`), which isn't configured.
+
+## T-51 · 22 Nov 2026 · S-17 · Website parity: film, rental pass, payment result, step progress, admin banner
+**Tool:** `PARADISE-WEB/e2e/backdrop-pass-payment.e2e.mjs`, headless Chrome over CDP. It runs against the real API in development mode, signed in as the dev test account (+91 90000 00001). Bookings are seeded in the throwaway profile's IndexedDB, because the customer site still keeps bookings in the browser (WEB-02).
+
+**Result: 16/16 ✅**
+- **Fleet film (wide or portrait cut by screen shape):** Home, Sign in, Dashboard, phone width and admin sign-in.
+- **Smoothness:** the Dashboard with the film had 0 of 181 frames over 25 ms.
+- **Rental pass:** status, route, details and pickup code. A changed return date rolls only the changed characters.
+- **Payment:**
+  - Pay now shows the success screen, with the amount and booking, then continues by itself.
+  - A failed payment shows the failure screen, with Try again and Close.
+- **Booking form:** step progress at step 1 of 3.
+
+**Earlier runs, fixed along the way:**
+- The seeding order was wrong (the browser store doesn't exist until the Dashboard has loaded once).
+- The Dashboard's refresh unmounted the list. A quiet refresh is now used after payment and live updates, so the pass can show the change.
+
+**Also:** whole-site film (one film in App; pages see-through). Scrolling Home: 0 of 181 frames slow, no exceptions. Screenshots of Home sections and Fleet were checked by eye.
+
+**Not run:** the website admin panel signed in (no staff credentials used); its notification banner is untested.
+
+## T-52 · 22 Nov 2026 · S-17 · Shareable APK on Wi-Fi; app tab-switch jank
+**APK:**
+- `releases/Paradise-Car-Rental.apk` (git-ignored), built with `EXPO_PUBLIC_API_URL=http://192.168.29.78:4000`. `assets/app.config` was checked and holds that `apiUrl`.
+- Installed on the Pixel 4a with `adb reverse` removed. Home loaded the session, the featured cars and notifications over Wi-Fi only, and the API log shows the requests (✅).
+
+**Jank (adb `dumpsys gfxinfo` and framestats):**
+
+| Measurement | Before | After |
+|---|---|---|
+| Tab switching, janky frames | 82 % | 15.8 % (median 11 ms, 0 frames over 33 ms) |
+| Profile idle with the film | n/a | 0 % |
+| Home idle with the film | n/a | 63 % "janky" by gfxinfo, but it still delivers about 60 fps (pipelined; UI 6.9 ms and RenderThread 5 ms per frame); the continuous gold BeamBorder keeps it redrawing |
+
+No black frames during switches.
+
+**Not measured:** the admin tabs on the phone (no admin sign-in available to me); the same shared-film code path is used there.
+
+## T-53 · 22 Nov 2026 · S-17 · Website sign-in from the Wi-Fi address
+- **curl:** a preflight from Origin `http://192.168.29.78:3000` now returns 204, with `Access-Control-Allow-Origin` set to that origin and credentials allowed.
+- **Headless Chrome:** the OTP e2e (`e2e/otp-code.e2e.mjs`, with SITE set to `http://192.168.29.78:3000/`) passed 10/10, including "Then signed in as the test account", with no exceptions and no API errors (✅).
+
+## T-54 · 22 Nov 2026 · S-17 · Website: one sign-in page for customers and the owner/staff; temporary code shown
+**Tool:** `PARADISE-WEB/e2e/unified-signin.e2e.mjs`, headless Chrome against the dev API. **Result: 10/10 ✅**
+- **Customer:** phone `9000000001` → the "Test mode" box shows the code (`devCode` from the dev API) and fills it in → Verify signs in.
+- **Owner/staff:**
+  - "Owner or staff? Sign in here" opens the staff form, and a wrong staff password is refused with the API's message.
+  - At phone width, press and hold on PARADISE opens staff sign-in and stays on the page (no navigation home).
+
+**Not tested:** a successful owner sign-in that hands over to `/admin/` (I used no staff credentials). The code path is the admin panel's own staff login, sent as `X-Paradise-Client: web-admin`, so `/admin/` restores from its own cookie.
+
+`e2e/otp-code.e2e.mjs` now clears the pre-filled dev code before its animation checks.
+
+## T-55 · 22 Nov 2026 · S-17 · Website film back to 60 fps
+At the owner's request, the web cuts were re-made at 60 fps with the lighter blur:
+- `drive-loop-wide.mp4`: 1280×720, sigma 8, 1.9 MB;
+- `drive-loop-tall.mp4`: 720×1280, sigma 7, 1.6 MB;
+- 480 frames over 8 s, seamless loop.
+
+**Headless Chrome:** scrolling Home with the film, 181 frames, 0 over 25 ms, no exceptions (✅). The near-solid cards over the film (`.has-film`) keep the page from re-blurring it every frame. The app's clip stays 30 fps (Pixel 4a measurements, T-52).
+
+## T-56 · 22 Nov 2026 · S-17 · Security audits and fixes: API
+**Reviews:** three read-only security reviews (API + Android; website part 1; new website booking code), plus my own checks of the code.
+
+**`backend npm test`:** 118/118 ✅. New tests:
+- `security-hardening.test.ts`:
+  - no devCode for reset codes;
+  - staff never get or accept reset codes (the owner's password is unchanged);
+  - customer reset still works;
+  - at most 2 open unpaid requests (409 `TOO_MANY_OPEN`, cancel frees a slot), also with 4 parallel requests;
+  - approval needs `documents:view`;
+  - anonymous 6 MB upload gets 401;
+  - `DOCUMENT_IN_USE`;
+  - logout revokes the family.
+- `admin-origin.test.ts`: staff web login from the site origin gets 403 `ADMIN_ORIGIN_ONLY` with no cookie, and a refresh from the site origin gets 403.
+
+**Live checks (curl):**
+- an owner reset request gets no devCode;
+- the test customer's LOGIN still gets one;
+- LAN health 200 with `HOST=0.0.0.0`.
+
+**npm audit:** 0 vulnerabilities in the API's production dependencies.
+
+## T-57 · 22 Nov 2026 · S-17 · Security fixes and website on the real API: website
+- **Checks:** `tsc` and `npm run build` pass. `npm audit --omit=dev`: 0 vulnerabilities (was 25).
+- **Bundle scan:** no demo credentials, Google keys, `localhost:5000` or esm.sh.
+- **curl:** `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy` and `Permissions-Policy` on `/` and `/admin/`.
+- **`e2e/unified-signin.e2e.mjs`: 11/11 ✅**
+  - test code shown and filled in, then customer sign-in;
+  - "Owner or staff? Sign in here" opens `/admin/` sign-in, where a wrong password is refused;
+  - the admin panel refuses framing;
+  - press-and-hold on PARADISE opens the admin sign-in.
+- **`e2e/customer-booking.e2e.mjs`: 41/41 ✅** (final run after every fix, including build-time Tailwind):
+  - API cars, prices and availability;
+  - 4-step booking with a server quote, documents reused;
+  - request in review, then approval;
+  - test checkout: failed payment (failure screen), then successful (success screen);
+  - CONFIRMED with the rental pass;
+  - cancellation with the refund preview;
+  - no sideways scroll at 390 px.
+- **Superseded:** `e2e/backdrop-pass-payment.e2e.mjs` seeds the old browser store and is replaced by `customer-booking.e2e.mjs`.
+
+## T-58 · 22 Nov 2026 · S-17 · Android security build
+- **Static checks:** `tsc`, `expo lint` (0 problems) and Jest 25/25 pass.
+- **`expo prebuild -p android`:**
+  - the manifest has `android:networkSecurityConfig` and no `usesCleartextTraffic`;
+  - `network_security_config.xml` allows cleartext only for 192.168.29.78, 10.0.2.2, localhost and 127.0.0.1;
+  - `build.gradle`: release uses `signingConfigs.release`, and the build fails without the `PARADISE_UPLOAD_*` key.
+- **`apksigner verify --print-certs`:** signer `CN=Paradise Car Rental, … Bhilai, IN`, signature valid (✅); `assets/app.config` `apiUrl` is `http://192.168.29.78:4000`.
+- **On the Pixel 4a:** the old debug-signed app was uninstalled (different signer) and the new APK installed with Success. **Not tested yet:** the phone is PIN-locked, so the app didn't start behind the lock screen (no API requests). The Wi-Fi data load, the malicious `paradise://verify?…devCode=…` link (expected: redirect to sign-in) and the staff screenshot block are pending the owner unlocking the phone.
+- `releases/Paradise-Car-Rental.apk` was updated (10:08).
+
+### T-58 (continued) · 22 Nov 2026 10:30 · device checks after the owner unlocked the phone
+**Tool:** Pixel 4a with the privately signed APK, no `adb reverse` (Wi-Fi only), driven with adb (screencap, input, am start) and the API log.
+- **Wi-Fi under the new network security config ✅:** after onboarding → Skip, the API logged `/v1/config` 200 and `/v1/home` 200 from the phone, and Home shows the cars, offers and film.
+- **Malicious link ✅:** `paradise://verify?mode=login&challengeId=…&devCode=123456…` opens the normal "Sign in with your mobile" screen, empty, with no code screen and no pre-filled code.
+- **Normal sign-in with the in-memory code ✅:** test customer 9000000001, Send code → code screen with the dev code filled in → Verify → "Good morning, Test". Signed out afterwards: the confirm dialog, then the signed-out Profile.
+- **Not tested:** the staff-screen screenshot block (needs a staff sign-in on the phone; I used no staff credentials).
+
+## T-59 · 22 Nov 2026 · S-17 · App smoothness pass and card effects (Pixel 4a, release build, Wi-Fi)
+**Tool:** `scratchpad/appbench.sh` (adb input swipes and taps; `dumpsys gfxinfo framestats`, last 120 frames). gfxinfo's own "janky %" turned out to be dominated by **"High input latency"** flags, an artifact of `adb input` injecting events, so the real measures are frame time (IntendedVsync → FrameCompleted), frames over 16.7/25/33 ms and "Frame deadline missed".
+
+**Before:**
+
+| Scenario | Janky % | p90 |
+|---|---|---|
+| Home idle | 100 % | 27 ms |
+| Home scroll | 84 % | 25 ms |
+| Explore | 4.7 % | — |
+| Car page | 1.6 % | — |
+| Tab switching | 80 % | 34 ms, 9 frames over 33 ms |
+
+Home frames averaged about 32 ms.
+
+**Causes found (phase breakdown):**
+1. **Forced tab bar blur on Android 11.** The blur library re-drew the whole screen behind the bar in software whenever anything moved (film, beam). The bar is now a translucent frosted tint on Android 11 and older; real blur stays on Android 12+ and iOS.
+2. **The beam stepped 60 times a second.** It now steps 30 times a second, in time with the 30 fps film, so Home redraws 30 times a second instead of 60.
+3. **The hidden still frame was painted under the playing film.** It is now hidden at opacity 0, so it isn't drawn.
+4. **The film unloaded and reloaded on every switch between Home/Profile and the other tabs.** It now stays loaded (paused) while the tabs are focused.
+
+**After:**
+
+| Scenario | Avg frame | Over 16.7 ms | Over 25 ms | Over 33 ms | Deadline missed |
+|---|---|---|---|---|---|
+| Home idle | 16.1 ms (paced at 30 fps) | — | 0 | 0 | 1 |
+| Home scroll | 12.0 ms | 13/120 | 0 | 0 | 2 |
+| Explore | 10.2 ms | — | 0 | 0 | 2 |
+| Car page | 11.1 ms | — | 12 | 0 | 1 |
+| Tab switching | 18.7 ms (was 30.8) | — | 57 | 6 (was 60) | 5 over 5 switches |
+
+**Effects:**
+- Cards (`Card`, both `VehicleCard`s) now have a soft gold light that grows from the exact touch point (`PressableScale` `glow`, using the generated radial asset `assets/brand/soft-glow.png`), alongside the existing spring press. It is one view, transform and opacity only, active only while pressed.
+- Verified with a mid-press screenshot on the phone: a soft gold glow on the car card, no hard edge.
+
+**Checks:** tsc, lint and jest 25/25 pass. `releases/Paradise-Car-Rental.apk` updated (privately signed, Wi-Fi API).
+
+## T-60 · 22 Nov 2026 · S-17 · Website smoothness pass and card/element effects
+**Tool:** headless Chrome over CDP (rAF frame gaps, long tasks, CLS, FCP/LCP), the same script before and after (helper agent; raw numbers in `scratchpad/web-polish/before.json`/`after.json`). Phone = 390 px with the CPU throttled 4×.
+
+**Results:**
+
+| Scenario | Frames >18 ms: before → after | Other |
+|---|---|---|
+| Home scroll | 1.1 % → 0.2 % | — |
+| Fleet hover | 0.4 % → 0 % | — |
+| Phone Home scroll | **37.8 % → 0.4 %** | long tasks 3 → 0 |
+| Phone Fleet scroll | — | max frame 567 → 33 ms |
+| Home load | — | FCP 308 → 84 ms; LCP 608 → 424 ms |
+| Phone Home load | — | LCP 920 → 432 ms |
+| Admin sign-in | — | LCP 504 → 116 ms |
+
+First-load JS: 486 kB → about 380 kB (pages lazy-loaded).
+
+**Causes fixed:**
+- off-screen infinite animations (now paused by an IntersectionObserver);
+- the border beam re-styling every element of the card each frame;
+- scroll listeners causing re-renders (replaced by an observed sentinel);
+- the Listings filter panel rebuilt on every keystroke (it also broke the price slider);
+- the page entrance kept its transform, which broke `position: fixed` and hover lifts;
+- opacity classes on `var()` colours that produced no CSS, leaving bare blurs over the film;
+- a 404 `/index.css`;
+- the "BOOK NOW" label squeezed.
+
+**Effects** (`src/shared/motion.ts`, `src/shared/fx.css`): cursor-following spotlight, lift and spring press, primary-button sheen, keyboard focus ring, staggered reveals, image fade-in, skeleton shimmer and a reduced-motion fallback. Applied to the Home tiles, fleet cards, car details, the Dashboard and the admin `Card`/`Stat`/rows.
+
+**My verification afterwards:**
+- `tsc` and the build pass;
+- security headers are still on `/` and `/admin/`;
+- no Tailwind CDN or import map;
+- bundle clean (no demo credentials, keys, `localhost:5000` or esm.sh);
+- `npm audit`: 0;
+- helper's e2e: sign-in 11/11 and booking 41/41.
+
+I also changed fleet card names to wrap to 2 lines instead of truncating ("SCORPIO N (MANUAL) DIESEL"), checked by screenshot; scroll measured at 0/181 slow frames.
+
+**Known and not changed:** the phone menu overlaps the header (BUG-014); a third-party texture image in the announcement bar; other `/NN` opacity classes on `var()` colours not audited.
+
+## T-61 · 22 Nov 2026 · S-17 · App: sign-in and sign-up opening animation
+**Changes:**
+- The `(auth)` modal opens with `fade_from_bottom` instead of a full-screen `slide_from_bottom`.
+- `AuthHero`:
+  - the logo pops in with one 560 ms keyframe (0.78 → 1.045 → 1, rising 10 px; not a spring, to keep the opening frames light);
+  - a soft gold bloom behind the logo (the radial `soft-glow.png`, tinted) plays once over 1.1 s;
+  - title and subtitle rise in order.
+- **Sign in:** the field, the divider, the option cards and the footer follow in order (`enter(3..5)`).
+- **Sign up:** now shows the logo with the bloom, and the four fields rise one by one, then the footer.
+- **Reduce motion:** no pop, no bloom, plain fades.
+
+**Checks:** tsc, lint and jest 25/25 pass.
+
+**On the phone:** Pixel 4a, owner's light theme, `paradise://sign-in` opened while signed in (same screen and transition as Profile → Sign in; the owner was not signed out), `screenrecord` at 12 fps:
+- the sign-in screen fades and rises over Profile;
+- the logo pops in with a warm glow;
+- then the heading, the field, the button and the keyboard.
+
+No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
+
+## T-62 · 22 Nov 2026 · S-17 · App: premium "Code sent" and "Verified" moments
+**Changes:**
+- **`SpringyInput` success:**
+  - the morph is softened (300/20 → 190/21);
+  - a white disc draws its tick (new `DrawnCheck`, stroke by stroke);
+  - one sheen sweeps across the pill;
+  - a "confirm" tap (`success` cue) plays when the pill lands;
+  - sign-in plays a light `tick` as the digits fly, and holds 1.9 s (was 1.1 s).
+- **`OtpInput` verified:**
+  - merge 260/24 → 200/24 (it starts at 300 ms while checking);
+  - green 220/28 → 160/26, starting at 420 ms;
+  - a self-drawing tick in a white disc, one green ring ripple and one sheen;
+  - a new `verified` cue (notification-success double pulse) at 600 ms, synced with the green;
+  - `verify.tsx` holds 1.5 s (was 0.75 s), and its old `haptic.success` was removed (no double buzz).
+- **Reduce motion:** no ring, no sheen, critically damped springs.
+
+**Checks:** tsc, lint and jest 25/25 pass.
+
+**On the phone** (Pixel 4a, `paradise://sign-in` while signed in as the owner, test number 9000000001; the code screen was not completed, so the owner's session was kept):
+- `screenrecord` at 10 fps: busy dots → digits fly → green pill → white disc with the tick drawing → sheen crossing → code screen after about 2 s ✅
+- `dumpsys vibrator`: Enter at 12:04:39.686, `tick` (prebaked 21) at :39, then `confirm` (prebaked 0) at :40, as designed ✅
+- **Not recorded on the phone:** the Verified moment (finishing it would replace the owner's session); the code compiles and uses the same primitives.
+
+**Note:** the phone's Touch feedback intensity is low, so Android scales app waveforms down (amplitudes 50/60 → 6/9). That is the owner's setting, and the app respects it.
+
+## T-63 · 22 Nov 2026 · S-17 · App: light mode polish (BUG-045)
+**Checks:** tsc, lint and jest 25/25 pass. Release APK built (`--max-workers=2`) and installed on the phone at 12:29 ✅
+
+**On the phone** (Pixel 4a, `adb screencap`):
+- The owner's app theme was **Dark**, so I switched the app to Light (and the phone's night mode off) only for the captures, then put both back (app: Dark, phone: night mode on — confirmed by a screenshot and `cmd uimode night`).
+- Light mode, 8 screens: Home (top and scrolled), Explore, car page, Trips, Profile, sign-in, Settings ✅
+  - warm cream background, the film is soft behind content and no longer muddy;
+  - cards stand apart with a soft shadow;
+  - sign-in header: a round gold glow, no strip under the close button;
+  - tab bar: warm frosted, readable.
+- "Available" badge on car photos: before, green on a see-through pill, barely visible; after, a solid backing, clearly readable (before/after crops compared) ✅
+- Dark mode captured too (before the switch): unchanged ✅
+
+**Minor, not changed:** the "off" switch track in Settings is pale in light mode but still visible.
+
+`releases/Paradise-Car-Rental.apk` updated (12:30).
+
+## T-64 · 22 Nov 2026 · S-17 · Free test deployment prep (DEPLOY-01, D-031)
+**Changes:**
+- API: `DOCUMENT_STORAGE=database` (new `document_blobs` table, migration 007); base64 `DOCUMENT_ENCRYPTION_KEY` accepted.
+- App: wake-up wait for a sleeping server (`src/api/client.ts`).
+- `render.yaml` (API + PostgreSQL, free plan, test mode).
+
+**Checks:**
+- API: typecheck ✅, `npm test` **121/121** ✅ (new `test/storage-database.test.ts`: database round trip, encrypted at rest, removal, bad keys refused, base64 key normalised).
+- App: tsc ✅, lint ✅, jest **26/26** ✅ (new: one shared `/health` wake-up call before the first requests, none afterwards).
+- Pending changes scanned for secrets and large files before any push: no keys, no `.env`, no file over 5 MB (only `backend/.env.example` with a `CHANGE_ME` placeholder).
+
+**Not yet done:** the actual deploy (needs commit/push approval and the owner's Render account) and the APK built against the Render address.

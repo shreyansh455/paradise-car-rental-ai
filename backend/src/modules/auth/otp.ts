@@ -79,7 +79,8 @@ export async function requestOtp(input: { channel: OtpChannel; destination: stri
     resendAvailableAt: new Date(Date.now() + RESEND_COOLDOWN_SECONDS * 1000).toISOString(),
     maskedDestination: channel === 'SMS' ? maskPhone(destination) : maskEmail(destination),
     // Development only (see config.devSignIn): hand the code to the app so testers can sign in without SMS.
-    ...(devCodeVisible(channel) && input.deliver ? { devCode: code } : {}),
+    // Never for password resets: a reset code in a response would let anyone who can reach the API take over an account.
+    ...(devCodeVisible(channel) && input.deliver && input.purpose !== 'RESET_PASSWORD' ? { devCode: code } : {}),
   };
 }
 

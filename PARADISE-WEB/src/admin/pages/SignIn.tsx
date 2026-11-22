@@ -1,4 +1,5 @@
 import { GoldBeam } from '../../shared/GoldBeam';
+import DriveBackdrop from '../../shared/DriveBackdrop';
 import { useState, type FormEvent } from 'react';
 import { Check, Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { ApiError, changePassword, signIn, signOut } from '../api';
@@ -46,6 +47,7 @@ export function SignIn({ notice }: { notice?: string }) {
 
   return (
     <div className="auth">
+      <DriveBackdrop bgVar="--bg" zIndex={-1} strength={0.85} />
       <div className="auth-aurora" aria-hidden />
       <GoldBeam className="auth-beam" strength={0.85}>
       <GoldBeam className="auth-beam" strength={0.85}>

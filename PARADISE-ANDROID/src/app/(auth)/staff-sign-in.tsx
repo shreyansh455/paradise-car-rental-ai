@@ -53,7 +53,7 @@ export default function StaffSignIn() {
   };
 
   return (
-    <Screen narrow
+    <Screen backdrop narrow
       right={<IconButton icon="close" label="Close" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} />}
       footer={
         <>

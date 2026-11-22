@@ -245,3 +245,90 @@ Newest last. "Owner" = decided by the project owner; "Engineering" = technical c
 **Removal:** set `DEMO_PAYMENTS=false` (or add the Razorpay keys). To clean up test data later, run `SELECT * FROM payments WHERE provider = 'DEMO'`.
 
 **Caveat:** confirmed test bookings count as paid bookings in revenue figures on this development database.
+
+## D-028 · 22 Nov 2026 · Launch film "Cinematic Approach" (replaces the side-drive idea)
+
+**Owner request:** a premium, about 4 s launch animation in five scenes: horizon light, distant headlights, a sedan approaching, a stop with a halo, then the P emblem, PARADISE and CAR RENTAL. Later added:
+- no logo on the start screen ("sidhe animation start karo app open karte hi");
+- more premium;
+- smooth at 120 fps.
+
+**Decision:** an in-app film (`src/components/CinematicIntro.tsx`) built with Reanimated, expo-image and expo-linear-gradient. **No Rive or Skia**:
+- Rive needs a hand-authored `.riv` animation, which can't be produced here.
+- Skia would add a large native dependency for lighting that glow images and gradients already achieve.
+
+**The car:** the one from the owner's logo artwork, cut out by `brand/intro/make_intro.py`.
+
+**Motion:**
+- **Approach:** a pinhole-camera projection. Width and height below the horizon both scale with 1/distance, so the car comes down the road towards you. Distance eases in log space: accelerate, then brake.
+- **Camera and lighting:** a slow camera push-in, a vignette, a restrained anamorphic flare, thin gold road reflections, a nose dip on braking, a headlight "breath" and a gold halo.
+- **Mark:** PARADISE settles letter by letter (transforms only), and the CAR RENTAL rules draw outwards.
+
+**Start-up behaviour:**
+- **Splash:** the native splash is just the film's charcoal (blank image), so the film starts the moment the app opens.
+- **Once per cold start:** it doesn't play on resume or when returning to Home (a module-level flag).
+- **No extra waiting:** the session restores during the film. The first screen mounts only once the car has stopped (t = 2.9 s), so building it never steals motion frames. The film leaves when that screen has had 0.7 s to draw.
+- **Skip and reduced motion:** tap to skip. With Android "Remove animations" on, only the logo shows.
+
+**Frame rate:**
+- The whole film runs on the UI thread (no JS work per frame), so it follows the display's rate.
+- A config plugin (`plugins/withHighRefreshRate.js`) asks for the display's highest refresh mode, e.g. 120 Hz on Galaxy foldables.
+- The Pixel 4a screen is 60 Hz, so 120 fps can't be shown on it.
+
+## D-029 · 22 Nov 2026 · Haptics and micro-interactions system
+
+**Owner request:** a consistent, premium tactile system across the app: a central manager; contextual cues for customer, admin and assistant; payment feedback; and user control.
+
+**Decision:** four small modules. Screens never call the vibrator directly.
+
+**`lib/haptics.ts` (HapticManager):** 12 named cues (tick, select, press, toggleOn/Off, transition, success, warning, error, booking, paymentSuccess, paymentFailure).
+- **Android:**
+  - Frequent and light cues use the system's own haptic constants (`performHapticFeedback`). They follow the user's Android Touch-feedback / Vibration settings and need no VIBRATE permission.
+  - Android 14 constants (SEGMENT_TICK, TOGGLE_*) fall back on older phones.
+  - Rare, important cues (payment success, warnings) use short waveforms, so they feel distinct.
+- **iOS:** UIKit generators.
+- **Guards:**
+  - off when the user disables haptics;
+  - the same cue isn't repeated within 90 ms, and nothing plays within 40 ms;
+  - a stronger cue always plays, while a trivial one right after an important one is dropped;
+  - calls are fire-and-forget and silent without a vibrator.
+
+**`lib/feedback.ts` (InteractionFeedback):** one table from about 35 interactions to cues: tabSwitch, citySelect, dateSet, wishlistAdd, formInvalid, documentUploaded, bookingSubmitted, bookingApproved/Rejected, paymentSuccess/Failed, pullToRefresh, notificationArrived, adminApprove/Reject, pickup/returnConfirmed, odometerUnusual, service/expenseSaved, adminDanger, and assistantListen/Done/Failed.
+- Anything not in the table never vibrates: renders, API calls and background updates.
+
+**`lib/accessibility.ts` (AccessibilityPreferences):**
+- `useReduceMotion()` combines the user's choice (Follow phone / Reduce / Full) with the system setting. `<ReducedMotionConfig>` at the root applies it to every `ReduceMotion.System` animation.
+- The haptics switch is stored in prefs.
+
+**`lib/motion.ts` (AnimationManager, existing):** springs, entrances, tab transition. New visual partners:
+- a chip pop on selection;
+- a field shake on validation errors;
+- a slider shake on failed payments;
+- payment and booking checkmarks (existing).
+
+**Payment rule:** the payment-success cue plays only after `onConfirm` resolves, which for Razorpay is after server verification and for the test checkout after the server confirms.
+
+**Sound:** Paradise has no sound effects of its own. Tap sounds follow Android's "Touch sounds" setting, which the Settings screen explains, so there is no switch that would do nothing.
+
+## D-030 · 22 Nov 2026 · One sign-in page on the website for customers and the owner/staff
+**Decision:** the website's sign-in page works like the app's.
+- Customers use a phone code, email or Google.
+- The owner and staff use "Owner or staff? Sign in here" (or press and hold PARADISE), which takes a staff ID and password. That signs in through `POST /v1/auth/staff/login` as the web admin client and opens `/admin/`.
+- If a staff account tries a customer method, the API answers `USE_STAFF_SIGN_IN` and the page switches to the staff form.
+
+**Why:**
+- It's one entry point, as the owner asked.
+- It keeps the API rule that staff accounts never sign in with codes or customer passwords.
+- Staff and customer sessions keep separate cookies.
+
+**Temporary codes:** while no SMS/email provider is configured (development, `console` delivery), the API returns `devCode` and the website shows and pre-fills it, as the app already did. It is never returned when a real provider is set, nor in production.
+
+## D-031 · 22 Nov 2026 · Free test deployment on Render
+**Decision:** for sharing the app with testers, the API and PostgreSQL run on Render's free plan (`render.yaml`, region Singapore), in **test mode**: `NODE_ENV=development`, `DEV_SIGN_IN=true` (codes shown in the app), `DEMO_PAYMENTS=true` (labelled test checkout). The APK points at the Render https address. Not a launch setup: launch stays SEC-02 (paid hosting, `NODE_ENV=production`, SMS/email, Razorpay, own domain).
+
+**Consequences and safeguards:**
+- Anyone with the app can sign in to any *customer* phone number (codes are shown). Testers must use test data only and upload sample photos, never real licences or IDs. Staff and the owner still need a staff ID and password; codes never work for them.
+- Free web services sleep after about 15 minutes; the app now waits for one wake-up call (`/health`, up to 75 s) after a quiet spell instead of timing out.
+- Free disks are wiped on restart, so documents are stored encrypted in PostgreSQL (`DOCUMENT_STORAGE=database`, migration 007). Disk storage stays the default.
+- Render generates secrets in base64, so `DOCUMENT_ENCRYPTION_KEY` now also accepts base64 of 32 bytes (normalised to hex).
+- The free database expires after Render's free period; test data is disposable.

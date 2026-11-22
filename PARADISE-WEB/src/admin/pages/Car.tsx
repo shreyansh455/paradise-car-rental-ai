@@ -17,8 +17,12 @@ export async function openFile(path: string) {
   const w = window.open('', '_blank');
   try {
     const url = await fileUrl(path);
-    if (w) w.location.href = url;
-    else window.location.href = url;
+    if (w) {
+      w.opener = null;
+      w.location.href = url;
+    } else window.location.href = url;
+    // Customer ID images must not stay addressable in this tab for its whole life: the opened page keeps what it shows.
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (e) {
     w?.close();
     toast(errorText(e), 'bad');

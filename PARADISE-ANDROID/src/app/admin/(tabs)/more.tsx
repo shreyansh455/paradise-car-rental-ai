@@ -30,7 +30,7 @@ export default function AdminMore() {
     ]);
 
   return (
-    <Screen inTabs title="More">
+    <Screen backdrop="shared" inTabs title="More">
       <Animated.View entering={enter(0)}>
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
@@ -60,7 +60,7 @@ export default function AdminMore() {
         <Card padded={false}>
           <ListRow icon="key-outline" title="Change password" subtitle="At least 12 characters" onPress={() => router.push('/admin/set-password')} />
           <Divider inset={64} />
-          <ListRow icon="settings-outline" title="Settings" subtitle="Light or dark theme, fingerprint unlock" onPress={() => router.push('/settings')} />
+          <ListRow icon="settings-outline" title="Settings" subtitle="Theme, fingerprint unlock, haptics and motion" onPress={() => router.push('/settings')} />
         </Card>
       </Animated.View>
       <Animated.View entering={enter(3)}>

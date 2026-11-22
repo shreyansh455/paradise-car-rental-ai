@@ -3,6 +3,7 @@ import { useRef, type ComponentRef } from 'react';
 import { View } from 'react-native';
 import { useFleet } from '@/api/hooks';
 import { FloatingTabBar, TabBarBridge, type TabIcons } from '@/components/FloatingTabBar';
+import { DriveBackdrop } from '@/components/DriveBackdrop';
 import { GlassTarget } from '@/components/Glass';
 import { tabTransition } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -24,7 +25,10 @@ export default function AdminTabs() {
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <GlassTarget targetRef={target} blur="always">
-        <Tabs tabBar={(props) => <TabBarBridge barId="admin" {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: c.bg }, ...tabTransition }}>
+        {/* One film for every admin tab, drawn once here behind the screens: switching tabs never reloads it (no black
+            flash). Inside the blur target on purpose (outside it, the glass bar re-blurred every video frame). */}
+        <DriveBackdrop />
+        <Tabs tabBar={(props) => <TabBarBridge barId="admin" {...props} />} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: 'transparent' }, ...tabTransition }}>
           <Tabs.Screen name="index" options={{ title: 'Today' }} />
           <Tabs.Screen name="bookings" options={{ title: 'Bookings' }} />
           <Tabs.Screen name="fleet" options={{ title: 'Fleet', tabBarBadge: attention || undefined }} />

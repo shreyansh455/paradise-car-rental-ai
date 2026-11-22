@@ -1,16 +1,18 @@
 # Current status
 
-> **Updated:** 21 Nov 2026, evening IST, session S-16
+> **Updated:** 22 Nov 2026, 12:30 IST, session S-17 (since 10:15: card effects, sign-in animations, "Code sent"/"Verified" moments, light-mode polish — T-60 to T-63, BUG-045)
 
 ## Right now
 
 | | |
 |---|---|
-| **Active project** | **BACKEND + ANDROID + WEB:** secure admin system, fleet finance, web admin panel and admin assistant (owner request S-16, D-023) |
-| **Task in progress** | ADMIN-09 walk-in booking (bigger car picker, document photos, stepped layout) is built and tested (T-38). Still to do: one real create-and-upload on the phone |
-| **Last modification** | S-17: smoothness, weekend offer, beams, assistant changes (D-026), foldables, walk-in documents (`POST /v1/staff/bookings/:id/documents`). **Nothing committed yet** |
-| **Next task** | Owner uses the Super Admin `owner@paradise.local`. At the owner's request it has a simple development password (told to the owner directly, not written here); it **must be replaced before launch** (production: `npm run admin -- create` on the server). Decide whether to block the old dev admin `admin@paradise.local` |
-| **Waiting on the owner** | Commit approval · blocking the old dev admin · Google OAuth client ids (AUTH-04) · D-015 · DOC-04 (GitHub sign-in) · MSG91/Resend · OPS-01/02 |
+| **Active project** | **ALL:** the website now runs on the real API (WEB-02 ✅); one sign-in page for customers and the owner/staff (D-030); security audit and fixes (SEC-01 ✅, BUG-039 to BUG-044) |
+| **Last modification** | Security hardening (API, website, Android), Tailwind built at build time, private release signing. **Nothing committed yet** |
+| **Tests** | API 118/118 · website e2e: sign-in 11/11, booking → payment → pass → cancel 41/41 · app: tsc, lint, jest 25/25 · signed APK verified and checked on the phone over Wi-Fi: data, link attack blocked, sign-in (`releases/Paradise-Car-Rental.apk`) |
+| **Next task** | SEC-02, production on the VPS (`guides/web-security-headers.md`). The owner checks the staff screenshot block with their staff sign-in |
+| **Waiting on the owner** | Commit approval · back up the release key (`~/.paradise/paradise-upload.jks` + `~/.gradle/gradle.properties`) · OK to delete the RETIRED legacy web files · VPS/domain for SEC-02 · Firebase files · Razorpay keys · the dev admin `admin@paradise.local` · MSG91/Resend |
+
+**Earlier status (21 Nov):** the secure admin system, fleet finance, the web admin panel and the admin assistant (D-023); walk-in booking ADMIN-09 (T-38). The Super Admin `owner@paradise.local` has a simple development password (told to the owner directly) that **must be replaced before launch**.
 
 ## Done and verified
 

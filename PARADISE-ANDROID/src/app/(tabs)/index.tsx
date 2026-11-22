@@ -10,6 +10,7 @@ import { useSession } from '@/auth/session';
 import { Button, IconButton } from '@/components/Button';
 import { DateTimeField } from '@/components/DateTimeField';
 import { ErrorState, Skeleton } from '@/components/Feedback';
+import { ContactCard } from '@/components/ContactCard';
 import { ParallaxCarousel } from '@/components/ParallaxCarousel';
 import { Screen } from '@/components/Screen';
 import { Card, Chip, SectionHeader } from '@/components/Surface';
@@ -56,7 +57,7 @@ export default function Home() {
 
   const data = home.data;
   return (
-    <Screen inTabs refreshing={home.isRefetching} onRefresh={() => void home.refetch()}>
+    <Screen backdrop="shared" inTabs refreshing={home.isRefetching} onRefresh={() => void home.refetch()}>
       <Animated.View entering={enter(0)} style={styles.header}>
         <View style={{ gap: 4, flex: 1 }}>
           <Wordmark size={12} />
@@ -198,6 +199,10 @@ export default function Home() {
           </View>
           <Ionicons name="chevron-forward" size={18} color={c.textTertiary} />
         </Card>
+      </Animated.View>
+
+      <Animated.View entering={enter(8)}>
+        <ContactCard />
       </Animated.View>
     </Screen>
   );

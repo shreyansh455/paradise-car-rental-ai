@@ -11,8 +11,16 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * google-services.json Firebase config for push notifications. Included automatically when present.
  */
 const apiUrl = (process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:4000').replace(/\/+$/, '');
+// A production build must talk to the API over HTTPS only (OTPs, tokens and ID documents travel on this connection).
+// Mark one with APP_ENV=production; it refuses to build with an http:// API.
+if (process.env.APP_ENV === 'production' && !apiUrl.startsWith('https://')) {
+  throw new Error(`APP_ENV=production needs an https:// EXPO_PUBLIC_API_URL (got ${apiUrl}).`);
+}
+// Cleartext is allowed only for the development API host this build points at (plus the emulator and localhost).
+const cleartextHosts = apiUrl.startsWith('http://') ? [...new Set([new URL(apiUrl).hostname, '10.0.2.2', 'localhost', '127.0.0.1'])] : [];
 const googleServicesFile = fs.existsSync(path.join(__dirname, 'google-services.json')) ? './google-services.json' : undefined;
-const BRAND_BG = '#07070A';
+// The launch film's charcoal: the native splash is just this colour, so the film starts the moment the app opens.
+const BRAND_BG = '#0A0A0D';
 
 // Keeps Razorpay's checkout classes when R8 shrinks the release build (from Razorpay's Android integration guide).
 const razorpayProguard = `
@@ -62,7 +70,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-router',
-    ['expo-splash-screen', { backgroundColor: BRAND_BG, image: './assets/splash-icon.png', imageWidth: 260, dark: { backgroundColor: BRAND_BG, image: './assets/splash-icon.png' } }],
+    './plugins/withHighRefreshRate',
+    ['./plugins/withNetworkSecurity', { hosts: cleartextHosts }],
+    './plugins/withReleaseSigning',
+    // No logo on the native splash (owner's request): a blank image, so Android 12+ does not fall back to the app icon.
+    ['expo-splash-screen', { backgroundColor: BRAND_BG, image: './assets/splash-blank.png', imageWidth: 1, dark: { backgroundColor: BRAND_BG, image: './assets/splash-blank.png' } }],
     'expo-secure-store',
     ['expo-notifications', { icon: './assets/notification-icon.png', color: '#F59E0B', defaultChannel: 'bookings' }],
     [
@@ -92,8 +104,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-build-properties',
       {
         android: {
-          // Plain HTTP is only allowed when the build points at a local development API.
-          usesCleartextTraffic: apiUrl.startsWith('http://'),
+          // Cleartext is never app-wide; see plugins/withNetworkSecurity.js (only the dev API host, when http://).
+          usesCleartextTraffic: false,
           enableMinifyInReleaseBuilds: true,
           enableShrinkResourcesInReleaseBuilds: true,
           extraProguardRules: razorpayProguard,

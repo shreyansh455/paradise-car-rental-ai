@@ -1,18 +1,19 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '@/api/client';
 import { useAssistant, useConfig } from '@/api/hooks';
 import { IconButton } from '@/components/Button';
+import { PromptBox } from '@/components/PromptBox';
 import { EmptyState } from '@/components/Feedback';
 import { Text } from '@/components/Text';
 import { VehicleTile } from '@/components/VehicleCard';
 import { useTabBarSpace } from '@/components/FloatingTabBar';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { useTheme } from '@/theme/ThemeProvider';
-import { font, radius, space } from '@/theme/tokens';
+import { radius, space } from '@/theme/tokens';
 import type { AssistantMessage, VehicleSummary } from '@shared/api-types';
 
 interface Msg extends AssistantMessage {
@@ -22,6 +23,9 @@ interface Msg extends AssistantMessage {
 }
 
 const SUGGESTIONS = ['7-seater SUV for this weekend?', 'Booking ke liye kaunse documents chahiye?', 'मेरी बुकिंग का स्टेटस क्या है?', 'How does the security deposit work?'];
+
+// Number of the latest question; a reply to an older (stopped) question is dropped. One assistant screen exists at a time.
+let latestQuestion = 0;
 
 export default function Assistant() {
   const c = useTheme();
@@ -33,20 +37,33 @@ export default function Assistant() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const list = useRef<FlatList<Msg>>(null);
 
+  // Each question gets a number; Stop (in the prompt box) moves on, so a late answer to a stopped question is dropped.
+  const [waiting, setWaiting] = useState(false);
   const send = async (text: string) => {
     const t = text.trim();
-    if (!t || chat.isPending) return;
-    haptic.tap();
+    if (!t || waiting) return;
+    const id = ++latestQuestion;
     const user: Msg = { id: `u${Date.now()}`, role: 'user', text: t };
     const history = [...messages.filter((m) => !m.error), user];
     setMessages((m) => [...m, user]);
     setInput('');
+    setWaiting(true);
     try {
       const res = await chat.mutateAsync(history.slice(-12).map(({ role, text: x }) => ({ role, text: x })));
+      if (id !== latestQuestion) return;
+      interact('assistantDone');
       setMessages((m) => [...m, { id: `a${Date.now()}`, role: 'assistant', text: res.reply, vehicles: res.vehicles }]);
     } catch (err) {
+      if (id !== latestQuestion) return;
+      interact('assistantFailed');
       setMessages((m) => [...m, { id: `e${Date.now()}`, role: 'assistant', text: errorMessage(err), error: true }]);
+    } finally {
+      if (id === latestQuestion) setWaiting(false);
     }
+  };
+  const stop = () => {
+    latestQuestion += 1;
+    setWaiting(false);
   };
 
   if (config.data && !config.data.assistantEnabled) {
@@ -119,7 +136,7 @@ export default function Assistant() {
           </Animated.View>
         )}
         ListFooterComponent={
-          chat.isPending ? (
+          waiting ? (
             <View style={[styles.bubble, { backgroundColor: c.surface, alignSelf: 'flex-start', marginTop: space.md }]}>
               <Text tone="tertiary">Checking…</Text>
             </View>
@@ -128,17 +145,18 @@ export default function Assistant() {
       />
 
       <View style={[styles.composer, { paddingBottom: space.sm, borderColor: c.border, backgroundColor: c.bg }]}>
-        <TextInput
-          value={input}
-          onChangeText={setInput}
-          placeholder="Ask anything about renting a car"
-          placeholderTextColor={c.textTertiary}
-          multiline
-          maxLength={1000}
-          style={[styles.input, { color: c.text, backgroundColor: c.surface, borderColor: c.border, fontFamily: font.medium }]}
-          accessibilityLabel="Message"
-        />
-        <IconButton icon="arrow-up" label="Send" tone="accent" onPress={() => void send(input)} />
+        <View style={{ flex: 1 }}>
+          <PromptBox
+            value={input}
+            onChangeText={setInput}
+            onSend={(t) => void send(t)}
+            onStop={stop}
+            busy={waiting}
+            placeholder="Ask about cars, prices or your trip"
+            thinkingLabel="Checking cars and prices"
+            doneLabel="Answer ready"
+          />
+        </View>
       </View>
       <Text variant="caption" tone="tertiary" align="center" style={{ paddingBottom: space.sm }}>
         Answers come from live Paradise data. Do not share OTPs or ID numbers.
@@ -152,5 +170,4 @@ const styles = StyleSheet.create({
   suggestion: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1 },
   bubble: { maxWidth: '86%', paddingHorizontal: space.md, paddingVertical: space.sm + 2, borderRadius: 18 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, paddingHorizontal: space.lg, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
-  input: { flex: 1, minHeight: 44, maxHeight: 120, borderRadius: 22, borderWidth: 1, paddingHorizontal: space.lg, paddingTop: 11, paddingBottom: 11, fontSize: 15 },
 });

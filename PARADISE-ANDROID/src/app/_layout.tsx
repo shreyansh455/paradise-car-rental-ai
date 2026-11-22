@@ -5,12 +5,17 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ReducedMotionConfig } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { persistOptions, queryClient } from '@/api/queryClient';
 import { onSignedOut, useSession } from '@/auth/session';
+import { NotificationBannerHost } from '@/components/NotificationBanner';
+import { PaymentResultHost } from '@/components/PaymentResult';
+import { CinematicIntro } from '@/components/CinematicIntro';
+import { useReduceMotionMode } from '@/lib/accessibility';
 import { LockScreen } from '@/components/LockScreen';
 import { OfflineBanner, ToastHost } from '@/components/Feedback';
 import { registerForPush, useNotificationLinks } from '@/lib/push';
@@ -22,9 +27,14 @@ SplashScreen.setOptions({ duration: 300, fade: true });
 
 const RELOCK_AFTER_MS = 5 * 60_000;
 
+// The launch film plays once per cold start: not when the app comes back from the background, and not when the
+// user returns to Home (this module is only loaded once per process).
+let introPlayed = false;
+
 function Navigator() {
   const c = useTheme();
   const status = useSession((s) => s.status);
+  const userId = useSession((s) => s.user?.id);
   const biometricLock = usePrefs((s) => s.biometricLock);
   const backgroundedAt = useRef<number | null>(null);
 
@@ -51,11 +61,13 @@ function Navigator() {
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg }, animation: 'ios_from_right' }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-        <Stack.Screen name="(auth)" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="(auth)" options={{ presentation: 'modal', animation: 'fade_from_bottom' }} />
         <Stack.Screen name="filters" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
       </Stack>
       <OfflineBanner />
       <ToastHost />
+      {status === 'signedIn' ? <NotificationBannerHost key={userId ?? 'me'} /> : null}
+      <PaymentResultHost />
       {status === 'locked' && <LockScreen />}
     </View>
   );
@@ -88,20 +100,48 @@ export default function RootLayout() {
   );
 
   const ready = fontsLoaded && hydrated && status !== 'booting';
+  const motionMode = useReduceMotionMode();
+  const [showIntro, setShowIntro] = useState(!introPlayed);
+  // The native splash hands over to the launch film as soon as the fonts are in; the app keeps starting up
+  // underneath (session restore etc.), so the film adds no waiting of its own.
   useEffect(() => {
-    if (ready) SplashScreen.hide();
-  }, [ready]);
-  if (!ready) return null;
+    if (showIntro ? fontsLoaded : ready) SplashScreen.hide();
+  }, [showIntro, fontsLoaded, ready]);
+  // The film leaves only after the first screen has had a moment to draw underneath it, so the hand-over never
+  // shows an empty dark frame (this matters most with "Remove animations" on, when the film itself is very short).
+  // The first screen is built underneath only once the film reaches a calm moment (the car has stopped), so mounting
+  // it never steals frames from the motion.
+  const [mountApp, setMountApp] = useState(!showIntro);
+  const appMounted = ready && (mountApp || !showIntro);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!appMounted) return;
+    const timer = setTimeout(() => setSettled(true), 700);
+    return () => clearTimeout(timer);
+  }, [appMounted]);
+  const mountNow = useCallback(() => setMountApp(true), []);
+  const introDone = useCallback(() => {
+    introPlayed = true;
+    setShowIntro(false);
+  }, []);
+  if (!fontsLoaded || (!ready && !showIntro)) return null;
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
-          <ThemeProvider>
-            <Navigator />
-          </ThemeProvider>
-        </PersistQueryClientProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <View style={{ flex: 1, backgroundColor: '#0A0A0D' }}>
+      {/* Every animation made with ReduceMotion.System follows Settings → Interaction & haptics → Motion. */}
+      <ReducedMotionConfig mode={motionMode} />
+      {appMounted ? (
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <SafeAreaProvider>
+            <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+              <ThemeProvider>
+                <Navigator />
+              </ThemeProvider>
+            </PersistQueryClientProvider>
+          </SafeAreaProvider>
+        </GestureHandlerRootView>
+      ) : null}
+      {showIntro ? <CinematicIntro ready={settled} onMountApp={mountNow} onDone={introDone} /> : null}
+    </View>
   );
 }

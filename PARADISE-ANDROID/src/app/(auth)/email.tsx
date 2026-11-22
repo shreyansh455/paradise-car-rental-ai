@@ -56,7 +56,7 @@ export default function EmailSignIn() {
   };
 
   return (
-    <Screen narrow back footer={<Button label="Sign in" onPress={submit} loading={loading} disabled={!identifier || !password} />}>
+    <Screen backdrop narrow back footer={<Button label="Sign in" onPress={submit} loading={loading} disabled={!identifier || !password} />}>
       <AuthHero title="Welcome back" subtitle="Sign in with your email or mobile number and password." />
       <Field label="Email or mobile" icon="mail-outline" value={identifier} onChangeText={setIdentifier} autoCapitalize="none" autoComplete="username" textContentType="username" keyboardType="email-address" placeholder="you@example.com" />
       <Field

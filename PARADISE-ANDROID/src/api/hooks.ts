@@ -163,7 +163,8 @@ export function useNotifications() {
   return useQuery({
     queryKey: ['notifications'],
     enabled: signedIn,
-    refetchInterval: 60_000,
+    // Every 20 s while the app is open (paused in the background), so the in-app banner is prompt.
+    refetchInterval: 20_000,
     queryFn: () => api.get<Paginated<AppNotification> & { unreadCount: number }>('/v1/me/notifications?limit=50'),
   });
 }

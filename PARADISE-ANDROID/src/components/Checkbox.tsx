@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { haptic } from '@/lib/haptics';
+import { interact } from '@/lib/feedback';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 import { Text } from './Text';
@@ -13,7 +13,7 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean; onCha
       accessibilityState={{ checked }}
       accessibilityLabel={label}
       onPress={() => {
-        haptic.tap();
+        interact(checked ? 'toggleOff' : 'toggleOn');
         onChange(!checked);
       }}
       style={styles.row}

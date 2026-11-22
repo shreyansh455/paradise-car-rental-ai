@@ -35,11 +35,13 @@ const DEVICE = { platform: 'web' as const, name: 'Web browser' };
 
 async function call<T>(method: string, path: string, body?: unknown, withAuth = false): Promise<T> {
   const headers: Record<string, string> = { 'X-Paradise-Client': 'web' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // A FormData body (file upload) is sent as multipart: the browser sets the Content-Type with its boundary.
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (withAuth && accessToken) headers.Authorization = `Bearer ${accessToken}`;
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'include' });
+    res = await fetch(`${API_URL}${path}`, { method, headers, body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body), credentials: 'include' });
   } catch {
     throw new ApiError(0, 'NETWORK', 'Could not reach Paradise. Check your internet connection and try again.');
   }
@@ -52,8 +54,8 @@ async function call<T>(method: string, path: string, body?: unknown, withAuth = 
   return data as T;
 }
 
-/** Authenticated call; refreshes the session once if the access token has expired. */
-async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Authenticated call; refreshes the session once if the access token has expired. Used by services/rental.ts too. */
+export async function authed<T>(method: string, path: string, body?: unknown): Promise<T> {
   try {
     return await call<T>(method, path, body, true);
   } catch (err) {
@@ -61,6 +63,15 @@ async function authed<T>(method: string, path: string, body?: unknown): Promise<
     throw err;
   }
 }
+
+/** Authenticated multipart upload (e.g. a document photo): Bearer token, `X-Paradise-Client: web`, cookies included. */
+export const authedUpload = <T>(path: string, form: FormData) => authed<T>('POST', path, form);
+
+/** Public call (no sign-in needed), with the same error handling. */
+export const publicCall = <T>(method: string, path: string, body?: unknown) => call<T>(method, path, body);
+
+// Bumped on sign-out: a refresh that was already in flight must not put a session back afterwards.
+let generation = 0;
 
 function startSession(res: AuthResponse): ApiUser {
   accessToken = res.tokens.accessToken;
@@ -77,8 +88,9 @@ function endSession() {
 
 /** Restores the session from the HttpOnly cookie. Returns null when signed out. Single-flight. */
 export function restoreSession(): Promise<ApiUser | null> {
+  const gen = generation;
   restoring ??= call<AuthResponse>('POST', '/v1/auth/refresh', {})
-    .then(startSession)
+    .then((res) => (gen === generation ? startSession(res) : null))
     .catch((err) => {
       if (err instanceof ApiError && err.status === 401) endSession();
       return null;
@@ -120,6 +132,10 @@ export const resetPassword = (challengeId: string, code: string, newPassword: st
 export const updateProfile = (patch: { name?: string; email?: string | null }) => authed<ApiUser>('PATCH', '/v1/me', patch);
 
 export async function signOut(): Promise<void> {
+  generation += 1;
+  endSession();
+  // Let a refresh already on its way finish first, so the logout below revokes the session it may have rotated.
+  await restoring?.catch(() => null);
   try {
     await call<void>('POST', '/v1/auth/logout', {});
   } finally {

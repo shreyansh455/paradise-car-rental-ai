@@ -273,6 +273,10 @@ export async function planChanges(db: Db, message: string, lang: Lang, contextUn
       case 'RECORD_SERVICE': {
         const serviceType = SERVICE_TYPE_WORDS.find(([, w]) => has(part, w))?.[0] ?? 'ROUTINE';
         const odo = kmN ? Math.round(kmN.value) : car.odometer_km;
+        // Same limits as the service form: at most 20,00,000 km and no more than 3,000 km past the car's last reading.
+        if (odo > 2_000_000 || (car.odometer_km > 0 && odo - car.odometer_km > 3000)) {
+          return { kind: 'clarify', reply: L(lang, { en: `${odo.toLocaleString('en-IN')} km looks wrong for ${car.name} (last reading ${car.odometer_km.toLocaleString('en-IN')} km). Record this service from the car's page so the reading can be checked.`, hi: `${car.name} के लिए ${odo} किमी सही नहीं लगता (पिछली रीडिंग ${car.odometer_km} किमी)। यह सर्विस कार के पेज से दर्ज करें।`, hinglish: `${car.name} ke liye ${odo} km sahi nahi lagta (pichli reading ${car.odometer_km} km). Ye service car ke page se record karein.` }) };
+        }
         if (odo <= 0) return { kind: 'clarify', reply: L(lang, { en: `At what odometer reading? For example "${car.name.split(' (')[0]} ki service 18700 km par hui, 4500 rupaye".`, hi: 'मीटर रीडिंग कितनी थी? जैसे "18700 km पर सर्विस हुई, 4500 रुपये"।', hinglish: 'Meter reading kitni thi? Jaise "18700 km par service hui, 4500 rupaye".' }) };
         actions.push({ kind, unitId: car.unitId, car: car.name, serviceType, odometerKm: odo, costPaise: Math.round((money[0]?.value ?? 0) * 100), servicedOn: today, fromOdometerKm: car.odometer_km });
         break;

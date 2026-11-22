@@ -3,10 +3,11 @@ import { AlertTriangle, Car, Check, Loader2, X } from 'lucide-react';
 import type { FleetUnit } from '../../../shared/api-types';
 import { km, type Tone } from './lib';
 import { ApiError } from './api';
+import { fadeIn } from '../shared/motion';
 
 export function Card({ children, className = '', glow, onClick }: { children: ReactNode; className?: string; glow?: boolean; onClick?: () => void }) {
   return (
-    <div className={`card ${glow ? 'card-glow' : ''} ${onClick ? 'card-click' : ''} ${className}`} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined}>
+    <div className={`card fx-card ${glow ? 'card-glow' : ''} ${onClick ? 'card-click' : ''} ${className}`} onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined} onKeyDown={onClick ? (e) => (e.key === 'Enter' || e.key === ' ') && onClick() : undefined}>
       {children}
     </div>
   );
@@ -83,7 +84,7 @@ export function Segmented<K extends string>({ options, value, onChange }: { opti
 
 export function Stat({ label, value, sub, tone, icon }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone; icon?: ReactNode }) {
   return (
-    <div className={`stat ${tone ? `stat-${tone}` : ''}`}>
+    <div className={`stat fx-card ${tone ? `stat-${tone}` : ''}`}>
       <div className="stat-label">
         {icon}
         {label}
@@ -142,7 +143,7 @@ export function CarThumb({ src, alt, className = '' }: { src: string | null; alt
   const [failed, setFailed] = useState(false);
   return (
     <div className={`thumb ${className}`}>
-      {src && !failed ? <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} referrerPolicy="no-referrer" /> : <Car size={26} />}
+      {src && !failed ? <img src={src} alt={alt} loading="lazy" decoding="async" {...fadeIn} onError={() => setFailed(true)} referrerPolicy="no-referrer" /> : <Car size={26} />}
     </div>
   );
 }

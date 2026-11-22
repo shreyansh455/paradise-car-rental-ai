@@ -25,5 +25,12 @@
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
-  }
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    "src/services/api.ts",
+    "src/services/socket.ts",
+    "src/pages/Admin.tsx"
+  ]
 }

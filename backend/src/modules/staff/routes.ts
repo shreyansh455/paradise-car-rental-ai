@@ -120,6 +120,8 @@ staffRouter.get('/documents/:id/file', async (req, res) => {
 // POST /v1/staff/bookings/:id/approve
 staffRouter.post('/bookings/:id/approve', async (req, res) => {
   const auth = requirePermission(req, 'bookings:review');
+  // Approving also marks the customer's documents VERIFIED, so it needs the permission to see them.
+  requirePermission(req, 'documents:view');
   const id = parse(idParam, req.params.id);
   const body = parse(z.object({ note: z.string().trim().max(300).optional() }), req.body ?? {});
   const settings = await getSettings();
@@ -335,7 +337,7 @@ staffRouter.post('/bookings/:id/documents', photoUpload.single('file'), async (r
   if (['COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED'].includes(b.status)) throw conflict('WRONG_STATUS', 'Documents can only be added to an open booking.');
   const inPerson = b.channel === 'WALK_IN';
   const doc = await tx(async (db) => {
-    const row = await storeDocument(db, b.user_id, type, req.file!.buffer);
+    const row = await storeDocument(db, b.user_id, type, req.file!.buffer, { byStaff: true });
     const saved = inPerson ? (await one<DocumentRow>(db, `UPDATE documents SET status = 'VERIFIED', reviewed_by = $2, reviewed_at = now() WHERE id = $1 RETURNING *`, [row.id, auth.userId]))! : row;
     await audit(db, { actor: auth, action: 'document.uploaded_by_staff', entityType: 'document', entityId: row.id, after: { type, bookingId: id, customer: b.user_id, verified: inPerson, sizeBytes: req.file!.size }, ip: clientIp(req) });
     return saved;
@@ -348,7 +350,7 @@ staffRouter.get('/booking-photos/:id/file', async (req, res) => {
   requirePermission(req, 'bookings:review');
   const p = await one<{ storage_key: string; mime_type: string }>(pool, 'SELECT storage_key, mime_type FROM booking_photos WHERE id = $1', [parse(z.uuid(), req.params.id)]);
   if (!p) throw notFound('Photo');
-  res.set({ 'Content-Type': p.mime_type, 'Cache-Control': 'private, max-age=3600', 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' }).send(await getDocument(p.storage_key));
+  res.set({ 'Content-Type': p.mime_type, 'Cache-Control': 'no-store, private', 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' }).send(await getDocument(p.storage_key));
 });
 
 // POST /v1/staff/bookings/:id/cancel  (staff-initiated, e.g. car breakdown: full refund by default)

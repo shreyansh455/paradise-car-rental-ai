@@ -1,10 +1,9 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
+  Easing,
   interpolateColor,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withRepeat,
@@ -13,6 +12,10 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useReduceMotion } from '@/lib/accessibility';
+import { play } from '@/lib/haptics';
+import { DrawnCheck } from './DrawnCheck';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius } from '@/theme/tokens';
 
@@ -21,7 +24,9 @@ import { font, radius } from '@/theme/tokens';
  * with the original spring values (stiffness / damping, mass 1):
  *   a new digit drops 14 px into place 520/16 and fades in 400/28; the active box lights up 300/26;
  *   on a full code the gaps close 260/24 (0.25 s later) and the boxes run into one pill;
- *   it turns green and says "Verified" 220/28 (not before 0.55 s, and only once the server has said yes).
+ *   it turns green and says "Verified" (softened to 160/26 for a calmer, premium moment; only once the server has said
+ *   yes): a white disc draws its tick, a green ring ripples out once, a sheen crosses the pill, and the phone gives a
+ *   rich double pulse as the green lands.
  * A wrong code pulls the pill apart again, shakes it and tints it red.
  * One hidden input takes the keystrokes, so SMS autofill and paste still work.
  */
@@ -116,22 +121,37 @@ function Box({ i, digit, active, bw, m, g, err, reduce }: { i: number; digit: st
 
 export function OtpInput({ value, onChange, error, status, autoFocus = true }: { value: string; onChange: (v: string) => void; error?: boolean; status?: OtpStatus; autoFocus?: boolean }) {
   const c = useTheme();
-  const reduce = useReducedMotion();
+  const reduce = useReduceMotion();
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [w, setW] = useState(0);
   const m = useSharedValue(0);
   const g = useSharedValue(0);
   const err = useSharedValue(0);
   const shake = useSharedValue(0);
+  const tick = useSharedValue(0);
+  const ring = useSharedValue(0);
+  const sheen = useSharedValue(0);
   const st: OtpStatus = status ?? (error ? 'error' : 'idle');
+  // The double pulse lands with the green, once per verification.
+  useEffect(() => {
+    if (st !== 'verified') return;
+    const t = setTimeout(() => play('verified'), reduce ? 0 : 600);
+    return () => clearTimeout(t);
+  }, [st, reduce]);
 
   useEffect(() => {
     if (st === 'checking') {
-      m.set(withDelay(250, withSpring(1, sp(260, 24, reduce))));
+      m.set(withDelay(300, withSpring(1, sp(200, 24, reduce))));
       err.set(withTiming(0, { duration: 150 }));
     } else if (st === 'verified') {
-      m.set(withSpring(1, sp(260, 24, reduce)));
-      g.set(withDelay(300, withSpring(1, sp(220, 28, reduce))));
+      m.set(withSpring(1, sp(200, 24, reduce)));
+      g.set(withDelay(420, withSpring(1, sp(160, 26, reduce))));
+      tick.set(0);
+      tick.set(withDelay(640, withTiming(1, { duration: 480, easing: Easing.out(Easing.cubic) })));
+      ring.set(0);
+      ring.set(reduce ? 0 : withDelay(620, withTiming(1, { duration: 950, easing: Easing.out(Easing.cubic) })));
+      sheen.set(0);
+      sheen.set(reduce ? 0 : withDelay(900, withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) })));
     } else if (st === 'error') {
       m.set(withSpring(0, sp(260, 24, reduce)));
       g.set(withSpring(0, sp(220, 28, reduce)));
@@ -142,10 +162,13 @@ export function OtpInput({ value, onChange, error, status, autoFocus = true }: {
       m.set(withSpring(0, sp(260, 24, reduce)));
       g.set(withSpring(0, sp(220, 28, reduce)));
     }
-  }, [st, m, g, err, shake, reduce]);
+  }, [st, m, g, err, shake, reduce, tick, ring, sheen]);
 
   const bw = w ? Math.min(52, (w - GAP * (N - 1)) / N) : 0;
   const row = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
+  const ringStyle = useAnimatedStyle(() => ({ opacity: ring.value > 0 ? 0.7 * (1 - ring.value) : 0, transform: [{ scaleX: 1 + 0.06 * ring.value }, { scaleY: 1 + 0.45 * ring.value }] }));
+  const sheenStyle = useAnimatedStyle(() => ({ opacity: sheen.value > 0 && sheen.value < 1 ? 1 : 0, transform: [{ translateX: -80 + sheen.value * ((w || 320) + 160) }, { rotate: '18deg' }] }));
+  const discStyle = useAnimatedStyle(() => ({ transform: [{ scale: 0.55 + 0.45 * Math.min(1, tick.value * 2) }] }));
   const ok = useAnimatedStyle(() => {
     const gg = Math.min(Math.max(g.value, 0), 1);
     return { opacity: Math.min(Math.max(g.value * 1.6 - 0.5, 0), 1), transform: [{ translateY: (1 - gg) * 8 }] };
@@ -160,10 +183,20 @@ export function OtpInput({ value, onChange, error, status, autoFocus = true }: {
             {Array.from({ length: N }, (_, i) => (
               <Box key={i} i={i} digit={value[i] ?? ''} active={st !== 'checking' && st !== 'verified' && i === activeIndex} bw={bw} m={m} g={g} err={err} reduce={reduce} />
             ))}
+            {/* One green ring ripples out from the pill as it turns green. */}
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: R, borderWidth: 2, borderColor: c.success }, ringStyle]} />
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.ok, ok]}>
-              <Ionicons name="checkmark" size={22} color="#fff" />
+              <Animated.View style={[styles.disc, discStyle]}>
+                <DrawnCheck size={24} progress={tick} color={c.success} strokeWidth={2.8} />
+              </Animated.View>
               <Animated.Text style={styles.okText}>Verified</Animated.Text>
             </Animated.View>
+            {/* A soft sheen crosses the green pill once (clipped to it). */}
+            <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: R, overflow: 'hidden' }]}>
+              <Animated.View style={[styles.sheen, sheenStyle]}>
+                <LinearGradient colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.34)', 'rgba(255,255,255,0)']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
+              </Animated.View>
+            </View>
           </View>
         ) : null}
       </Animated.View>
@@ -193,6 +226,8 @@ const styles = StyleSheet.create({
   digit: { fontFamily: font.bold, fontSize: 26, fontVariant: ['tabular-nums'] },
   caret: { position: 'absolute', width: 2, height: 26, borderRadius: 1, top: (H - 26) / 2 },
   ok: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  okText: { color: '#fff', fontFamily: font.bold, fontSize: 18 },
+  okText: { color: '#fff', fontFamily: font.bold, fontSize: 18, letterSpacing: 0.3 },
+  disc: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  sheen: { position: 'absolute', top: -20, bottom: -20, left: 0, width: 70 },
   hidden: { position: 'absolute', opacity: 0, width: '100%', height: '100%' },
 });

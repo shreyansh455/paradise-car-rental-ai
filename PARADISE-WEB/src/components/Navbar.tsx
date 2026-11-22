@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Menu, X, User, Sparkles, ChevronRight, Activity, LogOut, Sun, Moon, Download } from 'lucide-react';
 import { User as UserType } from '../types';
+import { useScrolledPast } from '../shared/motion';
 
 interface NavbarProps {
   user: UserType | null;
@@ -14,22 +15,10 @@ interface NavbarProps {
 
 const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnouncement, theme, toggleTheme }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const scrolled = useScrolledPast(20);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
 
   useEffect(() => {
-    let ticking = false;
-    const handleScroll = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(() => {
-          setScrolled(window.scrollY > 20);
-          ticking = false;
-        });
-        ticking = true;
-      }
-    };
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    
     // Listen for PWA install prompt
     const handleInstallPrompt = (e: any) => {
       e.preventDefault();
@@ -38,7 +27,6 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
     window.addEventListener('beforeinstallprompt', handleInstallPrompt);
 
     return () => {
-      window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
     };
   }, []);
@@ -102,7 +90,7 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
             <button 
               key={link}
               onClick={() => onNavigate(link === 'STUDIO' ? 'creative' : link.toLowerCase() === 'home' ? 'home' : 'listings')} 
-              className="group relative py-2"
+              className="group relative py-2 fx-press"
             >
               <span className="text-[11px] font-black uppercase tracking-[0.4em] text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-all flex items-center">
                 {link === 'STUDIO' && <Sparkles size={12} className="mr-2 text-amber-400" />}
@@ -117,7 +105,7 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
           {/* Theme Toggle */}
           <button 
             onClick={toggleTheme}
-            className="w-8 h-8 rounded-full flex items-center justify-center transition-colors bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-amber-500 hover:bg-[var(--surface-hover)]"
+            className="fx-press w-8 h-8 rounded-full flex items-center justify-center transition-colors bg-[var(--surface-elevated)] text-[var(--text-secondary)] hover:text-amber-500 hover:bg-[var(--surface-hover)]"
             title="Toggle Theme"
           >
             {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
@@ -191,7 +179,7 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
       
       {isOpen && (
         <div 
-          className="fixed inset-x-0 bg-[var(--bg-deep)]/95 backdrop-blur-3xl z-[60] p-8 flex flex-col space-y-6 lg:hidden border border-[var(--glass-border)] rounded-[2.5rem] mx-4 shadow-[0_30px_100px_rgba(0,0,0,0.2)] animate-in fade-in slide-in-from-top-4 duration-500"
+          className="fx-solid-on-film fixed inset-x-0 bg-[var(--bg-deep)]/95 backdrop-blur-3xl z-[60] p-8 flex flex-col space-y-6 lg:hidden border border-[var(--glass-border)] rounded-[2.5rem] mx-4 shadow-[0_30px_100px_rgba(0,0,0,0.2)] animate-in fade-in slide-in-from-top-4 duration-500"
           style={{ top: menuTop }}
         >
           {['HOME', 'FLEET', 'STUDIO'].map((link) => (

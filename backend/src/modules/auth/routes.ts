@@ -16,6 +16,16 @@ import type { AuthResponse } from '../../../../shared/api-types.ts';
 
 export const authRouter = Router();
 
+// The staff web session only for the admin panel's own origin (ADMIN_ORIGINS): a script on the customer website must
+// never be able to ask for, refresh or use a staff cookie, even though both sites can reach this API.
+authRouter.use((req, _res, next) => {
+  if (req.header('x-paradise-client') === 'web-admin' && config.adminOrigins.length && !config.adminOrigins.includes(req.header('origin') ?? '')) {
+    next(new AppError(403, 'ADMIN_ORIGIN_ONLY', 'Staff sign-in is only available on the admin panel.'));
+    return;
+  }
+  next();
+});
+
 const device = z
   .object({ platform: z.enum(['android', 'ios', 'web']), name: z.string().max(80).optional() })
   .optional();
@@ -100,7 +110,9 @@ authRouter.post('/otp/request', async (req, res) => {
   if (body.purpose === 'RESET_PASSWORD' || (body.purpose === 'LOGIN' && body.channel === 'EMAIL')) {
     // Only existing accounts get a code, but the response looks the same either way.
     const existing = body.channel === 'SMS' ? await findUserByPhone(pool, destination) : await findUserByEmail(pool, destination);
-    deliver = Boolean(existing && existing.status === 'ACTIVE');
+    // Customers only: staff and admin passwords are never reset (or signed in) with a code. A code alone (SIM swap,
+    // a leaked inbox) must never open an account that can see every customer's documents. Same response either way.
+    deliver = Boolean(existing && existing.status === 'ACTIVE' && existing.role === 'CUSTOMER');
   }
   if (body.purpose === 'VERIFY_CONTACT' && body.channel !== 'SMS') throw badRequest('UNSUPPORTED', 'Only phone numbers can be verified this way.');
 
@@ -328,7 +340,8 @@ authRouter.post('/password/reset', async (req, res) => {
   const hash = await hashPassword(body.newPassword);
   await tx(async (client) => {
     const user = verified.channel === 'SMS' ? await findUserByPhone(client, verified.destination) : await findUserByEmail(client, verified.destination);
-    if (!user) throw badRequest('OTP_EXPIRED', 'This code has expired. Request a new one.');
+    // Staff and admin accounts are reset by an admin (`npm run admin`), never with a code (same answer as a stale code).
+    if (!user || user.role !== 'CUSTOMER') throw badRequest('OTP_EXPIRED', 'This code has expired. Request a new one.');
     assertActive(user);
     await client.query('UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1', [user.id, hash]);
     await revokeAllForUser(client, user.id, 'password_reset');

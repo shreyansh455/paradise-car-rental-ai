@@ -1,3 +1,5 @@
+// RETIRED (22 Nov 2026): the old browser-only data layer / admin page. Not imported by the site any more, excluded
+// from tsconfig; kept on disk until the owner approves deleting it. Do not import.
 
 import { io, Socket } from 'socket.io-client';
 
