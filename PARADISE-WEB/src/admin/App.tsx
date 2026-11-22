@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { BarChart3, CarFront, Gauge, LogOut, Moon, ReceiptText, Sun, Wrench } from 'lucide-react';
+import { BarChart3, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sun, Wrench } from 'lucide-react';
 import type { User } from '../../../shared/api-types';
 import { onSession, restoreSession, signOut } from './api';
 import { navigate, useRoute } from './lib';
@@ -17,6 +17,7 @@ const load = {
   bookings: () => import('./pages/Bookings'),
   services: () => import('./pages/Services'),
   analytics: () => import('./pages/Analytics'),
+  tracking: () => import('./pages/Tracking'),
   assistant: () => import('./assistant/Assistant'),
 };
 const Dashboard = lazy(() => load.dashboard().then((m) => ({ default: m.Dashboard })));
@@ -25,10 +26,12 @@ const CarProfile = lazy(() => load.car().then((m) => ({ default: m.CarProfile })
 const Bookings = lazy(() => load.bookings().then((m) => ({ default: m.Bookings })));
 const Services = lazy(() => load.services().then((m) => ({ default: m.Services })));
 const Analytics = lazy(() => load.analytics().then((m) => ({ default: m.Analytics })));
+const Tracking = lazy(() => load.tracking().then((m) => ({ default: m.Tracking })));
 const AssistantPage = lazy(() => load.assistant().then((m) => ({ default: m.AssistantPage })));
 const AssistantLauncher = lazy(() => load.assistant().then((m) => ({ default: m.AssistantLauncher })));
 function prefetchConsole() {
-  const all = () => Object.values(load).forEach((l) => void l().catch(() => undefined));
+  // The map page (MapLibre, ~300 kB) is not prefetched: it loads only when Live is opened.
+  const all = () => Object.entries(load).forEach(([k, l]) => k !== 'tracking' && void l().catch(() => undefined));
   const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
   if (idle) idle(all, { timeout: 2000 });
   else window.setTimeout(all, 800);
@@ -53,6 +56,7 @@ const THEME_KEY = 'paradise_admin_theme';
 const NAV = [
   { path: '/', label: 'Overview', icon: Gauge },
   { path: '/fleet', label: 'Fleet', icon: CarFront },
+  { path: '/tracking', label: 'Live', icon: Radar, perm: 'tracking:view' },
   { path: '/bookings', label: 'Bookings', icon: ReceiptText },
   { path: '/services', label: 'Service', icon: Wrench },
   { path: '/analytics', label: 'Analytics', icon: BarChart3 },
@@ -130,6 +134,8 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         return <Services user={user} />;
       case 'analytics':
         return <Analytics user={user} />;
+      case 'tracking':
+        return <Tracking user={user} unitParam={param} />;
       case 'assistant':
         return <AssistantPage />;
       default:
@@ -137,6 +143,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
     }
   })();
   const activeNav = section === 'car' ? '/fleet' : `/${section ?? ''}`;
+  const nav = NAV.filter((n) => !('perm' in n) || user.role === 'ADMIN' || user.permissions.includes(n.perm as never));
   const unitId = section === 'car' ? param : undefined;
 
   return (
@@ -152,7 +159,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
           </div>
         </div>
         <nav className="side-nav">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <a key={n.path} href={`#${n.path}`} className={activeNav === n.path ? 'on' : ''} title={n.label}>
               <n.icon size={19} />
               <span>{n.label}</span>
@@ -197,7 +204,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
       </main>
 
       <nav className="tabbar glass">
-        {NAV.map((n) => (
+        {nav.map((n) => (
           <a key={n.path} href={`#${n.path}`} className={activeNav === n.path ? 'on' : ''}>
             <n.icon size={20} />
             <span>{n.label}</span>

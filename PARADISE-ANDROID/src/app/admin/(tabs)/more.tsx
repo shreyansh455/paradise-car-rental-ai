@@ -49,6 +49,12 @@ export default function AdminMore() {
       </Animated.View>
       <Animated.View entering={enter(1)}>
         <Card padded={false}>
+          {user?.role === 'ADMIN' || user?.permissions?.includes('tracking:view') ? (
+            <>
+              <ListRow icon="navigate-circle-outline" title="Live fleet tracking" subtitle="Every car on the map, with speed, status and trip history" onPress={() => router.push('/admin/tracking')} />
+              <Divider inset={64} />
+            </>
+          ) : null}
           <ListRow icon="sparkles-outline" title="Paradise Assistant" subtitle="Ask about revenue, cars and services in English or Hindi" onPress={() => router.push('/admin/assistant')} />
           <Divider inset={64} />
           <ListRow icon="construct-outline" title="Service & maintenance" subtitle="Overdue and upcoming services, cars in the workshop" onPress={() => router.push('/admin/services')} />

@@ -32,6 +32,8 @@ export const ALL_PERMISSIONS: StaffPermission[] = [
   'pricing:manage',
   'users:manage',
   'reports:view',
+  'tracking:view',
+  'tracking:history',
 ];
 
 export function toUser(r: UserRow): User {

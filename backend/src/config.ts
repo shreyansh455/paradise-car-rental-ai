@@ -85,6 +85,21 @@ const schema = z.object({
   GEMINI_API_KEY: optional,
   GEMINI_MODEL: z.string().default('gemini-3-flash-preview'),
 
+  /**
+   * Fleet GPS tracking (GPS-01). `none` = off; `pinpoint` = the vendor's API (connector waits for the vendor's
+   * official documentation and credentials); `simulated` = clearly labelled test positions, development only.
+   */
+  GPS_PROVIDER: z.enum(['none', 'pinpoint', 'simulated']).default('none'),
+  /** How often the backend asks the provider for the latest positions (seconds). Keep within the vendor's limits. */
+  GPS_POLL_SECONDS: z.coerce.number().int().min(10).max(3600).default(30),
+  /** A tracker with no new fix for this long is shown as offline. */
+  GPS_OFFLINE_AFTER_MINUTES: z.coerce.number().int().min(2).max(1440).default(15),
+  /** Position history kept in the database. */
+  GPS_HISTORY_DAYS: z.coerce.number().int().min(1).max(730).default(90),
+  /** Pinpoint API access (backend only, never sent to apps). Filled in once the vendor provides them. */
+  PINPOINT_API_URL: optional,
+  PINPOINT_API_KEY: optional,
+
   /** Optional Python pricing service that supplies a demand factor. */
   PRICING_SERVICE_URL: optional,
 
@@ -146,6 +161,7 @@ function load(): Config {
 
   if (config.isProduction) {
     const fatal: string[] = [];
+    if (env.GPS_PROVIDER === 'simulated') fatal.push('GPS_PROVIDER=simulated shows test positions and is not allowed in production.');
     if (env.SMS_PROVIDER === 'console') fatal.push('SMS_PROVIDER=console prints OTPs to the log and is not allowed in production.');
     if (env.EMAIL_PROVIDER === 'console') fatal.push('EMAIL_PROVIDER=console is not allowed in production.');
     if (env.SMS_PROVIDER === 'msg91' && !(env.MSG91_AUTH_KEY && env.MSG91_OTP_TEMPLATE_ID)) fatal.push('MSG91_AUTH_KEY and MSG91_OTP_TEMPLATE_ID are required.');

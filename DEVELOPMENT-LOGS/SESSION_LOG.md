@@ -737,3 +737,33 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 **Next task:** after the deploy: check `/health`, sign in with the test number, then build the APK with `EXPO_PUBLIC_API_URL=https://<render address>` and `APP_ENV=production`, and copy it to `releases/`.
 
 **Update 13:05 (IST):** the owner noticed GitHub wasn't updating. Cause: this Mac has no GitHub sign-in, so every push failed ("could not read Username"); 13 commits were local only. Scanned the unpushed commits and the pending work for keys, `.env` files and large files (clean), then committed the remaining work as `d1218ef` (with the owner's go-ahead). `main` is 14 commits ahead of GitHub. Waiting for the owner to push (VS Code → Source Control → Sync Changes, which signs in to GitHub).
+
+### S-17 addendum 13 · 22 Nov 2026 (IST) · BACKEND + WEB + ANDROID: Pinpoint GPS fleet tracking, step 1 (GPS-01)
+**Task:** owner's spec: live fleet tracking from the Pinpoint GPS trackers in every car, in the web admin and the Android admin, through one backend service. Step 1 is identifying the provider and its official API before building anything.
+
+**Found (web search):** no public Pinpoint API documentation. Two Indian companies use the name: **Pinpoint GPS** by Viaberry Networks Pvt Ltd (fleet app on the App Store, no API mentioned) and **Pin Points**, Ranchi (hardware trackers on IndiaMART; one listing says "API integration", no details). The codebase has no GPS code yet; `vehicle_units.registration_number` exists for the mapping.
+
+**Nothing built** (the spec says to stop and ask when docs/credentials are missing). No private dashboard scraping.
+
+**Next task:** owner identifies the vendor (app/website name, a screenshot of the tracking app, the device label/IMEI) and asks the vendor for API docs and credentials.
+
+### S-17 addendum 14 · 22 Nov 2026 14:40 (IST) · BACKEND + WEB + ANDROID: Live fleet tracking (GPS-01)
+**Task:** the owner's Pinpoint GPS spec. The owner said to skip the API part (they have requested it from the vendor) and build the integration.
+
+**Files:**
+- Backend: `backend/src/modules/tracking/{normalize,trips,providers,service,routes,poller}.ts`, migration `008_fleet_tracking.sql`, `config.ts` (GPS_* and PINPOINT_*), `app.ts`, `server.ts`, `users/repo.ts` (permissions), `test/tracking.test.ts`, `.env.example`.
+- Shared: `shared/api-types.ts`.
+- Web: `PARADISE-WEB/src/admin/pages/Tracking.tsx`, `admin.css`, `App.tsx`, `vite.config.ts`, `e2e/live-tracking.e2e.mjs`; `maplibre-gl` 6.16.0.
+- Android: `map-src/`, `scripts/build-fleet-map.mjs`, `src/components/fleet-map/`, `src/app/admin/tracking.tsx`, `src/lib/tracking.ts`, `src/api/hooks.ts`, the admin More and Fleet screens, `src/__tests__/tracking.test.ts`; `react-native-webview`, plus `maplibre-gl` and `esbuild` as dev dependencies.
+- Other: `render.yaml` (GPS_PROVIDER=simulated); docs `guides/FLEET_TRACKING.md`, `web-security-headers.md`.
+
+**Local:** `backend/.env` now has `GPS_PROVIDER=simulated`; the API was restarted (task bw2yu213m).
+
+**Tests:** T-66 (API 135/135, web e2e 27/27, app 31/31). BUG-047 found and fixed.
+
+**Pending:**
+- On-phone check of the Android Live screen: the phone was not reachable over adb. The APK is in `releases/`.
+- GPS-02: waiting for the vendor's API.
+- Commit approval for this work.
+
+**Next task:** reconnect the phone (wireless debugging), install, sign in as staff, open More → Live fleet tracking, capture screens; then GPS-02 once the vendor replies.

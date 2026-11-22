@@ -25,6 +25,8 @@ export default defineConfig(() => {
         headers: SECURITY_HEADERS,
       },
       plugins: [react()],
+      // Workers as ES modules (MapLibre's map worker is loaded as a module worker).
+      worker: { format: 'es' as const },
       build: {
         rollupOptions: {
           input: { main: path.resolve(__dirname, 'index.html'), admin: path.resolve(__dirname, 'admin/index.html') },

@@ -55,8 +55,11 @@ Next step: build Tailwind at build time instead of using the CDN script. That re
 
 ```
 default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;
-img-src 'self' data: blob: <API>; connect-src 'self' <API>; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+img-src 'self' data: blob: <API> https://tiles.openfreemap.org; connect-src 'self' <API> https://tiles.openfreemap.org;
+worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 ```
+
+`tiles.openfreemap.org` and `worker-src` are for **Live fleet tracking** (GPS-01): map style, tiles, fonts and sprites come from OpenFreeMap, and the map draws in a web worker bundled with the site. The GPS vendor is never contacted from the browser; positions come only from `<API>`.
 
 ## 4. Checks before going live
 

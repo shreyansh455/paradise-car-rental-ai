@@ -332,3 +332,14 @@ Newest last. "Owner" = decided by the project owner; "Engineering" = technical c
 - Free disks are wiped on restart, so documents are stored encrypted in PostgreSQL (`DOCUMENT_STORAGE=database`, migration 007). Disk storage stays the default.
 - Render generates secrets in base64, so `DOCUMENT_ENCRYPTION_KEY` now also accepts base64 of 32 bytes (normalised to hex).
 - The free database expires after Render's free period; test data is disposable.
+
+## D-032 · 22 Nov 2026 · Live fleet tracking: one backend GPS service, MapLibre + OpenFreeMap, test data until Pinpoint
+**Decision:**
+- All GPS data goes through one backend service (`backend/src/modules/tracking/`). The vendor is called only from there, with credentials in env; the web and Android admins read `/v1/staff/tracking/*`.
+- Controlled polling (default 30 s) with back-off. Webhooks only if Pinpoint documents them.
+- Maps: **MapLibre GL** with **OpenFreeMap** tiles (dark and positron styles): free, no API key or billing, commercial use allowed, attribution shown. Google Maps is used only for "Navigate" (directions link / app).
+- Android: the same MapLibre map in a WebView, **bundled into the app** (`npm run build:map`), not loaded from a CDN. The WebView has no session, no navigation and no file access.
+- New permissions `tracking:view` and `tracking:history` (history is more sensitive). History views are always audited; live views are throttled to one audit entry per 10 minutes.
+- Until Pinpoint is connected, `GPS_PROVIDER=simulated` shows deterministic test cars, labelled on every screen and refused in production. The Pinpoint connector is left empty rather than guessing endpoints.
+
+**Why:** the owner asked for both platforms on one centralized backend, with no vendor integration in the frontends and no fabricated data. The vendor has no public API documentation (owner has asked them).

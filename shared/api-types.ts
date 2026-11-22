@@ -26,7 +26,11 @@ export type StaffPermission =
   | 'vehicles:manage'
   | 'pricing:manage'
   | 'users:manage'
-  | 'reports:view';
+  | 'reports:view'
+  /** Live fleet map (current positions). */
+  | 'tracking:view'
+  /** Past routes, trips and stops of a car (more sensitive: where customers drove). */
+  | 'tracking:history';
 
 export type BookingStatus =
   | 'IN_REVIEW'
@@ -820,4 +824,112 @@ export interface ManualBookingBody {
   /** Set when payment was collected at the counter (cash/UPI/card). */
   offlinePayment?: { method: OfflinePaymentMethod; reference: string };
   note?: string;
+}
+
+// ------------------------------------------------------------------ fleet GPS tracking (GPS-01)
+
+/** Where tracking data comes from. SIMULATED = labelled test positions (development only); NONE = tracking off. */
+export type GpsSource = 'PINPOINT' | 'SIMULATED' | 'NONE';
+
+/**
+ * ONLINE: a fix within GPS_OFFLINE_AFTER_MINUTES. OFFLINE: older than that, or the provider reports the device
+ * offline. NO_SIGNAL: a tracker is fitted but has never sent a valid fix. NO_TRACKER: no tracker mapped to the car.
+ */
+export type TrackerConnection = 'ONLINE' | 'OFFLINE' | 'NO_SIGNAL' | 'NO_TRACKER';
+
+/** One validated GPS fix. Speed, heading and ignition are null when the tracker does not report them. */
+export interface GpsFix {
+  lat: number;
+  lng: number;
+  /** When the tracker took the fix (device GPS time). */
+  fixAt: string;
+  speedKmh: number | null;
+  /** 0–359°, clockwise from north. */
+  heading: number | null;
+  ignition: boolean | null;
+}
+
+export interface TrackedVehicle {
+  unitId: string;
+  vehicleId: string;
+  name: string;
+  brand: string;
+  category: string;
+  imageUrl: string | null;
+  registrationNumber: string | null;
+  homeCity: CityCode | null;
+  state: FleetUnitState;
+  /** The trip happening now (reference only; no customer details on the map). */
+  booking: { bookingId: string; reference: string; until: string } | null;
+  tracker: { trackerId: string; provider: Exclude<GpsSource, 'NONE'>; deviceId: string; label: string | null } | null;
+  /** Last valid fix (also shown when offline, as the last known location). */
+  position: GpsFix | null;
+  /** When the backend received that fix. */
+  receivedAt: string | null;
+  connection: TrackerConnection;
+}
+
+export interface FleetTrackingResponse {
+  source: GpsSource;
+  /** True when positions are test data: every screen must say so. */
+  simulated: boolean;
+  /** Last successful poll of the provider. */
+  lastSyncAt: string | null;
+  /** Why the last poll failed (provider unreachable, not configured...). Null when fine. */
+  syncError: string | null;
+  offlineAfterMinutes: number;
+  pollSeconds: number;
+  vehicles: TrackedVehicle[];
+  generatedAt: string;
+}
+
+export interface TrackingStop {
+  lat: number;
+  lng: number;
+  from: string;
+  to: string;
+  minutes: number;
+}
+
+/** A trip derived from recorded fixes only: moving from one stop to the next. Never estimated or filled in. */
+export interface TrackingTrip {
+  startAt: string;
+  endAt: string;
+  start: { lat: number; lng: number };
+  end: { lat: number; lng: number };
+  distanceKm: number;
+  minutes: number;
+  maxSpeedKmh: number | null;
+  avgSpeedKmh: number | null;
+  points: number;
+}
+
+export interface TrackingHistoryResponse {
+  unitId: string;
+  from: string;
+  to: string;
+  source: GpsSource;
+  simulated: boolean;
+  /** Recorded fixes in the range, oldest first (thinned to at most 2,000 for drawing). */
+  points: GpsFix[];
+  /** Total valid fixes in the range before thinning. */
+  totalPoints: number;
+  trips: TrackingTrip[];
+  stops: TrackingStop[];
+  distanceKm: number;
+  /** Gaps of more than 10 minutes without data inside the range (trips are split there, not joined up). */
+  dataGaps: number;
+  /** Set when there is too little data to show trips (e.g. fewer than 2 fixes). */
+  note: string | null;
+}
+
+export interface GpsTrackerSummary {
+  trackerId: string;
+  provider: Exclude<GpsSource, 'NONE'>;
+  deviceId: string;
+  label: string | null;
+  unitId: string | null;
+  registrationNumber: string | null;
+  vehicleName: string | null;
+  lastFixAt: string | null;
 }

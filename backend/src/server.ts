@@ -3,6 +3,7 @@ import { createApp } from './app.ts';
 import { migrate } from './db/migrate.ts';
 import { pool } from './db/pool.ts';
 import { startJobs } from './jobs.ts';
+import { startTrackingPoller } from './modules/tracking/poller.ts';
 import { log } from './lib/logger.ts';
 
 await migrate();
@@ -20,10 +21,12 @@ const server = app.listen(config.PORT, config.HOST, () => {
   });
 });
 const stopJobs = config.JOBS_ENABLED === 'true' ? startJobs() : () => undefined;
+const stopTracking = config.JOBS_ENABLED === 'true' ? startTrackingPoller() : () => undefined;
 
 async function shutdown(signal: string) {
   log.info('shutting down', { signal });
   stopJobs();
+  stopTracking();
   server.close(() => void pool.end().then(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10_000).unref();
 }

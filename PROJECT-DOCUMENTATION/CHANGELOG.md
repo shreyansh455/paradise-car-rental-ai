@@ -2,6 +2,18 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-22 · S-17 (evening): Live fleet tracking (GPS-01, test data until Pinpoint)
+
+### Added
+- **Backend GPS service** (`/v1/staff/tracking/*`):
+  - provider interface; an empty Pinpoint connector (waiting for the vendor's docs); a labelled simulated provider for development;
+  - fix validation; trips and stops from recorded fixes only;
+  - polling with back-off; tracker-to-car linking;
+  - `tracking:view` / `tracking:history` permissions; audit logs; migration 008.
+- **Web admin → Live:** map with gliding markers, sidebar search and filters, detail panel (Navigate, History & trips, Vehicle details), history with trips and stops, tracker linking, light and dark map, phone layout.
+- **Android admin → Live fleet tracking:** full-screen map (MapLibre bundled into the app, WebView), draggable bottom sheet with list, filters, details, Google Maps navigation, history and tracker linking.
+- Docs: `guides/FLEET_TRACKING.md`; CSP additions in `web-security-headers.md`.
+
 ## 2026-11-22 · S-17 (afternoon): free test deployment prepared (Render)
 
 ### Added

@@ -5,6 +5,8 @@ import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useFleet } from '@/api/hooks';
+import { useSession } from '@/auth/session';
+import { IconButton } from '@/components/Button';
 import { EmptyState, ErrorState, Skeleton } from '@/components/Feedback';
 import { PressableScale } from '@/components/PressableScale';
 import { Screen } from '@/components/Screen';
@@ -111,6 +113,7 @@ function FleetCard({ u, i }: { u: FleetUnit; i: number }) {
 }
 
 export default function AdminFleet() {
+  const canTrack = useSession((st) => st.user?.role === 'ADMIN' || Boolean(st.user?.permissions?.includes('tracking:view')));
   const c = useTheme();
   const fleet = useFleet();
   const { columns } = useLayout();
@@ -133,7 +136,11 @@ export default function AdminFleet() {
 
   const active = fleet.data?.filter((u) => u.status === 'ACTIVE') ?? [];
   return (
-    <Screen backdrop="shared" inTabs title="Fleet" subtitle={fleet.data ? `${active.length} cars · ${active.filter((u) => u.state === 'ON_RENT' || u.state === 'OVERDUE').length} on trip` : undefined} refreshing={fleet.isRefetching} onRefresh={() => void fleet.refetch()}>
+    <Screen
+      backdrop="shared"
+      inTabs
+      right={canTrack ? <IconButton icon="map-outline" label="Live fleet map" tone="accent" onPress={() => router.push('/admin/tracking')} /> : undefined}
+      title="Fleet" subtitle={fleet.data ? `${active.length} cars · ${active.filter((u) => u.state === 'ON_RENT' || u.state === 'OVERDUE').length} on trip` : undefined} refreshing={fleet.isRefetching} onRefresh={() => void fleet.refetch()}>
       <TextInput
         value={q}
         onChangeText={setQ}

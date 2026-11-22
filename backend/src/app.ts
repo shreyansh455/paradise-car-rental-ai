@@ -14,6 +14,7 @@ import { catalogRouter } from './modules/vehicles/routes.ts';
 import { bookingsRouter } from './modules/bookings/routes.ts';
 import { meRouter, supportRouter } from './modules/users/routes.ts';
 import { staffRouter } from './modules/staff/routes.ts';
+import { trackingRouter } from './modules/tracking/routes.ts';
 import { assistantRouter } from './modules/assistant/routes.ts';
 import { verifyWebhookSignature } from './integrations/razorpay.ts';
 import { handleWebhook } from './modules/payments/service.ts';
@@ -86,6 +87,7 @@ export function createApp() {
   app.use('/v1/bookings', bookingsRouter);
   app.use('/v1/me', meRouter);
   app.use('/v1/support', supportRouter);
+  app.use('/v1/staff/tracking', staffOnly, trackingRouter);
   app.use('/v1/staff', staffOnly, staffRouter);
   app.use('/v1/assistant', assistantRouter);
 

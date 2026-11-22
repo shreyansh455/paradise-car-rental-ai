@@ -37,6 +37,8 @@ import type {
   Vehicle,
   VehicleSummary,
   VerifyPaymentBody,
+  FleetTrackingResponse,
+  TrackingHistoryResponse,
 } from '@shared/api-types';
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -525,4 +527,41 @@ export function useCreateManualBooking() {
     mutationFn: (body: ManualBookingBody) => api.post<StaffBooking>('/v1/staff/bookings', body),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['staff-bookings'] }),
   });
+}
+
+// ------------------------------------------------------------------ fleet GPS tracking (GPS-01)
+
+/** Live positions of every car (staff with tracking:view). Refreshes every 10 s while the screen is open. */
+export const useFleetTracking = (enabled = true) =>
+  useQuery({
+    queryKey: ['tracking', 'fleet'],
+    enabled,
+    queryFn: () => api.get<FleetTrackingResponse>('/v1/staff/tracking/fleet'),
+    refetchInterval: enabled ? 10_000 : false,
+    refetchIntervalInBackground: false,
+  });
+
+/** Recorded route, trips and stops of one car (tracking:history). */
+export const useTrackingHistory = (unitId: string | null, range: { from: string; to: string } | null) =>
+  useQuery({
+    queryKey: ['tracking', 'history', unitId, range?.from, range?.to],
+    enabled: Boolean(unitId && range),
+    queryFn: () => api.get<TrackingHistoryResponse>(`/v1/staff/tracking/units/${unitId}/history?from=${encodeURIComponent(range!.from)}&to=${encodeURIComponent(range!.to)}`),
+    staleTime: 60_000,
+  });
+
+export function useTrackerLink(unitId: string) {
+  const qc = useQueryClient();
+  const done = () => void qc.invalidateQueries({ queryKey: ['tracking'] });
+  return {
+    link: useMutation({
+      mutationFn: async (deviceId: string) => {
+        const r = await api.put<FleetTrackingResponse>(`/v1/staff/tracking/units/${unitId}/tracker`, { deviceId });
+        await api.post('/v1/staff/tracking/sync').catch(() => undefined);
+        return r;
+      },
+      onSuccess: done,
+    }),
+    unlink: useMutation({ mutationFn: () => api.del<void>(`/v1/staff/tracking/units/${unitId}/tracker`), onSuccess: done }),
+  };
 }

@@ -1088,4 +1088,32 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
 ## T-65 · 22 Nov 2026 · S-17 · First push to GitHub and CI (BUG-046)
 - `gh auth login` done by the owner; pushed `main` (`2e7cb67..d1218ef`) ✅
 - GitHub Actions run 44999089570: web ✅, pricing ✅, android ✅, api ✖ (key parsed as a number; hung, cancelled).
-- Local run with exactly the CI environment (`env -i`, CI variables, fixed values): API **121/121** ✅. CI re-run result recorded below.
+- Local run with exactly the CI environment (`env -i`, CI variables, fixed values): API **121/121** ✅
+- GitHub Actions run 45000152725 on `bbf9a89`: web ✅, pricing ✅, android ✅, api ✅ (all green).
+
+## T-66 · 22 Nov 2026 · S-17 · Live fleet tracking (GPS-01) with test data
+- **API** (`npm test`): **135/135** ✅, including `test/tracking.test.ts` 14/14:
+  - fix validation (bad coordinates, 0,0, bad/zone-less/ancient/future times, speed/heading limits);
+  - trips and stops (distance about 5 km ± 0.6, data-gap split, GPS glitch ignored, under 2 fixes = no trips);
+  - access (401 / 403 customer / 403 without `tracking:view`, history needs `tracking:history`) and audit rows;
+  - tracker mapping (each tracker shown on its own car, one per car, 409, unlink);
+  - ONLINE / OFFLINE (3 h old) / NO_SIGNAL / NO_TRACKER;
+  - provider failure reported, back-off (no request while backing off), recovery, invalid fixes dropped;
+  - Pinpoint connector reports "not connected".
+- **Website** (`e2e/live-tracking.e2e.mjs`, headless Chrome via CDP, temporary staff account created and deleted): **28/28** ✅ (final run, about 14:42)
+  - map style and street tiles load (47 layers);
+  - 14 rows / 14 cars; 12 markers = 12 with positions, labelled with registration or name;
+  - test-data banner; online count;
+  - a moving car's marker moved after 32 s without reload;
+  - search; Offline filter 2/2; city filter;
+  - detail panel; Google Maps link with `noopener noreferrer`; selected marker;
+  - history trips, distance, stops; trip highlight;
+  - no-tracker message with link form;
+  - light theme; phone 390 px bottom sheet within the screen; no sideways scroll;
+  - no page errors, no API 5xx; external hosts only `tiles.openfreemap.org` and `fonts.googleapis.com` (plus car photos).
+  - **Bugs found and fixed during this run:** MapLibre worker not loading (no tiles; it would also have broken the production build), the map filling only half the height, and the phone sheet misplaced (BUG-047).
+  - Added check "every camera move fits". It found that `flyTo({padding})` stays on the map and doubled the padding of the next history fit, so the fit was skipped. Fixed on web and Android by using a centre offset; the check now passes.
+  - The live-movement check now watches every moving car (4/4 moved), because one test car can pull into a test stop during the 32 s window.
+- **Bundled Android map page** in headless Chrome: boots, inlined worker works, 3 markers, selection, history line ✅
+- **Android:** tsc ✅, lint ✅ (0 problems), jest **31/31** ✅ (5 new in `src/__tests__/tracking.test.ts`). Release APK rebuilt after the camera fix (14:45, bundle contains the new map) and copied to `releases/Paradise-Car-Rental.apk`; Gradle and Kotlin daemons stopped.
+- **Not yet done:** on-phone check of the Android Live screen (phone not reachable over adb at 14:35). **Not done (blocked):** real Pinpoint data (GPS-02).

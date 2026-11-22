@@ -263,3 +263,15 @@ No new dependency and no native rebuild.
 - **Cause:** in `ci.yml` the all-digit test key was unquoted, so YAML read it as the number 1. Also, CI lacked `DEV_SIGN_IN=true`, which the sign-in tests need (the local `.env.test` has it).
 - **Fix:** key quoted, `DEV_SIGN_IN: 'true'` added, `timeout-minutes: 15` on the api job.
 - **Test:** T-65.
+
+## BUG-047 · WEB (High, caught before release) · Live map: no street tiles, half-height map, misplaced phone sheet · ✅ Fixed 22 Nov 2026
+- **Seen** in the GPS-01 browser test: markers on a blank background; the canvas only 408 px tall; on phones, the detail sheet far down the page and drawn under the list.
+- **Cause:**
+  - MapLibre 6 finds its worker by a relative path that Vite neither pre-bundles nor emits ("Worker failed to load"; the production build had no worker file).
+  - MapLibre's `.maplibregl-map { position: relative }` overrode the container's absolute fill.
+  - `.main`'s finished transform animation still made it the containing block for `position: fixed`, and the map stage's `isolation` trapped the sheet's z-index.
+- **Fix:**
+  - the worker is imported with `?worker&url` and passed to `setWorkerUrl`, with `worker.format: 'es'`;
+  - a more specific `.trk-stage > .trk-map` rule;
+  - no page animation on the map page, and `isolation: auto` on phones.
+- **Test:** T-66.
