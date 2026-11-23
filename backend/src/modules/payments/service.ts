@@ -6,8 +6,8 @@ import { audit } from '../../lib/audit.ts';
 import { log } from '../../lib/logger.ts';
 import { formatRupees } from '../../lib/format.ts';
 import { razorpay, verifyCheckoutSignature, type RazorpayPayment } from '../../integrations/razorpay.ts';
-import { lockBooking, queueRefund, transition, type Actor, type BookingRow } from '../bookings/service.ts';
-import { notify } from '../notifications/service.ts';
+import { lockBooking, requestRefund, transition, type Actor, type BookingRow } from '../bookings/service.ts';
+import { announceRefundRequest, notify } from '../notifications/service.ts';
 import type { PaymentOrder } from '../../../../shared/api-types.ts';
 
 interface PaymentRow {
@@ -128,10 +128,18 @@ async function confirmAfterPayment(db: Db, booking: BookingRow, amountPaise: num
       // The payment arrived after the window closed and the car was booked by someone else.
     }
   }
-  const ids = await queueRefund(db, booking.id, amountPaise, booking.status === 'CONFIRMED' ? 'Duplicate payment' : 'Booking could not be confirmed', null, 'ADJUSTMENT');
+  // Even money taken by mistake is refunded only with an admin's approval (owner's choice, D-037); the full payment is
+  // the suggestion.
+  const what = booking.status === 'CONFIRMED' ? 'Duplicate payment' : 'Booking could not be confirmed';
+  const request = await requestRefund(db, booking.id, amountPaise, what, null, 'ADJUSTMENT');
   followUps.push(async () => {
-    await processRefunds(ids);
-    await notify(booking.user_id, { type: 'REFUND_STARTED', title: 'Refund on its way', body: `We could not confirm ${booking.reference}, so ${formatRupees(amountPaise)} is being refunded to your original payment method.`, link: `/booking/${booking.id}` });
+    await notify(booking.user_id, {
+      type: 'REFUND_REVIEW',
+      title: 'We will refund your payment',
+      body: `${what === 'Duplicate payment' ? `We received an extra payment for ${booking.reference}` : `We could not confirm ${booking.reference}`}, so ${formatRupees(amountPaise)} will be refunded to your original payment method once Paradise approves it.`,
+      link: `/booking/${booking.id}`,
+    });
+    if (request) await announceRefundRequest(booking, request.suggestedPaise, what);
   });
   return booking.status;
 }

@@ -39,7 +39,17 @@ test('staff web sign-in works only from the admin origin; the customer site is r
   const noOrigin = await staffLogin('', email, password);
   assert.equal(noOrigin.status, 403);
 
-  const fromAdmin = await staffLogin(ADMIN, email, password);
+  const first = await staffLogin(ADMIN, email, password);
+  assert.equal(first.status, 200);
+  const { twoFactor } = (await first.json()) as { twoFactor: { challenge: string } };
+  // The second step is guarded the same way: the customer site cannot finish it.
+  const stepFromSite = await fetch(`${h.base}/v1/auth/staff/2fa/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Paradise-Client': 'web-admin', Origin: SITE },
+    body: JSON.stringify({ challenge: twoFactor.challenge, code: '123456' }),
+  });
+  assert.equal(stepFromSite.status, 403);
+  const fromAdmin = await helpers.finishStaffSignIn(h, twoFactor.challenge, { 'X-Paradise-Client': 'web-admin', Origin: ADMIN });
   assert.equal(fromAdmin.status, 200);
   assert.match(fromAdmin.headers.get('set-cookie') ?? '', /paradise_admin_rt=.+HttpOnly/);
 

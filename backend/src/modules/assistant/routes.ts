@@ -4,7 +4,7 @@ import { GoogleGenAI, type Content, type FunctionDeclaration } from '@google/gen
 import { config } from '../../config.ts';
 import { one, pool, query } from '../../db/pool.ts';
 import { AppError, unavailable } from '../../lib/errors.ts';
-import { clientIp, parse } from '../../lib/http.ts';
+import { clientIp, networkKey, parse } from '../../lib/http.ts';
 import { consume } from '../../lib/rate-limit.ts';
 import { log } from '../../lib/logger.ts';
 import { getSettings } from '../../lib/settings.ts';
@@ -184,7 +184,7 @@ assistantRouter.post('/chat', async (req, res) => {
     req.body,
   );
   if (body.messages.at(-1)!.role !== 'user') throw new AppError(400, 'VALIDATION_FAILED', 'The last message must be from the customer.');
-  await consume(`assistant:${req.auth?.userId ?? clientIp(req)}`, req.auth ? 40 : 15, 3600, 'You have sent a lot of messages. Please try again a little later.');
+  await consume(`assistant:${req.auth?.userId ?? networkKey(req)}`, req.auth ? 40 : 15, 3600, 'You have sent a lot of messages. Please try again a little later.');
 
   client ??= new GoogleGenAI({ apiKey: config.GEMINI_API_KEY });
   const contents: Content[] = body.messages.slice(-12).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] }));

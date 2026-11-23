@@ -76,7 +76,12 @@ describe('Customer and staff sign-in are separate', () => {
       [adminEmail, `+91${adminPhone}`, await hashPassword(adminPassword)],
     );
   });
-  const staffLogin = (identifier: string, password: string) => api.post('/v1/auth/staff/login', { identifier, password, device: { platform: 'android' } });
+  // Both steps (D-036): the password, then the authenticator code.
+  const staffLogin = async (identifier: string, password: string) => {
+    const first = await api.post('/v1/auth/staff/login', { identifier, password, device: { platform: 'android' } });
+    if (first.status !== 200) return first;
+    return helpers.finishStaffSignIn(h, first.body.twoFactor.challenge);
+  };
 
   test('staff sign in with their staff ID (email or phone) and password, and the sign-in is audited', async () => {
     const byEmail = await staffLogin(adminEmail, adminPassword);
@@ -86,6 +91,50 @@ describe('Customer and staff sign-in are separate', () => {
     assert.equal(byPhone.status, 200);
     const audited = await h.db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auth.staff_login' AND entity_id = $1`, [byEmail.body.user.id]);
     assert.ok(audited.rows[0].n >= 2);
+  });
+
+  test('the second step is a one-time code sent to the staff phone, like customer sign-in (D-038)', async () => {
+    await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-%'`);
+    const first = await api.post('/v1/auth/staff/login', { identifier: adminEmail, password: adminPassword, device: { platform: 'android' } });
+    assert.equal(first.status, 200);
+    assert.equal(first.body.tokens, undefined, 'the password alone never gives a session');
+    const tf = first.body.twoFactor;
+    assert.equal(tf.mode, 'otp');
+    assert.equal(tf.enroll, undefined);
+    assert.ok(tf.sentTo && !tf.sentTo.includes(adminPhone), `masked: ${tf.sentTo}`);
+    const sent = h.messaging.lastCodeFor(`+91${adminPhone}`)!;
+    assert.match(sent, /^\d{6}$/);
+    assert.equal(tf.devCode, sent, 'shown on screen only while SMS is in test mode');
+    const stored = (await h.db.pool.query(`SELECT code_hash FROM staff_login_challenges WHERE mode = 'OTP' ORDER BY created_at DESC LIMIT 1`)).rows[0].code_hash;
+    assert.ok(!stored.includes(sent), 'only a hash is stored');
+    const wrong = await api.post('/v1/auth/staff/2fa/verify', { challenge: tf.challenge, code: sent === '000000' ? '111111' : '000000' });
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.body.error.code, 'TWO_FACTOR_INCORRECT');
+    const ok = await api.post('/v1/auth/staff/2fa/verify', { challenge: tf.challenge, code: sent });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.ok(ok.body.tokens.accessToken);
+    assert.equal(ok.body.backupCodes, undefined);
+    const again = await api.post('/v1/auth/staff/2fa/verify', { challenge: tf.challenge, code: sent });
+    assert.equal(again.body.error.code, 'TWO_FACTOR_EXPIRED', 'a code works once');
+    // An old code stops working once a new one is sent; five wrong codes end the step.
+    const second = await api.post('/v1/auth/staff/login', { identifier: adminEmail, password: adminPassword, device: { platform: 'android' } });
+    const third = await api.post('/v1/auth/staff/login', { identifier: adminEmail, password: adminPassword, device: { platform: 'android' } });
+    assert.equal((await api.post('/v1/auth/staff/2fa/verify', { challenge: second.body.twoFactor.challenge, code: second.body.twoFactor.devCode })).body.error.code, 'TWO_FACTOR_EXPIRED');
+    for (let i = 0; i < 4; i++) assert.equal((await api.post('/v1/auth/staff/2fa/verify', { challenge: third.body.twoFactor.challenge, code: '000001' })).body.error.code, 'TWO_FACTOR_INCORRECT');
+    assert.equal((await api.post('/v1/auth/staff/2fa/verify', { challenge: third.body.twoFactor.challenge, code: '000002' })).body.error.code, 'TWO_FACTOR_EXPIRED');
+    assert.equal((await api.post('/v1/auth/staff/2fa/verify', { challenge: third.body.twoFactor.challenge, code: third.body.twoFactor.devCode })).body.error.code, 'TWO_FACTOR_EXPIRED');
+  });
+
+  test('at most 6 sign-in codes an hour per account (no SMS flooding)', async () => {
+    await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-%'`);
+    let last;
+    for (let i = 0; i < 7; i++) {
+      await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-login:%'`);
+      last = await api.post('/v1/auth/staff/login', { identifier: adminEmail, password: adminPassword, device: { platform: 'android' } });
+    }
+    assert.equal(last!.status, 429);
+    assert.match(last!.body.error.message, /Too many sign-in codes/);
+    await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-%'`);
   });
 
   test('a wrong password, an unknown ID and a customer account all get the same answer on staff sign-in', async () => {
@@ -100,9 +149,10 @@ describe('Customer and staff sign-in are separate', () => {
   });
 
   test('staff accounts cannot use the customer sign-in (password or phone code)', async () => {
+    // The customer password sign-in answers a staff account exactly like a wrong password (BUG-060: no password oracle).
     const pw = await api.post('/v1/auth/login', { identifier: adminEmail, password: adminPassword, device: { platform: 'android' } });
-    assert.equal(pw.status, 403);
-    assert.equal(pw.body.error.code, 'USE_STAFF_SIGN_IN');
+    assert.equal(pw.status, 401);
+    assert.equal(pw.body.error.code, 'INVALID_CREDENTIALS');
     await h.db.pool.query(`UPDATE otp_challenges SET created_at = created_at - interval '2 minutes' WHERE destination = $1`, [`+91${adminPhone}`]);
     const ch = await api.post('/v1/auth/otp/request', { channel: 'SMS', destination: adminPhone, purpose: 'LOGIN' });
     const otp = await api.post('/v1/auth/otp/verify', { challengeId: ch.body.challengeId, code: ch.body.devCode, device: { platform: 'android' } });

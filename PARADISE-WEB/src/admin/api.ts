@@ -8,7 +8,7 @@
  *   cannot read it. Every request sends `X-Paradise-Client: web-admin`, which the API requires before using it.
  * - Nothing financial is stored in the browser: every figure is fetched from the API when a screen opens.
  */
-import type { ApiErrorBody, AuthResponse, User } from '../../../shared/api-types';
+import type { ApiErrorBody, AuthResponse, StaffLoginResponse, StaffTwoFactorChallenge, User } from '../../../shared/api-types';
 
 export const API_URL: string =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || `${window.location.protocol}//${window.location.hostname}:4000`;
@@ -90,9 +90,24 @@ export function restoreSession(): Promise<User | null> {
   return restoring;
 }
 
-export async function signIn(identifier: string, password: string): Promise<User> {
-  const res = await parse<AuthResponse>(await raw('POST', '/v1/auth/staff/login', { identifier, password, device: DEVICE }));
-  return startSession(res);
+/** Step 1 of 2 (D-036): the password. Answers with the two-step challenge, never a session. */
+export async function signIn(identifier: string, password: string): Promise<StaffTwoFactorChallenge> {
+  const res = await parse<StaffLoginResponse>(await raw('POST', '/v1/auth/staff/login', { identifier, password, device: DEVICE }));
+  return res.twoFactor;
+}
+
+/**
+ * Step 2 of 2: the code from the authenticator app, or a backup code. The session starts only when `begin` is called,
+ * so a first set-up can show the backup codes before the panel opens.
+ */
+export async function verifyTwoFactor(challenge: string, code: string): Promise<{ user: User; backupCodes?: string[]; begin: () => User }> {
+  const res = await parse<AuthResponse>(await raw('POST', '/v1/auth/staff/2fa/verify', { challenge, code }));
+  return { user: res.user, backupCodes: res.backupCodes, begin: () => startSession(res) };
+}
+
+/** Ten new backup codes (the old ones stop working). Needs a current code from the app. */
+export async function newBackupCodes(code: string): Promise<string[]> {
+  return (await call<{ backupCodes: string[] }>('POST', '/v1/auth/staff/2fa/backup-codes', { code })).backupCodes;
 }
 
 export async function signOut(): Promise<void> {

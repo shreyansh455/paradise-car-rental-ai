@@ -32,7 +32,38 @@ export type PlannedAction =
   | { kind: 'START_MAINTENANCE'; unitId: string; car: string; untilDay: string; note: string }
   | { kind: 'END_MAINTENANCE'; unitId: string; car: string; allocationIds: string[] }
   | { kind: 'SET_STATUS'; unitId: string; car: string; from: 'ACTIVE' | 'RETIRED'; to: 'ACTIVE' | 'RETIRED' }
-  | { kind: 'SET_REGISTRATION'; unitId: string; car: string; from: string | null; to: string };
+  | { kind: 'SET_REGISTRATION'; unitId: string; car: string; from: string | null; to: string }
+  // Inventory (D-039), planned by the Claude assistant (validated in assistant-claude.ts).
+  | { kind: 'ADD_VEHICLE'; vehicleId: string; car: string; vehicle: NewVehicle; registration: string | null; homeCity: string | null }
+  | { kind: 'ADD_UNIT'; vehicleId: string; car: string; registration: string | null; color: string | null; homeCity: string | null }
+  | { kind: 'UPDATE_VEHICLE'; vehicleId: string; car: string; changes: FieldChange[] }
+  | { kind: 'UPDATE_UNIT'; unitId: string; car: string; changes: FieldChange[] };
+
+export interface NewVehicle {
+  name: string;
+  brand: string;
+  category: 'Hatchback' | 'Sedan' | 'SUV' | 'Luxury';
+  fuel: 'Petrol' | 'Diesel' | 'Electric' | 'CNG';
+  transmission: 'Manual' | 'Automatic';
+  seats: number;
+  basePricePaise: number;
+  securityDepositPaise: number;
+  minPricePaise: number | null;
+  maxPricePaise: number | null;
+  features: string[];
+  description: string | null;
+  isActive: boolean;
+}
+
+/** One column change with the value read when planning (refused if it changed before confirming). */
+export interface FieldChange {
+  column: string;
+  label: string;
+  from: string | number | boolean | string[] | null;
+  to: string | number | boolean | string[] | null;
+  /** How to show the values (money in paise, plain text, yes/no, list). */
+  show: 'money' | 'text' | 'bool' | 'list' | 'number';
+}
 
 export type PlanResult = { kind: 'none' } | { kind: 'clarify'; reply: string } | { kind: 'plan'; actions: PlannedAction[] };
 
@@ -346,8 +377,59 @@ export function describe(a: PlannedAction): AssistantProposalAction {
       return { kind: a.kind, car: a.car, label: 'Status', before: a.from === 'ACTIVE' ? 'Active' : 'Inactive', after: a.to === 'ACTIVE' ? 'Active' : 'Inactive' };
     case 'SET_REGISTRATION':
       return { kind: a.kind, car: a.car, label: 'Registration number', before: a.from ?? 'Not set', after: a.to };
+    case 'ADD_VEHICLE': {
+      const v = a.vehicle;
+      const range = v.minPricePaise || v.maxPricePaise ? ` · range ${formatRupees(v.minPricePaise ?? 0)}–${formatRupees(v.maxPricePaise ?? 0)}` : '';
+      return {
+        kind: a.kind,
+        car: a.car,
+        label: `New car model${v.isActive ? '' : ' (hidden from the website)'}`,
+        before: null,
+        after: `${v.brand} · ${v.category} · ${v.fuel} ${v.transmission} · ${v.seats} seats · ${formatRupees(v.basePricePaise)}/day · deposit ${formatRupees(v.securityDepositPaise)}${range}${a.registration ? ` · first car ${a.registration}` : ''}`,
+      };
+    }
+    case 'ADD_UNIT':
+      return { kind: a.kind, car: a.car, label: 'Another car of this model', before: null, after: [a.registration ?? 'Registration to add later', a.color, a.homeCity].filter(Boolean).join(' · ') };
+    case 'UPDATE_VEHICLE':
+    case 'UPDATE_UNIT':
+      return {
+        kind: a.kind,
+        car: a.car,
+        label: a.changes.map((c) => c.label).join(', '),
+        before: a.changes.map((c) => showValue(c, c.from)).join(' · '),
+        after: a.changes.map((c) => showValue(c, c.to)).join(' · '),
+      };
   }
 }
+
+function showValue(c: FieldChange, v: FieldChange['from']): string {
+  if (v === null || v === undefined || v === '') return 'Not set';
+  if (c.show === 'money') return formatRupees(Number(v));
+  if (c.show === 'bool') return v ? 'Yes' : 'No';
+  if (c.show === 'list') return Array.isArray(v) && v.length ? v.join(', ') : 'None';
+  return String(v);
+}
+
+/** Columns the assistant may change (whitelist: never built from model output). */
+export const VEHICLE_FIELDS: Record<string, { column: string; label: string; show: FieldChange['show'] }> = {
+  name: { column: 'name', label: 'Name', show: 'text' },
+  brand: { column: 'brand', label: 'Brand', show: 'text' },
+  category: { column: 'category', label: 'Category', show: 'text' },
+  fuel: { column: 'fuel', label: 'Fuel', show: 'text' },
+  transmission: { column: 'transmission', label: 'Transmission', show: 'text' },
+  seats: { column: 'seats', label: 'Seats', show: 'number' },
+  minPricePaise: { column: 'min_price_paise', label: 'Lowest allowed price', show: 'money' },
+  maxPricePaise: { column: 'max_price_paise', label: 'Highest allowed price', show: 'money' },
+  features: { column: 'features', label: 'Features', show: 'list' },
+  description: { column: 'description', label: 'Description', show: 'text' },
+  listed: { column: 'is_active', label: 'Shown on the website', show: 'bool' },
+  featured: { column: 'is_featured', label: 'Featured on Home', show: 'bool' },
+};
+export const UNIT_FIELDS: Record<string, { column: string; label: string; show: FieldChange['show'] }> = {
+  color: { column: 'color', label: 'Colour', show: 'text' },
+  homeCity: { column: 'home_city', label: 'Home branch', show: 'text' },
+  notes: { column: 'notes', label: 'Notes', show: 'text' },
+};
 
 export async function saveProposal(db: Db, auth: AuthContext, message: string, actions: PlannedAction[]): Promise<AssistantProposal> {
   if (!hasPermission(auth, 'vehicles:manage')) throw new AppError(403, 'FORBIDDEN', 'Changing cars needs the vehicles permission. Ask an admin.');
@@ -471,6 +553,74 @@ export async function executeProposal(auth: AuthContext, id: string, ip: string)
               throw err;
             }
             await audit(db, { actor, action: 'unit.updated', entityType: 'unit', entityId: a.unitId, before: { registration_number: a.from }, after: { registrationNumber: a.to, ...via }, ip });
+            break;
+          }
+          case 'ADD_VEHICLE': {
+            const v = a.vehicle;
+            if (await one(db, 'SELECT 1 FROM vehicles WHERE id = $1', [a.vehicleId])) throw new AppError(409, 'VEHICLE_EXISTS', `A car model with the id ${a.vehicleId} already exists. Nothing was applied.`);
+            await db.query(
+              `INSERT INTO vehicles (id, name, brand, category, fuel, transmission, seats, base_price_paise, min_price_paise, max_price_paise, security_deposit_paise, features, description, is_active, is_featured)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,false)`,
+              [a.vehicleId, v.name, v.brand, v.category, v.fuel, v.transmission, v.seats, v.basePricePaise, v.minPricePaise, v.maxPricePaise, v.securityDepositPaise, v.features, v.description, v.isActive],
+            );
+            try {
+              await db.query('SAVEPOINT unit');
+              await db.query('INSERT INTO vehicle_units (vehicle_id, registration_number, home_city) VALUES ($1, $2, $3)', [a.vehicleId, a.registration, a.homeCity]);
+              await db.query('RELEASE SAVEPOINT unit');
+            } catch (err) {
+              if (pgCode(err) === PG_UNIQUE_VIOLATION) throw new AppError(409, 'REGISTRATION_IN_USE', `Another car already has ${a.registration}. Nothing was applied.`);
+              throw err;
+            }
+            await audit(db, { actor, action: 'vehicle.created', entityType: 'vehicle', entityId: a.vehicleId, after: { ...v, registration: a.registration, homeCity: a.homeCity, ...via }, ip });
+            break;
+          }
+          case 'ADD_UNIT': {
+            let u: { id: string } | undefined;
+            try {
+              await db.query('SAVEPOINT unit');
+              u = await one<{ id: string }>(db, 'INSERT INTO vehicle_units (vehicle_id, registration_number, color, home_city) VALUES ($1, $2, $3, $4) RETURNING id', [a.vehicleId, a.registration, a.color, a.homeCity]);
+              await db.query('RELEASE SAVEPOINT unit');
+            } catch (err) {
+              if (pgCode(err) === PG_UNIQUE_VIOLATION) throw new AppError(409, 'REGISTRATION_IN_USE', `Another car already has ${a.registration}. Nothing was applied.`);
+              throw err;
+            }
+            await audit(db, { actor, action: 'unit.created', entityType: 'vehicle', entityId: a.vehicleId, after: { unitId: u!.id, registration: a.registration, color: a.color, homeCity: a.homeCity, ...via }, ip });
+            break;
+          }
+          case 'UPDATE_VEHICLE':
+          case 'UPDATE_UNIT': {
+            const table = a.kind === 'UPDATE_VEHICLE' ? 'vehicles' : 'vehicle_units';
+            const allowed = new Set(Object.values(a.kind === 'UPDATE_VEHICLE' ? VEHICLE_FIELDS : UNIT_FIELDS).map((f) => f.column));
+            const key = a.kind === 'UPDATE_VEHICLE' ? a.vehicleId : a.unitId;
+            const row = await one<Record<string, unknown>>(db, `SELECT * FROM ${table} WHERE id = $1 FOR UPDATE`, [key]);
+            if (!row) throw new AppError(404, 'NOT_FOUND', `${a.car} was not found. Nothing was applied.`);
+            const sets: string[] = [];
+            const params: unknown[] = [key];
+            for (const c of a.changes) {
+              if (!allowed.has(c.column)) throw new AppError(400, 'NOT_ALLOWED', 'That field cannot be changed by the assistant.');
+              if (JSON.stringify(row[c.column] ?? null) !== JSON.stringify(c.from ?? null)) throw changed(`${a.car}'s ${c.label.toLowerCase()}`);
+              params.push(c.to);
+              sets.push(`${c.column} = $${params.length}`);
+            }
+            if (a.kind === 'UPDATE_VEHICLE') {
+              // The price must stay inside a changed range (same rule as the price screen).
+              const min = a.changes.find((c) => c.column === 'min_price_paise')?.to ?? row.min_price_paise;
+              const max = a.changes.find((c) => c.column === 'max_price_paise')?.to ?? row.max_price_paise;
+              const price = Number(row.base_price_paise);
+              if ((min !== null && price < Number(min)) || (max !== null && price > Number(max))) {
+                throw new AppError(409, 'PRICE_OUTSIDE_RANGE', `${a.car}'s current price ${formatRupees(price)} would fall outside the new range. Change the price too. Nothing was applied.`);
+              }
+            }
+            await db.query(`UPDATE ${table} SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, params);
+            await audit(db, {
+              actor,
+              action: a.kind === 'UPDATE_VEHICLE' ? 'vehicle.updated' : 'unit.updated',
+              entityType: a.kind === 'UPDATE_VEHICLE' ? 'vehicle' : 'unit',
+              entityId: key,
+              before: Object.fromEntries(a.changes.map((c) => [c.column, c.from])),
+              after: { ...Object.fromEntries(a.changes.map((c) => [c.column, c.to])), ...via },
+              ip,
+            });
             break;
           }
         }

@@ -12,6 +12,8 @@ import { promisify } from 'node:util';
 import * as helpers from './helpers.ts';
 
 const run = promisify(execFile);
+// This file covers the authenticator-app second step (D-036); signin.test.ts covers the OTP one (D-038, the default).
+process.env.STAFF_SECOND_STEP = 'authenticator';
 let h: helpers.Harness;
 let api: ReturnType<typeof helpers.client>;
 let dir: string;
@@ -37,9 +39,15 @@ async function adminCli(...args: string[]) {
 }
 
 /** Every simulated request shares 127.0.0.1, so the per-network counter is cleared; the per-ID limit and the account lock are what is tested. */
-async function staffLogin(identifier: string, password: string) {
+async function staffPassword(identifier: string, password: string) {
   await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-login:ip:%'`);
   return api.post('/v1/auth/staff/login', { identifier, password, device: { platform: 'web' } });
+}
+/** Both steps (D-036): the password, then the code from the authenticator app. A failed password step is returned as is. */
+async function staffLogin(identifier: string, password: string) {
+  const first = await staffPassword(identifier, password);
+  if (first.status !== 200) return first;
+  return helpers.finishStaffSignIn(h, first.body.twoFactor.challenge);
 }
 const readCredentials = async (file: string) => {
   const text = await readFile(file, 'utf8');
@@ -128,8 +136,9 @@ describe('Super Admin setup command', () => {
     const locked = await staffLogin(email, newPassword);
     assert.equal(locked.status, 429);
     assert.equal(locked.body.error.message, 'Too many sign-in attempts for this staff ID. Try again later.');
-    const row = (await h.db.pool.query(`SELECT failed_logins, locked_until > now() AS locked FROM users WHERE email = $1`, [email])).rows[0];
-    assert.equal(row.failed_logins, 5);
+    // The owner has two-step sign-in by now, so the lock is for this account on this network only (BUG-060).
+    const row = (await h.db.pool.query(`SELECT f.failures, f.locked_until > now() AS locked FROM staff_login_failures f JOIN users u ON u.id = f.user_id WHERE u.email = $1`, [email])).rows[0];
+    assert.equal(row.failures, 5);
     assert.equal(row.locked, true);
     assert.equal((await h.db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auth.staff_locked'`)).rows[0].n, 1);
 
@@ -143,7 +152,7 @@ describe('Super Admin setup command', () => {
     assert.equal(r.code, 0, r.out);
     const back = await staffLogin(email, newPassword);
     assert.equal(back.status, 200);
-    assert.equal((await h.db.pool.query(`SELECT failed_logins FROM users WHERE email = $1`, [email])).rows[0].failed_logins, 0);
+    assert.equal((await h.db.pool.query(`SELECT count(*)::int AS n FROM staff_login_failures f JOIN users u ON u.id = f.user_id WHERE u.email = $1`, [email])).rows[0].n, 0);
   });
 
   test('staff sessions are short: they end 12 h after the password sign-in, even while in use (D-035)', async () => {
@@ -169,13 +178,17 @@ describe('Super Admin setup command', () => {
 
   test('the web admin keeps its session in its own HttpOnly cookie, separate from the customer website', async () => {
     await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-login:ip:%'`);
-    const res = await fetch(`${h.base}/v1/auth/staff/login`, {
+    const first = await fetch(`${h.base}/v1/auth/staff/login`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-paradise-client': 'web-admin' },
       body: JSON.stringify({ identifier: email, password: newPassword, device: { platform: 'web' } }),
     });
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('set-cookie'), null, 'the password alone never sets a session cookie');
+    const step = (await first.json()) as { twoFactor: { challenge: string } };
+    const res = await helpers.finishStaffSignIn(h, step.twoFactor.challenge, { 'x-paradise-client': 'web-admin' });
     assert.equal(res.status, 200);
-    const body = (await res.json()) as { tokens: { refreshToken?: string } };
+    const body = res.body as { tokens: { refreshToken?: string } };
     assert.equal(body.tokens.refreshToken, undefined, 'the refresh token never reaches page scripts');
     const cookie = res.headers.get('set-cookie')!;
     assert.match(cookie, /^paradise_admin_rt=[^;]+; Path=\/v1\/auth; HttpOnly; SameSite=Strict/);
@@ -200,6 +213,176 @@ describe('Super Admin setup command', () => {
     assert.match(r.out, /owner@paradise\.test/);
     assert.match(r.out, /Super Admin/);
     assert.ok(!/argon2|scrypt/.test(r.out));
+  });
+});
+
+describe('Two-step sign-in for owner and staff (D-036) and lockout per network (BUG-060)', () => {
+  const email = 'twostep.admin@paradise.test';
+  const password = 'Two-Step-Admin-2026';
+  let secret: Buffer;
+  const totp = async () => (await import('../src/lib/totp.ts'));
+  const verify = (challenge: string, code: string) => api.post('/v1/auth/staff/2fa/verify', { challenge, code });
+  const resetGuards = async () => {
+    await h.db.pool.query(`UPDATE users SET totp_last_step = NULL WHERE email = $1`, [email]);
+    await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-2fa:%'`);
+  };
+
+  before(async () => {
+    const { hashPassword } = await import('../src/lib/security.ts');
+    await h.db.pool.query(`INSERT INTO users (name, email, password_hash, role, permissions) VALUES ('Two Step', $1, $2, 'ADMIN', '{}')`, [email, await hashPassword(password)]);
+  });
+
+  test('a correct password alone never gives a session: the first sign-in sets up the authenticator', async () => {
+    const r = await staffPassword(email, password);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.tokens, undefined);
+    assert.equal(r.body.user, undefined);
+    assert.equal(r.body.twoFactor.mode, 'enroll');
+    assert.match(r.body.twoFactor.enroll.otpauthUrl, /^otpauth:\/\/totp\/Paradise%20Car%20Rental%3Atwostep\.admin%40paradise\.test\?secret=[A-Z2-7]+&issuer=Paradise\+Car\+Rental/);
+    const { base32Decode, totpCode, currentStep } = await totp();
+    secret = base32Decode(r.body.twoFactor.enroll.secretKey);
+    assert.equal(secret.length, 20);
+    const wrong = await verify(r.body.twoFactor.challenge, '000000');
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.body.error.code, 'TWO_FACTOR_INCORRECT');
+    const ok = await verify(r.body.twoFactor.challenge, totpCode(secret, currentStep()));
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.ok(ok.body.tokens.accessToken);
+    assert.equal(ok.body.user.twoFactorEnabled, true);
+    assert.equal(ok.body.backupCodes.length, 10);
+    assert.match(ok.body.backupCodes[0], /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    const stored = (await h.db.pool.query(`SELECT totp_secret_enc FROM users WHERE email = $1`, [email])).rows[0].totp_secret_enc as Buffer;
+    assert.ok(!stored.includes(secret), 'the secret is stored encrypted');
+    const codes = (await h.db.pool.query(`SELECT code_hash FROM staff_backup_codes b JOIN users u ON u.id = b.user_id WHERE u.email = $1`, [email])).rows;
+    assert.equal(codes.length, 10);
+    assert.ok(codes.every((c: { code_hash: string }) => !ok.body.backupCodes.some((b: string) => c.code_hash.includes(b.replace('-', '')))), 'backup codes are stored only as hashes');
+    (globalThis as { backup?: string[] }).backup = ok.body.backupCodes;
+    // Used challenge is dead.
+    assert.equal((await verify(r.body.twoFactor.challenge, totpCode(secret, currentStep()))).body.error.code, 'TWO_FACTOR_EXPIRED');
+  });
+
+  test('later sign-ins ask for the code; each code works once; five wrong codes end the challenge', async () => {
+    const { totpCode, currentStep } = await totp();
+    await resetGuards();
+    const r = await staffPassword(email, password);
+    assert.equal(r.body.twoFactor.mode, 'verify');
+    assert.equal(r.body.twoFactor.enroll, undefined, 'the secret is never shown again');
+    const code = totpCode(secret, currentStep());
+    assert.equal((await verify(r.body.twoFactor.challenge, code)).status, 200);
+    // The same code again (someone looking over a shoulder) is refused.
+    const again = await staffPassword(email, password);
+    const replay = await verify(again.body.twoFactor.challenge, code);
+    assert.equal(replay.status, 401);
+    assert.equal(replay.body.error.code, 'TWO_FACTOR_INCORRECT');
+    for (let i = 0; i < 3; i++) assert.equal((await verify(again.body.twoFactor.challenge, '123456')).body.error.code, 'TWO_FACTOR_INCORRECT');
+    const fifth = await verify(again.body.twoFactor.challenge, '654321');
+    assert.equal(fifth.body.error.code, 'TWO_FACTOR_EXPIRED', 'after 5 wrong codes the password must be entered again');
+    assert.equal((await verify(again.body.twoFactor.challenge, totpCode(secret, currentStep() + 1))).body.error.code, 'TWO_FACTOR_EXPIRED');
+  });
+
+  test('a code from far in the past or future, or an expired challenge, is refused', async () => {
+    const { totpCode, currentStep } = await totp();
+    await resetGuards();
+    const r = await staffPassword(email, password);
+    assert.equal((await verify(r.body.twoFactor.challenge, totpCode(secret, currentStep() - 3))).status, 401);
+    assert.equal((await verify(r.body.twoFactor.challenge, totpCode(secret, currentStep() + 3))).status, 401);
+    await h.db.pool.query(`UPDATE staff_login_challenges SET expires_at = now() - interval '1 second' WHERE used_at IS NULL`);
+    assert.equal((await verify(r.body.twoFactor.challenge, totpCode(secret, currentStep()))).body.error.code, 'TWO_FACTOR_EXPIRED');
+  });
+
+  test('a backup code works once, in any case and with or without the dash', async () => {
+    await resetGuards();
+    const backup = (globalThis as { backup?: string[] }).backup!;
+    const r = await staffPassword(email, password);
+    const ok = await verify(r.body.twoFactor.challenge, backup[0]!.toLowerCase().replace('-', ''));
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const again = await staffPassword(email, password);
+    assert.equal((await verify(again.body.twoFactor.challenge, backup[0]!)).status, 401, 'a used backup code is refused');
+    const audited = await h.db.pool.query(`SELECT after FROM audit_log WHERE action = 'auth.staff_backup_code_used' ORDER BY id DESC LIMIT 1`);
+    assert.equal(audited.rows[0].after.left, 9);
+  });
+
+  test('at most 10 codes an hour per account, across all challenges', async () => {
+    await resetGuards();
+    let last;
+    for (let i = 0; i < 12; i++) {
+      const r = await staffPassword(email, password);
+      last = await verify(r.body.twoFactor.challenge, '111111');
+      if (last.status === 429) break;
+    }
+    assert.equal(last!.status, 429);
+    assert.match(last!.body.error.message, /Too many codes tried for this account/);
+    await resetGuards();
+  });
+
+  test('wrong passwords lock only the network they come from, so nobody can lock the owner out (BUG-060)', async () => {
+    const { totpCode, currentStep } = await totp();
+    await h.db.pool.query(`DELETE FROM staff_login_failures`);
+    // An attacker on another network has locked this account there for 24 hours.
+    await h.db.pool.query(
+      `INSERT INTO staff_login_failures (user_id, network, failures, locked_until) SELECT id, '203.0.113.9', 15, now() + interval '24 hours' FROM users WHERE email = $1`,
+      [email],
+    );
+    await resetGuards();
+    const r = await staffPassword(email, password);
+    assert.equal(r.status, 200, 'the owner on their own network is not locked out');
+    assert.equal((await verify(r.body.twoFactor.challenge, totpCode(secret, currentStep()))).status, 200);
+    const acct = (await h.db.pool.query(`SELECT failed_logins, locked_until FROM users WHERE email = $1`, [email])).rows[0];
+    assert.equal(acct.locked_until, null, 'no account-wide lock once two-step is on');
+  });
+
+  test('accounts without the authenticator yet keep the account-wide lock', async () => {
+    const { hashPassword } = await import('../src/lib/security.ts');
+    await h.db.pool.query(`INSERT INTO users (name, email, password_hash, role, permissions) VALUES ('New Staff', 'new.staff@paradise.test', $1, 'STAFF', '{}')`, [await hashPassword('New-Staff-Pass-1')]);
+    for (let i = 0; i < 5; i++) await staffPassword('new.staff@paradise.test', `Wrong-${i}`);
+    await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-login:%'`);
+    await h.db.pool.query(`DELETE FROM staff_login_failures`);
+    const r = await staffPassword('new.staff@paradise.test', 'New-Staff-Pass-1');
+    assert.equal(r.status, 429, 'still locked account-wide');
+  });
+
+  test('the customer password sign-in gives a staff password no different answer (BUG-060)', async () => {
+    await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'login:%'`);
+    const right = await api.post('/v1/auth/login', { identifier: email, password, device: { platform: 'web' } });
+    const wrong = await api.post('/v1/auth/login', { identifier: email, password: 'Wrong-Password-9', device: { platform: 'web' } });
+    assert.equal(right.status, 401);
+    assert.deepEqual(right.body.error.code, wrong.body.error.code);
+    assert.equal(right.body.error.message, wrong.body.error.message);
+  });
+
+  test('new backup codes need a current code; reset-2fa (lost phone) signs out and asks for set-up again', async () => {
+    const { totpCode, currentStep } = await totp();
+    await resetGuards();
+    const r = await staffPassword(email, password);
+    const ok = await verify(r.body.twoFactor.challenge, totpCode(secret, currentStep()));
+    const token = ok.body.tokens.accessToken;
+    assert.equal((await api.post('/v1/auth/staff/2fa/backup-codes', { code: '000000' }, { token })).status, 401);
+    const fresh = await api.post('/v1/auth/staff/2fa/backup-codes', { code: totpCode(secret, currentStep() + 1) }, { token });
+    assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
+    assert.equal(fresh.body.backupCodes.length, 10);
+    const cust = await helpers.otpLogin(h);
+    assert.equal((await api.post('/v1/auth/staff/2fa/backup-codes', { code: '123456' }, { token: cust.token })).status, 403);
+
+    const cli = await adminCli('reset-2fa', '--id', email);
+    assert.equal(cli.code, 0, cli.out);
+    assert.equal((await api.get('/v1/staff/fleet', { token })).status, 401, 'signed out everywhere');
+    const again = await staffPassword(email, password);
+    assert.equal(again.body.twoFactor.mode, 'enroll');
+    const list = await adminCli('list');
+    assert.match(list.out, /set up at next sign-in/);
+  });
+});
+
+describe('Rate limits group IPv6 by /64 (security review)', () => {
+  test('networkOf', async () => {
+    const { networkOf } = await import('../src/lib/http.ts');
+    assert.equal(networkOf('203.0.113.7'), '203.0.113.7');
+    assert.equal(networkOf('::ffff:203.0.113.7'), '203.0.113.7');
+    assert.equal(networkOf('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), '2001:db8:1:2::/64');
+    assert.equal(networkOf('2001:db8:1:2::1'), '2001:db8:1:2::/64');
+    assert.equal(networkOf('2001:0db8:0001:0002:ffff::'), '2001:db8:1:2::/64');
+    assert.equal(networkOf('2001:db8::5'), '2001:db8:0:0::/64');
+    assert.equal(networkOf('::1'), '0:0:0:0::/64');
   });
 });
 

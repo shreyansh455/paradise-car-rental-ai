@@ -43,6 +43,11 @@ export default function AdminAssistant() {
   const [unitId, setUnitId] = useState<string | undefined>(params.unitId);
   const [text, setText] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
+  // The last few turns go with each question so follow-ups ("aur Swift ka?") make sense to the assistant (D-039).
+  const turnsRef = useRef<Turn[]>([]);
+  useEffect(() => {
+    turnsRef.current = turns;
+  }, [turns]);
   const [orb, setOrb] = useState<OrbState>('idle');
   const [lang, setLang] = useState<VoiceLang>('en-IN');
   const [voiceOut, setVoiceOut] = useState(canSpeak());
@@ -76,7 +81,12 @@ export default function AdminAssistant() {
     setTurns((t) => [...t, { id: nextId.current++, role: 'you', text: m }]);
     setOrb('processing');
     try {
-      const answer = await ask.mutateAsync({ message: m, unitId });
+      const history: { role: 'user' | 'assistant'; text: string }[] = [];
+      for (const t of turnsRef.current.slice(-10)) {
+        if (t.role === 'you') history.push({ role: 'user', text: t.text });
+        else if (t.role === 'assistant') history.push({ role: 'assistant', text: t.answer.reply });
+      }
+      const answer = await ask.mutateAsync({ message: m, unitId, history });
       if (qid !== latestAdminQuestion) return; // stopped: drop the late answer
       if (answer.intent === 'EXECUTED' || answer.intent === 'CANCELLED' || answer.intent === 'PROPOSAL') {
         // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.

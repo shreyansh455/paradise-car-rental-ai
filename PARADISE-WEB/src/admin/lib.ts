@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { BookingStatus, ExpenseCategory, FleetUnitState, ServiceType } from '../../../shared/api-types';
-import { ApiError } from './api';
+import { flushSync } from 'react-dom';
+import { ApiError, onSession } from './api';
 
 // ---------------------------------------------------------------- formatting (display only; all maths is on the server)
 
@@ -97,15 +98,52 @@ export const toInt = (v: string) => Math.round(Number(v.replace(/[,\s]/g, '')));
 // ---------------------------------------------------------------- hash router
 
 const getHash = () => window.location.hash.replace(/^#/, '') || '/';
-const subscribeHash = (cb: () => void) => {
-  window.addEventListener('hashchange', cb);
-  return () => window.removeEventListener('hashchange', cb);
+
+/*
+ * Page changes (BUG-062): the route is a small store that updates synchronously, so a page change can run inside a
+ * View Transition: the browser snapshots the old page, React renders the new one at once (flushSync), and CSS
+ * (admin.css, "Page transitions") animates between them while the sidebar highlight glides to the new item.
+ * Browsers without View Transitions (or with reduced motion) switch instantly with a light CSS entrance.
+ */
+let route = typeof window === 'undefined' ? '/' : getHash();
+const routeSubs = new Set<() => void>();
+const subscribeRoute = (cb: () => void) => {
+  routeSubs.add(cb);
+  return () => routeSubs.delete(cb);
 };
+type ViewTransitionDoc = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// The route a running transition is moving to: the hashchange that navigate() causes must not start a second one.
+let pendingRoute: string | null = null;
+
+function commitRoute(next: string) {
+  if (next === route || next === pendingRoute) return;
+  pendingRoute = next;
+  const apply = () => {
+    pendingRoute = null;
+    route = next;
+    flushSync(() => routeSubs.forEach((cb) => cb()));
+    window.scrollTo(0, 0);
+  };
+  const doc = document as ViewTransitionDoc;
+  if (!doc.startViewTransition || reducedMotion() || document.visibilityState !== 'visible') return apply();
+  document.documentElement.classList.add('vt-page');
+  doc
+    .startViewTransition(apply)
+    .finished.catch(() => undefined)
+    .finally(() => document.documentElement.classList.remove('vt-page'));
+}
+
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => commitRoute(getHash()));
+
 export function useRoute(): string {
-  return useSyncExternalStore(subscribeHash, getHash, () => '/');
+  return useSyncExternalStore(subscribeRoute, () => route, () => '/');
 }
 export const navigate = (path: string) => {
-  if (getHash() !== path) window.location.hash = path;
+  if (getHash() === path) return;
+  window.location.hash = path; // a history entry, so Back works (its hashchange then finds the route already set)
+  commitRoute(path);
 };
 
 // ---------------------------------------------------------------- data loading
@@ -118,11 +156,40 @@ export interface Loaded<T> {
   setData: (d: T) => void;
 }
 
-/** Fetches when `key` changes; keeps the previous data while reloading so screens do not flash. */
+/*
+ * Data already loaded is kept per key for this session (BUG-062): opening a page again shows its last data at once and
+ * refreshes it quietly, instead of an empty skeleton that pops into content halfway through the page transition.
+ * Cleared on sign-out.
+ */
+const loadCache = new Map<string, unknown>();
+onSession((u) => {
+  if (!u) loadCache.clear();
+});
+
+/** Loads data for a page ahead of time (idle after sign-in), under the same key the page uses. */
+export async function warmLoad<T>(key: string, fetcher: () => Promise<T>): Promise<T | undefined> {
+  if (loadCache.has(key)) return loadCache.get(key) as T;
+  try {
+    const d = await fetcher();
+    loadCache.set(key, d);
+    return d;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Fetches when `key` changes; shows the last data for that key (or the previous data) while reloading, so screens do not flash. */
 export function useLoad<T>(key: string | null, fetcher: () => Promise<T>): Loaded<T> {
-  const [data, setData] = useState<T>();
+  const [data, setDataState] = useState<T | undefined>(() => (key ? (loadCache.get(key) as T | undefined) : undefined));
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(Boolean(key));
+  const setData = useCallback(
+    (d: T) => {
+      if (key) loadCache.set(key, d);
+      setDataState(d);
+    },
+    [key],
+  );
   const [tick, setTick] = useState(0);
   const fetchRef = useRef(fetcher);
   fetchRef.current = fetcher;
@@ -130,11 +197,13 @@ export function useLoad<T>(key: string | null, fetcher: () => Promise<T>): Loade
     if (!key) return;
     let live = true;
     setLoading(true);
+    if (loadCache.has(key)) setDataState(loadCache.get(key) as T);
     fetchRef
       .current()
       .then((d) => {
         if (!live) return;
-        setData(d);
+        loadCache.set(key, d);
+        setDataState(d);
         setError(null);
       })
       .catch((e) => live && setError(e instanceof ApiError ? e : new ApiError(0, 'ERROR', String(e))))

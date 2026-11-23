@@ -73,10 +73,10 @@ const AnnouncementBar = ({ visible }: { visible: boolean }) => (
 // Its pulse and ping run only while it shows: hidden, they were still re-styled on every frame of every page.
 // Over the film it is near-solid without a live blur (fx-solid-on-film), like the panels.
 const TransactionOverlay = ({ visible }: { visible: boolean }) => (
-  <div aria-hidden={!visible} className={`fx-solid-on-film fixed inset-0 z-[200] bg-[var(--bg-deep)]/90 backdrop-blur-2xl flex items-center justify-center transition-[opacity,transform] duration-700 ${visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none scale-105 invisible [transition:opacity_.7s,transform_.7s,visibility_0s_.7s]'}`}>
+  <div aria-hidden={!visible} className={`fx-solid-on-film fixed inset-0 z-[200] bg-[color:color-mix(in_srgb,var(--bg-deep)_90%,transparent)] backdrop-blur-2xl flex items-center justify-center transition-[opacity,transform] duration-700 ${visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none scale-105 invisible [transition:opacity_.7s,transform_.7s,visibility_0s_.7s]'}`}>
     <div className="flex flex-col items-center gap-10 text-center px-10">
       <div className="relative">
-        <div className="w-32 h-32 rounded-full border-2 border-[var(--text-primary)]/5 flex items-center justify-center">
+        <div className="w-32 h-32 rounded-full border-2 border-[color:color-mix(in_srgb,var(--text-primary)_5%,transparent)] flex items-center justify-center">
           <Cpu size={56} className={`text-amber-500 ${visible ? 'animate-pulse' : ''}`} />
         </div>
         <div className={`absolute inset-0 border-2 border-amber-500/20 rounded-full ${visible ? 'animate-ping' : ''}`}></div>

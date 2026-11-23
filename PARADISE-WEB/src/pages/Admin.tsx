@@ -35,7 +35,7 @@ const BookingItem = ({ booking, car, onInspect }: { booking: Booking, car?: CarT
   const [isExpanded, setIsExpanded] = useState(false);
 
   return (
-    <div className={`glass-slab rounded-[2rem] border transition-all duration-500 overflow-hidden ${isExpanded ? 'bg-[var(--surface-hover)] border-amber-500/30 shadow-[0_0_30px_rgba(0,0,0,0.2)]' : 'border-[var(--glass-border)] bg-[var(--glass-card-bg)] hover:border-[var(--text-primary)]/20'}`}>
+    <div className={`glass-slab rounded-[2rem] border transition-all duration-500 overflow-hidden ${isExpanded ? 'bg-[var(--surface-hover)] border-amber-500/30 shadow-[0_0_30px_rgba(0,0,0,0.2)]' : 'border-[var(--glass-border)] bg-[var(--glass-card-bg)] hover:border-[color:color-mix(in_srgb,var(--text-primary)_20%,transparent)]'}`}>
         {/* Header Row */}
         <div className="p-6 md:p-8 flex items-center justify-between cursor-pointer group" onClick={() => setIsExpanded(!isExpanded)}>
             <div className="flex items-center gap-6 md:gap-8">

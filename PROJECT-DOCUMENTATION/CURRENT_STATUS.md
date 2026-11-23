@@ -1,16 +1,16 @@
 # Current status
 
-> **Updated:** 23 Nov 2026, 12:00 IST, session S-17 (website: smooth scrolling, phone fixes and the app-like phone and tablet layout, WEB-11 to WEB-13; short owner and staff sessions, SEC-03 / D-035; disk-full outage and Android SDK reinstall, BUG-057)
+> **Updated:** 23 Nov 2026, 17:00 IST, session S-17 (committed: two-step sign-in, refund approval, Paradise Assistant on Claude, security fixes, admin page transitions, plain My Trips page)
 
 ## Right now
 
 | | |
 |---|---|
-| **Active project** | **WEB + BACKEND:** app-like website on phones and tablets (WEB-11 to WEB-13) and short owner and staff sessions (SEC-03) |
-| **Last modification** | Website mobile kit (`AppTabBar.tsx`, `shared/mobile.tsx`, `shared/history.ts`, `fx.css`), admin sheets and tab pill, staff session lifetime (`backend/src/config.ts`, `sessions.ts`, `routes.ts`). Committed in the S-17 commit after `14bf539` |
-| **Tests** | T-70 to T-74: API 135/135 · website e2e suites green (unified-signin 11/11, signin 20/20, signin-phone 2/2, otp-code 10/10, customer-booking 41/41, live-tracking 52/52) · phone walk-through 12/12 · slide-to-pay 41/41 |
-| **Next task** | Rebuild the Android APK (contact number +91 90099 88534); the essential SDK parts are installed again (BUG-057). Then MAP-01 once the Mappls web token is in `backend/.env`; GPS-02 when the Pinpoint API arrives |
-| **Waiting on the owner** | Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
+| **Active project** | **AI + BACKEND + WEB + ANDROID:** Paradise Assistant on Claude (AI-03) |
+| **Last modification** | S-17 afternoon and evening work, committed after `81309bf`. Port 3000 serves the production build (`vite preview`) |
+| **Tests** | T-75 to T-82: API 158/158 · browser: two-step 13/13, refunds 13/13, OTP step 6/6 · app tsc, lint, jest 32/32 · APK installed |
+| **Next task** | The owner adds `ANTHROPIC_API_KEY` to `backend/.env`, then a live assistant check on the phone. SEC-06 decisions, MAP-01 (Mappls token), GPS-02 (Pinpoint) |
+| **Waiting on the owner** | Anthropic API key (`ANTHROPIC_API_KEY`) · two-step set-up · SEC-06 decisions · Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
 
 **Earlier status (21 Nov):** the secure admin system, fleet finance, the web admin panel and the admin assistant (D-023); walk-in booking ADMIN-09 (T-38). The Super Admin `owner@paradise.local` has a simple development password (told to the owner directly) that **must be replaced before launch**.
 

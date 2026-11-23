@@ -1,14 +1,11 @@
 
-import { GoldBeam } from '../shared/GoldBeam';
 import PaymentResult, { type PaymentOutcome } from '../shared/PaymentResult';
 import RentalPass, { type RentalPassData } from '../shared/RentalPass';
 import TestCheckout from '../components/TestCheckout';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { 
-  User as UserIcon, Calendar, Clock, MapPin, 
-  Car, History, Settings, LogOut, CheckCircle, LayoutGrid, Zap, Shield,
-  Loader2, AlertCircle, CreditCard, Gift, Copy, Users, ShieldCheck, Hourglass, XCircle, RefreshCw
+import {
+  Calendar, Clock, MapPin, Car, History, LogOut, CheckCircle, LayoutGrid, Loader2, AlertCircle, CreditCard, ShieldCheck, Hourglass, XCircle, RefreshCw,
 } from 'lucide-react';
 import type { Booking, City, PublicConfig } from '../../../shared/api-types';
 import { User } from '../types';
@@ -215,6 +212,21 @@ function BookingCard({ booking, index, cities, config, now, busy, onPay, onChang
            </div>
          )}
 
+         {booking.refundRequests?.length > 0 && (
+           <div className="mt-4 p-6 bg-[var(--surface-elevated)] border border-[var(--glass-border)] rounded-2xl text-left space-y-2">
+             <p className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest">Refund</p>
+             {booking.refundRequests.map((r) => (
+               <p key={r.id} className="text-xs font-bold leading-relaxed text-[var(--text-secondary)]">
+                 {r.status === 'PENDING'
+                   ? `${r.purpose === 'DEPOSIT' ? 'Deposit refund' : 'Refund'} under review. We will tell you as soon as it is approved.`
+                   : r.status === 'APPROVED'
+                     ? `Approved: ${rupees(r.approvedPaise ?? 0)} back to your original payment method.${r.note ? ` ${r.note}` : ''}`
+                     : `No refund${r.note ? `: ${r.note}` : '.'}`}
+               </p>
+             ))}
+           </div>
+         )}
+
          {booking.status === 'EXPIRED' && (
            <div className="mt-8 p-6 bg-[var(--surface-elevated)] border border-[var(--glass-border)] rounded-2xl flex items-start gap-4 text-left">
              <Hourglass className="text-[var(--text-tertiary)] shrink-0 mt-1" size={18} />
@@ -269,7 +281,7 @@ function BookingCard({ booking, index, cities, config, now, busy, onPay, onChang
                  {booking.cancellationPreview && (
                    <div className="text-xs font-bold text-[var(--text-secondary)] space-y-1">
                      <p>
-                       You get back <span className="text-[var(--text-primary)]">{rupees(booking.cancellationPreview.refundPaise)}</span>
+                       Refund by our policy <span className="text-[var(--text-primary)]">{rupees(booking.cancellationPreview.refundPaise)}</span>, sent after Paradise approves it
                        {booking.cancellationPreview.chargedPaise > 0 && <> · charged {rupees(booking.cancellationPreview.chargedPaise)}</>}
                      </p>
                      <p className="text-[11px] text-[var(--text-tertiary)] leading-relaxed">{booking.cancellationPreview.policy}</p>
@@ -391,19 +403,18 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
           <div className="ml-5">
             <h4 className="font-black text-[var(--text-primary)] text-lg tracking-tight leading-none mb-2">{user.name.split(' ')[0]}</h4>
             <div className="flex items-center gap-2">
-              <Shield size={10} className="text-emerald-500" />
-              <p className="text-[8px] text-emerald-500 uppercase font-black tracking-widest">Authorized Pilot</p>
+              <ShieldCheck size={10} className="text-emerald-500" />
+              <p className="text-[8px] text-emerald-500 uppercase font-black tracking-widest">Paradise customer</p>
             </div>
           </div>
         </div>
 
         <nav className="flex-1 space-y-4">
+          {/* Plain words, and only tabs that have something behind them (the old Identity and Systems tabs were empty, and
+              Rewards promised rewards that do not exist yet: referrals are "coming soon", D-034). */}
           {[
-            { id: 'overview', icon: LayoutGrid, label: 'Control Deck' },
-            { id: 'history', icon: History, label: 'Mission Logs' },
-            { id: 'rewards', icon: Gift, label: 'Rewards' },
-            { id: 'profile', icon: UserIcon, label: 'Identity' },
-            { id: 'settings', icon: Settings, label: 'Systems' }
+            { id: 'overview', icon: LayoutGrid, label: 'All bookings' },
+            { id: 'history', icon: History, label: 'Past trips' },
           ].map((item) => (
             <button 
               key={item.id}
@@ -419,7 +430,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
           onClick={onLogout}
           className="w-full flex items-center px-6 py-5 rounded-2xl font-black text-[9px] text-rose-500/60 hover:text-rose-500 hover:bg-rose-500/5 transition-all duration-500 uppercase tracking-[0.3em]"
         >
-          <LogOut size={18} className="mr-5" /> Signal Terminate
+          <LogOut size={18} className="mr-5" /> Sign out
         </button>
       </aside>
 
@@ -430,12 +441,13 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
                 <div>
                    <div className="flex items-center gap-3 mb-6">
                       <div className="w-3 h-3 bg-amber-500 rounded-full animate-ping"></div>
-                      <span className="text-[10px] font-black text-amber-500 uppercase tracking-[0.5em]">Command Online</span>
+                      <span className="text-[10px] font-black text-amber-500 uppercase tracking-[0.5em]">Hi, {user.name.split(' ')[0]}</span>
                    </div>
-                   <h1 className="text-6xl md:text-8xl font-[900] text-[var(--text-primary)] tracking-tighter leading-none uppercase">Pilot Hub</h1>
+                   <h1 className="text-6xl md:text-8xl font-[900] text-[var(--text-primary)] tracking-tighter leading-none uppercase">My Trips</h1>
                 </div>
                 <button 
                   onClick={onLogout}
+                  aria-label="Sign out"
                   className="lg:hidden w-14 h-14 rounded-2xl bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500 hover:text-white flex items-center justify-center transition-all shadow-xl active:scale-95"
                 >
                   <LogOut size={24} />
@@ -445,7 +457,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
               onClick={() => onNavigate('listings')}
               className="fx-sheen relative overflow-hidden bg-[var(--text-primary)] text-[var(--bg-deep)] px-12 py-6 rounded-[2rem] font-black text-[10px] uppercase tracking-[0.4em] shadow-2xl hover:bg-amber-500 hover:text-black active:scale-95 transition-all duration-500 flex items-center gap-4 w-full md:w-auto justify-center"
             >
-              DEPLOY NEW UNIT <Zap size={18} />
+              BOOK A CAR <Car size={18} />
             </button>
           </header>
 
@@ -453,15 +465,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
             <>
               {activeTab === 'overview' && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-8 mb-16">
-                <StatCard label="Total Missions" value={bookings.length} icon={History} color="text-violet-400" index={1} />
-                <StatCard label="Reward Credits" value="1,240 P" icon={Zap} color="text-amber-400" index={2} />
-                <StatCard label="Security Tier" value="T-Prime" icon={Shield} color="text-cyan-400" index={3} />
+                {/* Real counts from the bookings (the old "Reward credits 1,240 P" and "Security tier T-Prime" were made up). */}
+                <StatCard label="Bookings" value={bookings.length} icon={History} color="text-violet-400" index={1} />
+                <StatCard label="Upcoming" value={bookings.filter((b) => LIVE.includes(b.status)).length} icon={Clock} color="text-amber-400" index={2} />
+                <StatCard label="Completed trips" value={bookings.filter((b) => b.status === 'COMPLETED').length} icon={ShieldCheck} color="text-emerald-400" index={3} />
               </div>
               )}
 
               <div className="space-y-8">
                 <div className="flex items-center justify-between border-b border-[var(--glass-border)] pb-8 mb-8 stagger-item">
-                   <h3 className="text-[11px] font-black text-[var(--text-secondary)] uppercase tracking-[0.6em]">{activeTab === 'history' ? 'Past Bookings' : 'My Bookings'}</h3>
+                   <h3 className="text-[11px] font-black text-[var(--text-secondary)] uppercase tracking-[0.6em]">{activeTab === 'history' ? 'Past trips' : 'All bookings'}</h3>
                    <button type="button" onClick={() => void fetchData(true)} aria-label="Refresh bookings" className="p-3 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-elevated)]">
                      <RefreshCw size={16} />
                    </button>
@@ -499,62 +512,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout, onNavigate }) => 
                 )}
               </div>
             </>
-          )}
-
-          {activeTab === 'rewards' && (
-             <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4">
-                {/* Hero Card */}
-                <GoldBeam>
-                <div className="glass-slab p-10 md:p-14 rounded-[3rem] border border-amber-500/20 bg-gradient-to-br from-amber-500/10 to-transparent relative overflow-hidden">
-                   <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/20 blur-[100px] rounded-full -mr-20 -mt-20"></div>
-                   <div className="relative z-10">
-                      <div className="flex items-center gap-3 mb-6">
-                         <Gift className="text-amber-500" size={24} />
-                         <span className="text-[10px] font-black text-amber-500 uppercase tracking-[0.4em]">Referral Hub</span>
-                      </div>
-                      <h2 className="text-4xl md:text-6xl font-[900] text-[var(--text-primary)] tracking-tighter uppercase mb-4">Share Paradise.<br/>Earn Freedom.</h2>
-                      <p className="text-[var(--text-secondary)] font-bold max-w-lg mb-10 leading-relaxed text-sm">
-                         Your unique signal code is ready. Distribute it to potential operators. When they complete their first mission, you advance in the reward tier.
-                      </p>
-
-                      <div className="bg-[var(--input-bg)] backdrop-blur-xl border border-[var(--glass-border)] p-2 rounded-2xl inline-flex items-center gap-4 pr-4">
-                         {/* Referral codes come from the server once the programme starts; none is made up here. */}
-                         <div className="px-6 py-3 bg-[var(--surface-elevated)] rounded-xl text-[var(--text-secondary)] font-bold tracking-widest text-sm uppercase">
-                            Referral codes coming soon
-                         </div>
-                      </div>
-                   </div>
-                </div>
-                </GoldBeam>
-
-                {/* Tiers Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {[
-                      { count: '01', label: 'Friend', reward: '10% OFF', sub: 'Next Trip', icon: Users, color: 'text-zinc-400' },
-                      { count: '03', label: 'Friends', reward: '₹1500', sub: 'Wallet Credit', icon: CreditCard, color: 'text-violet-400' },
-                      { count: '05', label: 'Friends', reward: 'HATCHBACK', sub: 'Free 1 Day Access', icon: Car, color: 'text-amber-500' },
-                      { count: '10', label: 'Friends', reward: 'SUV CLASS', sub: 'Free 1 Day Access', icon: ShieldCheck, color: 'text-emerald-500' },
-                  ].map((tier, i) => (
-                      <GoldBeam key={i} hover size="sm" className="h-full fx-lift">
-                      <div className="fx-card glass-slab p-8 rounded-[2.5rem] border-[var(--glass-border)] relative group hover:border-amber-500/30 transition-all duration-500 overflow-hidden bg-[var(--glass-card-bg)] h-full">
-                        <div className="absolute top-6 right-6 opacity-30 group-hover:opacity-100 transition-opacity">
-                            <tier.icon size={24} className={tier.color} />
-                        </div>
-                        <div className="text-4xl font-[900] text-[var(--text-tertiary)] opacity-20 group-hover:opacity-40 transition-colors mb-8">{tier.count}</div>
-                        <div className="relative z-10">
-                            <p className="text-[8px] font-black text-[var(--text-secondary)] uppercase tracking-widest mb-1">{tier.label}</p>
-                            <p className={`text-xl font-black uppercase tracking-tight ${tier.color} mb-1`}>{tier.reward}</p>
-                            <p className="text-[7px] font-bold text-[var(--text-tertiary)] uppercase tracking-widest">{tier.sub}</p>
-                        </div>
-                        {/* Progress Bar Mock */}
-                        <div className="mt-6 h-1 w-full bg-[var(--surface-elevated)] rounded-full overflow-hidden">
-                           <div className="h-full bg-amber-500 w-[0%]"></div>
-                        </div>
-                      </div>
-                      </GoldBeam>
-                  ))}
-                </div>
-             </div>
           )}
 
         </div>

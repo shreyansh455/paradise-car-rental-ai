@@ -65,4 +65,23 @@ export function clientIp(req: Request): string {
   return req.ip ?? req.socket.remoteAddress ?? 'unknown';
 }
 
+/**
+ * The key for per-network limits: an IPv4 address, or an IPv6 /64. One home or mobile connection gets a whole IPv6 /64
+ * (2^64 addresses), so limiting by full IPv6 address would let one attacker look like millions of clients.
+ */
+export function networkOf(ip: string): string {
+  const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);
+  if (v4) return v4[1]!;
+  if (!ip.includes(':')) return ip;
+  const [head = '', tail = ''] = ip.split('%')[0]!.toLowerCase().split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
+export function networkKey(req: Request): string {
+  return networkOf(clientIp(req));
+}
+
 export type Handler = (req: Request, res: Response, next: NextFunction) => unknown;

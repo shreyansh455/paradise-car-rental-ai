@@ -88,6 +88,8 @@ export interface User {
   googleLinked: boolean;
   /** Staff and admins only: still using a temporary password; the admin tools stay locked until it is changed. */
   mustChangePassword?: boolean;
+  /** Staff and admins only: two-step sign-in (authenticator app) is set up (D-036). */
+  twoFactorEnabled?: boolean;
   createdAt: string;
 }
 
@@ -109,6 +111,37 @@ export interface AuthResponse {
   tokens: AuthTokens;
   /** True when this OTP login created the account; the app should ask for a name. */
   isNewUser: boolean;
+  /** Staff two-step set-up only: ten one-time backup codes, shown once (D-036). */
+  backupCodes?: string[];
+}
+
+/**
+ * Staff sign-in step 2 (D-036). POST /v1/auth/staff/login answers a correct password with this, never with a session.
+ * `verify`: ask for the 6-digit code from the authenticator app (or a backup code).
+ * `enroll`: the account has no authenticator yet; show `enroll` (QR code of otpauthUrl, or the key to type in), then
+ * ask for the first code. Send both to POST /v1/auth/staff/2fa/verify { challenge, code }.
+ */
+export interface StaffTwoFactorChallenge {
+  challenge: string;
+  /** `otp`: a one-time code was sent by SMS or email (D-038); type it in. */
+  mode: 'verify' | 'enroll' | 'otp';
+  /** `otp` only: where the code went, masked (e.g. "+91 •••••• 8534"). */
+  sentTo?: string;
+  /** `otp` only, development only (SMS not set up): the code itself, as in customer sign-in. */
+  devCode?: string;
+  /** Seconds until the challenge expires and the password must be entered again. */
+  expiresIn: number;
+  enroll?: { secretKey: string; otpauthUrl: string; account: string };
+}
+
+export interface StaffLoginResponse {
+  twoFactor: StaffTwoFactorChallenge;
+}
+
+export interface StaffTwoFactorVerifyBody {
+  challenge: string;
+  /** 6 digits from the app, or a backup code like 7KQ4-M2XD. */
+  code: string;
 }
 
 export interface OtpRequestBody {
@@ -318,6 +351,8 @@ export interface Booking {
   cancellationPreview: CancellationPreview | null;
   payments: Payment[];
   refunds: Refund[];
+  /** Refunds asked for and the admin's decision (D-037). A PENDING one means "refund under review". */
+  refundRequests: RefundRequest[];
   timeline: BookingTimelineEntry[];
   createdAt: string;
 }
@@ -350,6 +385,50 @@ export interface Refund {
   status: RefundStatus;
   reason: string;
   createdAt: string;
+}
+
+/**
+ * Every refund needs an admin's approval (D-037). Cancellations, deposit returns and payment errors create a request
+ * with a suggested amount; an admin approves an amount (at most what is still refundable) or rejects it with a note.
+ */
+export type RefundRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type RefundPurpose = 'DEPOSIT' | 'CANCELLATION' | 'ADJUSTMENT';
+
+export interface RefundRequest {
+  id: string;
+  purpose: RefundPurpose;
+  status: RefundRequestStatus;
+  suggestedPaise: number;
+  approvedPaise: number | null;
+  /** The admin's note with the decision (shown to the customer). */
+  note: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** The admin's view of a refund request (GET /v1/staff/refund-requests). */
+export interface StaffRefundRequest extends RefundRequest {
+  bookingId: string;
+  bookingReference: string;
+  customerName: string | null;
+  customerPhone: string | null;
+  vehicleName: string | null;
+  purposeLabel: string;
+  reason: string;
+  /** Captured payments on the booking. */
+  paidPaise: number;
+  /** What can still be refunded now (paid minus refunds already made). */
+  refundablePaise: number;
+  /** "Customer", "System" or the staff member's name. */
+  requestedBy: string;
+  decidedBy: string | null;
+}
+
+export interface RefundDecisionBody {
+  /** Approve: the amount in paise (1 up to refundablePaise). */
+  amountPaise?: number;
+  /** Optional when approving; required when rejecting. Shown to the customer. */
+  note?: string;
 }
 
 export interface PaymentOrder {
@@ -764,9 +843,25 @@ export type AdminAssistantIntent =
   | 'CANCELLED'
   /** The request was a change, but something is missing (which car, how much, until when). */
   | 'CLARIFY'
+  /** A free answer from the Claude assistant (D-039). */
+  | 'ANSWER'
   | 'HELP';
 
-export type AssistantActionKind = 'SET_PRICE' | 'SET_DEPOSIT' | 'SET_SERVICE_INTERVAL' | 'RECORD_SERVICE' | 'ADD_EXPENSE' | 'START_MAINTENANCE' | 'END_MAINTENANCE' | 'SET_STATUS' | 'SET_REGISTRATION';
+export type AssistantActionKind =
+  | 'SET_PRICE'
+  | 'SET_DEPOSIT'
+  | 'SET_SERVICE_INTERVAL'
+  | 'RECORD_SERVICE'
+  | 'ADD_EXPENSE'
+  | 'START_MAINTENANCE'
+  | 'END_MAINTENANCE'
+  | 'SET_STATUS'
+  | 'SET_REGISTRATION'
+  /** Inventory (D-039): a new car model with its first car; another car of a model; model or car details. */
+  | 'ADD_VEHICLE'
+  | 'ADD_UNIT'
+  | 'UPDATE_VEHICLE'
+  | 'UPDATE_UNIT';
 
 /** One change in a proposal, as shown to the admin before confirming. */
 export interface AssistantProposalAction {
@@ -792,6 +887,8 @@ export interface AdminAssistantRequest {
   message: string;
   /** The car the admin is looking at, so "is car ka ..." / "this car" resolves to it. */
   unitId?: string;
+  /** The last few turns of this chat (oldest first), so follow-ups like "aur Swift ka?" make sense (D-039). */
+  history?: { role: 'user' | 'assistant'; text: string }[];
 }
 
 export interface AdminAssistantResponse {

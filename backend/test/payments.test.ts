@@ -134,7 +134,7 @@ describe('webhooks', () => {
     assert.equal((await api.post(`/v1/bookings/${b.id}/payment-verify`, ok, { token: c.token })).body.status, 'CONFIRMED');
   });
 
-  test('a late payment for a car that was rebooked is refunded automatically', async () => {
+  test('a late payment for a car that was rebooked is refunded once an admin approves it (D-037)', async () => {
     const { c, b } = await approvedBooking('hyryder-01', 10, 11);
     await api.post(`/v1/staff/bookings/${b.id}/approve`, {}, { token: admin.token });
     const order = await api.post(`/v1/bookings/${b.id}/payment-order`, {}, { token: c.token });
@@ -148,14 +148,22 @@ describe('webhooks', () => {
     const before = state.refunds.length;
     const r = await api.post(`/v1/bookings/${b.id}/payment-verify`, late, { token: c.token });
     assert.equal(r.body.status, 'EXPIRED');
+    assert.equal(state.refunds.length, before, 'no money moves before an admin approves');
+    assert.equal(r.body.refunds.length, 0);
+    assert.equal(r.body.refundRequests[0].status, 'PENDING');
+    assert.equal(r.body.refundRequests[0].purpose, 'ADJUSTMENT');
+    assert.equal(r.body.refundRequests[0].suggestedPaise, b.breakdown.payablePaise);
+    await helpers.approveRefunds(h, admin.token, b.id);
     assert.equal(state.refunds.length, before + 1);
     assert.equal(state.refunds.at(-1)!.amount, b.breakdown.payablePaise);
-    assert.equal(r.body.refunds[0].status, 'PROCESSED');
+    const after = await api.get(`/v1/bookings/${b.id}`, { token: c.token });
+    assert.equal(after.body.refunds[0].status, 'PROCESSED');
+    assert.equal(after.body.refundRequests[0].status, 'APPROVED');
   });
 });
 
 describe('cancellations and deposits', () => {
-  test('cancelling a paid booking well ahead refunds everything through Razorpay', async () => {
+  test('cancelling a paid booking well ahead suggests a full refund, sent through Razorpay once an admin approves', async () => {
     const { c, b } = await approvedBooking('creta-01', 10, 12);
     await api.post(`/v1/staff/bookings/${b.id}/approve`, {}, { token: admin.token });
     const order = await api.post(`/v1/bookings/${b.id}/payment-order`, {}, { token: c.token });
@@ -164,8 +172,12 @@ describe('cancellations and deposits', () => {
     assert.equal(before.body.cancellationPreview.refundPaise, b.breakdown.payablePaise);
     const cancelled = await api.post(`/v1/bookings/${b.id}/cancel`, { reason: 'Trip postponed' }, { token: c.token });
     assert.equal(cancelled.body.status, 'CANCELLED');
-    assert.equal(cancelled.body.refunds[0].amountPaise, b.breakdown.payablePaise);
-    assert.equal(cancelled.body.refunds[0].status, 'PROCESSED');
+    assert.equal(cancelled.body.refunds.length, 0);
+    assert.equal(cancelled.body.refundRequests[0].suggestedPaise, b.breakdown.payablePaise);
+    await helpers.approveRefunds(h, admin.token, b.id);
+    const after = await api.get(`/v1/bookings/${b.id}`, { token: c.token });
+    assert.equal(after.body.refunds[0].amountPaise, b.breakdown.payablePaise);
+    assert.equal(after.body.refunds[0].status, 'PROCESSED');
   });
 
   test('returning the car refunds the deposit minus a documented deduction', async () => {
@@ -180,7 +192,11 @@ describe('cancellations and deposits', () => {
     assert.equal(noReason.status, 400);
     const done = await api.post(`/v1/staff/bookings/${b.id}/complete`, { odometerInKm: 1200, deductionPaise: 50000, deductionReason: 'Fuel not refilled' }, { token: admin.token });
     assert.equal(done.body.status, 'COMPLETED');
-    assert.equal(done.body.refunds.at(-1).amountPaise, b.breakdown.securityDepositPaise - 50000);
+    assert.equal(done.body.refundRequests.at(-1).suggestedPaise, b.breakdown.securityDepositPaise - 50000);
+    assert.equal(done.body.refundRequests.at(-1).purpose, 'DEPOSIT');
+    await helpers.approveRefunds(h, admin.token, b.id);
+    const after = await api.get(`/v1/bookings/${b.id}`, { token: c.token });
+    assert.equal(after.body.refunds.at(-1).amountPaise, b.breakdown.securityDepositPaise - 50000);
     const history = await api.get('/v1/me/payments', { token: c.token });
     assert.equal(history.body.items.length, 1);
   });
@@ -266,5 +282,92 @@ describe('fleet: odometer, service due, history and revenue', () => {
     assert.equal((await api.get('/v1/staff/reports/revenue', { token: desk.token })).status, 403);
     const editAttempt = await api.patch(`/v1/staff/units/${fleet.body[0].unitId}`, { color: 'Red' }, { token: desk.token });
     assert.equal(editAttempt.status, 403);
+  });
+});
+
+describe('every refund needs an admin, who sets the amount (D-037)', () => {
+  /** A paid booking (Razorpay test checkout). */
+  async function paidBooking(vehicleId: string, startDay: number, endDay: number) {
+    const { c, b } = await approvedBooking(vehicleId, startDay, endDay);
+    await api.post(`/v1/staff/bookings/${b.id}/approve`, {}, { token: admin.token });
+    const order = await api.post(`/v1/bookings/${b.id}/payment-order`, {}, { token: c.token });
+    await api.post(`/v1/bookings/${b.id}/payment-verify`, simulateCheckout(order.body.orderId), { token: c.token });
+    return { c, b };
+  }
+  const pendingFor = async (bookingId: string) => (await h.db.pool.query(`SELECT id, suggested_paise FROM refund_requests WHERE booking_id = $1 AND status = 'PENDING'`, [bookingId])).rows[0] as { id: string; suggested_paise: number };
+
+  test('staff cancel with their own suggested amount; nothing is refunded and every admin is told', async () => {
+    const { c, b } = await paidBooking('creta-01', 20, 21);
+    const before = state.refunds.length;
+    const cx = await api.post(`/v1/staff/bookings/${b.id}/cancel`, { reason: 'Car needed for repairs', refundPaise: 150000 }, { token: admin.token });
+    assert.equal(cx.status, 200, JSON.stringify(cx.body));
+    assert.equal(cx.body.refunds.length, 0);
+    assert.equal(cx.body.refundRequests[0].suggestedPaise, 150000);
+    assert.equal(state.refunds.length, before);
+    assert.equal((await h.db.pool.query(`SELECT count(*)::int AS n FROM refunds WHERE booking_id = $1`, [b.id])).rows[0].n, 0);
+    const adminNotes = await api.get('/v1/me/notifications', { token: admin.token });
+    assert.ok(adminNotes.body.items.some((n: { type: string; body: string }) => n.type === 'REFUND_APPROVAL_NEEDED' && n.body.includes(b.reference)));
+    const custNotes = await api.get('/v1/me/notifications', { token: c.token });
+    assert.ok(custNotes.body.items.some((n: { body: string }) => /being reviewed/.test(n.body)));
+  });
+
+  test('only an admin approves or rejects; staff with refund and booking permissions can only look', async () => {
+    const { b } = await paidBooking('creta-01', 23, 24);
+    await api.post(`/v1/staff/bookings/${b.id}/cancel`, { reason: 'Car needed for repairs' }, { token: admin.token });
+    const req = await pendingFor(b.id);
+    const staff = await helpers.staffLogin(h, 'STAFF', ['bookings:manage', 'payments:refund']);
+    const list = await api.get('/v1/staff/refund-requests', { token: staff.token });
+    assert.equal(list.status, 200);
+    assert.ok(list.body.items.some((x: { id: string }) => x.id === req.id));
+    const tryApprove = await api.post(`/v1/staff/refund-requests/${req.id}/approve`, { amountPaise: 1000 }, { token: staff.token });
+    assert.equal(tryApprove.status, 403);
+    assert.equal(tryApprove.body.error.code, 'ADMIN_ONLY');
+    assert.equal((await api.post(`/v1/staff/refund-requests/${req.id}/reject`, { note: 'No refund' }, { token: staff.token })).status, 403);
+    const cust = await helpers.otpLogin(h);
+    assert.equal((await api.get('/v1/staff/refund-requests', { token: cust.token })).status, 403);
+    const plain = await helpers.staffLogin(h, 'STAFF', ['vehicles:manage']);
+    assert.equal((await api.get('/v1/staff/refund-requests', { token: plain.token })).status, 403);
+  });
+
+  test('the admin chooses the amount: never more than is refundable, once only', async () => {
+    const { c, b } = await paidBooking('scorpio-n-01', 26, 27);
+    await api.post(`/v1/staff/bookings/${b.id}/cancel`, { reason: 'Car needed for repairs' }, { token: admin.token });
+    const req = await pendingFor(b.id);
+    const tooMuch = await api.post(`/v1/staff/refund-requests/${req.id}/approve`, { amountPaise: b.breakdown.payablePaise + 1 }, { token: admin.token });
+    assert.equal(tooMuch.status, 400);
+    assert.equal(tooMuch.body.error.code, 'REFUND_TOO_HIGH');
+    assert.equal((await api.post(`/v1/staff/refund-requests/${req.id}/approve`, { amountPaise: 0 }, { token: admin.token })).status, 400);
+    const before = state.refunds.length;
+    const ok = await api.post(`/v1/staff/refund-requests/${req.id}/approve`, { amountPaise: 250000, note: 'Goodwill refund for the trouble.' }, { token: admin.token });
+    assert.equal(ok.status, 204, JSON.stringify(ok.body));
+    assert.equal(state.refunds.length, before + 1);
+    assert.equal(state.refunds.at(-1)!.amount, 250000, 'the admin\'s amount, not the suggestion');
+    const again = await api.post(`/v1/staff/refund-requests/${req.id}/approve`, { amountPaise: 1000 }, { token: admin.token });
+    assert.equal(again.status, 409);
+    const view = await api.get(`/v1/bookings/${b.id}`, { token: c.token });
+    assert.equal(view.body.refundRequests[0].status, 'APPROVED');
+    assert.equal(view.body.refundRequests[0].approvedPaise, 250000);
+    assert.equal(view.body.refundRequests[0].note, 'Goodwill refund for the trouble.');
+    const decided = await api.get('/v1/staff/refund-requests?status=DECIDED', { token: admin.token });
+    const row = decided.body.items.find((x: { id: string }) => x.id === req.id);
+    assert.equal(row.approvedPaise, 250000);
+    assert.equal(row.refundablePaise, b.breakdown.payablePaise - 250000);
+    const audit = await h.db.pool.query(`SELECT after FROM audit_log WHERE action = 'refund.approved' AND entity_id = $1`, [b.id]);
+    assert.equal(audit.rows[0].after.approvedPaise, 250000);
+  });
+
+  test('a rejection needs a note, moves no money, and the customer sees it', async () => {
+    const { c, b } = await paidBooking('hyryder-01', 28, 29);
+    await api.post(`/v1/bookings/${b.id}/cancel`, { reason: 'Changed my plans' }, { token: c.token });
+    const req = await pendingFor(b.id);
+    assert.equal((await api.post(`/v1/staff/refund-requests/${req.id}/reject`, { note: '' }, { token: admin.token })).status, 400);
+    const before = state.refunds.length;
+    assert.equal((await api.post(`/v1/staff/refund-requests/${req.id}/reject`, { note: 'Cancelled after pickup time.' }, { token: admin.token })).status, 204);
+    assert.equal(state.refunds.length, before);
+    const view = await api.get(`/v1/bookings/${b.id}`, { token: c.token });
+    assert.equal(view.body.refundRequests[0].status, 'REJECTED');
+    assert.equal(view.body.refunds.length, 0);
+    const notes = await api.get('/v1/me/notifications', { token: c.token });
+    assert.ok(notes.body.items.some((n: { type: string; body: string }) => n.type === 'REFUND_REJECTED' && n.body.includes('Cancelled after pickup time.')));
   });
 });

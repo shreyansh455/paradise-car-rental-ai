@@ -1305,3 +1305,130 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
   - after sign-in → panel; the cookie is session-only;
   - after sign-out, a reload, and website → admin → each asks for the password. ✅
 - **Not tested:** a real browser restart (the session-only flag is what makes the browser drop it; checked in Chrome's cookie store).
+
+## T-75 · Phone top bar glass (BUG-059) · 23 Nov 2026, 12:15 IST
+- **Tools:** website build, headless Chrome at 390×844 (`scratchpad/audit/navshot.mjs`), scroll probe with the CPU slowed 4× (`scratchpad/perf/scroll.mjs`).
+- `npm run build` ✅; `tsc --noEmit` ✅. All 9 replaced classes appear in the built CSS.
+- The navbar's computed style at the top and when scrolled: background `rgba(22,22,26,0.62)`, `backdrop-filter: blur(22px) saturate(1.4)`. The screenshot shows a frosted bar over the content. ✅
+- **Scroll smoothness** (Home, phone simulation): 98.5% and 99.4% smooth frames, against 98.3% before (T-70). No slowdown from the blur. ✅
+- **Not done:** a check on the real Pixel. The phone screen was off and its Chrome had the owner's own tabs open, so it was left alone.
+
+## T-76 · Security review of the website, admin panel and API · 23 Nov 2026, 12:20–13:10 IST
+- **How:** three independent reviews ran in parallel; each finding was then checked in the code by me.
+  1. **Website and admin panel code (read-only).** Checked:
+     - script injection (no `dangerouslySetInnerHTML`/`eval`; assistant replies are plain text);
+     - redirects, where tokens are kept (memory and HttpOnly cookies only), keys in the built bundle (none), third-party scripts;
+     - client-only rules (payment success comes from the server), uploads, and `npm audit`.
+  2. **API code (read-only).** Checked:
+     - access control on every route (no IDOR found: every customer query is filtered by user; every `/v1/staff/*` route checks a permission);
+     - sign-in, codes, JWT, sessions and rotation, cookies and CORS, SQL (all parameterised), uploads, payments, error leaks and SSRF.
+  3. **Live attacks on the local dev servers.** Tested headers, CORS with hostile and `null` origins, JWT tampering (`alg:none`, changed subject), refresh-token reuse, and staff lockout.
+     - It then tried IDOR with two temporary customers, SQL-injection payloads, oversized bodies, disguised uploads (HTML as .jpg, SVG as .png), Vite `/@fs` and `.env` reads, and client-chosen prices or skipped payment.
+     - **All held.** Temporary accounts were deleted.
+     - **Disclosure:** its rate-limit clean-up also reset a few short-lived throttle counters of real dev users (1-hour counters, no data). There was no lasting effect.
+- **Fixed now:** BUG-060 and BUG-061, plus D-036 (two-step sign-in, the owner's request).
+- **Not fixed yet (owner decisions; listed in CURRENT_STATUS):**
+  - **Medium:** someone can register with another person's email before that person signs up; a later email-code sign-in then lands in the squatter's account. The fix needs email verification codes in registration on the website and the app.
+  - **Low:**
+    - `bookings:manage` alone can give full refunds on cancel or waive deposit deductions (`payments:refund` is not required);
+    - anonymous quotes can push a car up the "Popular" list;
+    - a customer without a password can set one with only a session (no fresh code);
+    - production website headers (CSP etc.) are not in the repo yet (SEC-02);
+    - the Render test site lets anyone sign in as any customer (`DEV_SIGN_IN`), so it must hold no real data.
+
+## T-77 · Two-step sign-in and lockout hardening (D-036, BUG-060, BUG-061) · 23 Nov 2026, 13:40 IST
+- **API:** `npm run typecheck` ✅; `npm test`: **145/145 pass**. 10 new tests:
+  - a password alone gives no session; set-up gives a 160-bit key, a QR link and 10 backup codes; the secret is stored encrypted and the backup codes only as hashes;
+  - a wrong code says how many tries are left; each code works once; 5 wrong codes end the challenge; codes ±90 s away and expired challenges are refused;
+  - a backup code works once, in any case, with or without the dash;
+  - at most 10 codes an hour per account;
+  - a 24 h lock from another network does not lock out the owner; accounts without two-step keep the account-wide lock;
+  - the customer password form answers a correct staff password exactly like a wrong one;
+  - new backup codes need a current code (customers get 403); `reset-2fa` signs out everywhere and asks for set-up again; `list` shows two-step status;
+  - IPv6 /64 grouping.
+- **Website admin panel, headless Chrome at phone size, temporary admin, deleted after (`scratchpad/audit/twostep.mjs`): 13/13 PASS.**
+  - The password leads to set-up, not the panel; the QR code is drawn; a 160-bit key is shown.
+  - A wrong code shows an error; the right code shows 10 backup codes; Continue stays disabled until "I have saved these codes" is ticked; then the panel opens.
+  - The next sign-in asks only for the code (no QR, no key) and submits by itself at 6 digits.
+  - A reused code is refused; a backup code signs in; a reload keeps the session; the cookie is session-only.
+- Website `tsc` ✅; `npm run build` ✅; `npm audit` 0 vulnerabilities.
+- **Android:** `tsc` ✅, `expo lint` ✅, jest **32/32** ✅. The release APK build and the on-phone check are in T-78.
+
+
+## T-78 · Android release APK with two-step staff sign-in and the contact number · 23 Nov 2026, 12:52 IST
+- `./gradlew assembleRelease --max-workers=2`: **BUILD SUCCESSFUL** in 15 min 30 s, the first build after the SDK reinstall (BUG-057). The Gradle daemons were stopped afterwards.
+- Copied to `releases/Paradise-Car-Rental.apk` (107.9 MB). Installed on the Pixel 4a 5G over wireless debugging (`adb install -r`, data kept).
+- **App opened:** the API logged `/v1/config`, `/v1/home`, `/v1/bookings/` and `/v1/me/notifications` with 200/304 from the phone, and the screenshot shows Home. ✅
+- **Not tested on the phone:** the staff two-step screens. The owner's customer account is signed in on that phone, and a staff sign-in signs it out first. The same server calls are covered by T-77 (API and browser). This is left for the owner to try.
+
+
+## T-79 · Refund approval by an admin, with the amount (D-037) · 23 Nov 2026, 14:30 IST
+- **API:** `npm run typecheck` ✅; `npm test`: **149/149 pass**.
+  - Five existing refund tests were changed to approve first; nothing moves before approval.
+  - 4 new tests:
+    - staff cancel with their own suggested amount: no refund rows, no Razorpay call, every admin notified, the customer told "being reviewed";
+    - only an admin approves or rejects: staff with `bookings:manage` and `payments:refund` can list but get 403 `ADMIN_ONLY`; customers and staff without those permissions cannot list;
+    - the admin's amount is used: above refundable → 400 `REFUND_TOO_HIGH`; ₹0 refused; ₹2,500 approved instead of the suggestion; a second approval → 409; the customer sees the amount and note; the decided list shows what is still refundable; audited;
+    - a rejection needs a note, moves no money, and the customer sees it and is notified.
+- **Website admin panel, headless Chrome at phone size** (`scratchpad/audit/refunds.mjs`), with a temporary admin (two-step), a temporary customer and a test payment: **13/13 PASS**.
+  1. The customer books, pays and cancels; the refund waits.
+  2. The Overview card shows "1 refund is waiting for approval".
+  3. The Refunds page lists it with the amount pre-filled (₹11,165.50); an amount above what was paid cannot be approved.
+  4. Approving ₹5,582 sends exactly ₹5,582 (the test payment settles at once); the request leaves Waiting.
+  5. The Decided tab shows it approved and by whom; the customer was notified.
+  - **Clean-up:** the temporary accounts are disabled (the cancelled test booking PCR100043 stays in the dev database), and the test's admin alerts were removed.
+- Website `tsc` ✅, build ✅. **Android:** `tsc` ✅, lint ✅, jest 32/32 ✅; typed routes regenerated. APK build: T-80.
+
+## T-80 · Android APK with refund approval (D-037) · 23 Nov 2026, 13:11 IST
+- `./gradlew assembleRelease --max-workers=2`: **BUILD SUCCESSFUL** in 2 min 12 s (incremental). Gradle daemons stopped.
+- Copied to `releases/Paradise-Car-Rental.apk` and installed on the Pixel 4a 5G with `adb install -r` (data kept): **Success**.
+- **Not tested on the phone:** the More → Refunds screen and the staff two-step screens. They need a staff sign-in, which would sign out the owner's customer account on that phone; left for the owner. The same API calls are covered by T-77 and T-79.
+
+
+## T-81 · Staff second step as a sent code (D-038) · 23 Nov 2026, 13:45 IST
+- **API:** `npm run typecheck` ✅; `npm test`: **151/151 pass**.
+  - `admin-auth.test.ts` still covers the authenticator option (`STAFF_SECOND_STEP=authenticator`).
+  - 2 new tests in `signin.test.ts`:
+    - the password gives mode `otp` with a masked destination and no session; the code is sent to the staff phone, stored only as a hash, and shown in test mode only;
+    - a wrong code gets 401; the right code signs in; it works once; a new code cancels the old one; 5 wrong codes end the step;
+    - at most 6 codes an hour per account.
+- **Website admin, headless Chrome at phone size** (`scratchpad/audit/otpstep.mjs`), temporary admin with a phone, deleted after: **6/6 PASS**.
+  - The password leads to "Enter the code we sent"; it shows "+91 ••••• •3994"; there is no QR, key or backup link.
+  - Test mode shows and fills in the code; a wrong code is refused; the right code opens the panel.
+- Website build ✅. **Android:** `tsc` ✅, lint ✅, jest 32/32 ✅.
+- **APK** rebuilt (2 min 6 s), copied to `releases/`, installed on the Pixel (`adb install -r`, Success). The staff screens were not tried on the phone (that would sign out the owner's customer account).
+
+
+## T-82 · Paradise Assistant on Claude (D-039) · 23 Nov 2026, 15:30 IST
+- **No real Claude calls yet: there is no API key.** The tests use `test/fake-anthropic.ts`, a scripted stand-in for the Messages API reached through `ANTHROPIC_BASE_URL`. The real SDK makes the calls and runs the tool loop; our tools read the real test database.
+- **API:** `npm run typecheck` ✅; `npm test`: **158/158 pass**, including 7 new tests in `assistant-claude.test.ts`:
+  1. **A Hinglish request** ("Swift ka price 200 kam karo aur deposit 3000 kar do") goes get_fleet → propose_changes → reply. The proposal shows exact before → after; the database is unchanged until Confirm; Confirm applies both changes, audited `via assistant`.
+     - The request carried `claude-opus-5-5`, effort `medium`, `fallbacks: "default"` with the beta header, no `thinking` (adaptive default), the cached system prompt, the 5 tools and the API key.
+  2. **Inventory:** ADD_VEHICLE (Kia Seltos with its first car and branch), ADD_UNIT (a white Creta) and UPDATE_VEHICLE (featured, seats, price range) go in one proposal and are all applied on Confirm.
+  3. **Wrong changes** (price ₹50, an unknown car, a bad registration, a model with missing details) return a tool error listing each reason; nothing is proposed.
+  4. **Permissions:** without `reports:view` the money tool is refused; without `vehicles:manage` propose_changes is refused; both are answered in one message.
+  5. **Follow-ups:** the history is sent (starting with a user turn), and the car being viewed is named.
+  6. **Claude failing** (401) or refusing → the rule-based assistant answers.
+  7. **"haan"** confirms without calling Claude.
+- **Website:** `tsc` ✅, build ✅. **Android:** `tsc` ✅, lint ✅, jest 32/32 ✅.
+- **APK** rebuilt (2 min 9 s) and installed on the Pixel.
+- **Not done:** a live test with real Claude. It needs the owner's `ANTHROPIC_API_KEY`.
+
+## T-83 · Admin page transitions (BUG-062) · 23 Nov 2026, 16:10 IST
+- **Tools:** headless Chrome through CDP at 1440×900 @2x with normal motion, a temporary admin deleted after (`scratchpad/audit/navperf.mjs`, `vtshot.mjs`). Measured: rAF frame gaps, Chrome Performance metrics, resource timing and running animations.
+- **Before:** the first Fleet visit had a worst frame of 933 ms (another run 433 ms); Service 417 ms; Analytics 233 ms.
+- **After, two runs:** across Fleet, Bookings, Service, Analytics, Refunds and Overview the worst frame is **50–83 ms**, and only at the instant of the click (the new page is built while the old one is still shown). There are no gaps during the animation.
+- **Animations seen during a switch:** `::view-transition-group(page)` 500 ms, `old(page)` 200 ms, `new(page)` 500 ms, `group(nav-pill)` 450 ms; **1** transition per click (2 before the `pendingRoute` fix).
+- **A/B check:** a 6 px blur on the incoming page caused occasional 300 ms gaps in this software-rendered browser, so only the outgoing page keeps a light 3 px blur.
+- Website `tsc` ✅, build ✅.
+- **Not done:** a check on the owner's Mac (real GPU), where blur and compositing cost less than in headless Chrome.
+
+## T-84 · Admin page switches on the production build (BUG-062 follow-up) · 23 Nov 2026, 16:40 IST
+- **Owner's report:** pages "load again and again" and lag when switching. The owner was using the Vite **development** server on port 3000: React's development build in StrictMode renders twice and fetches twice, page code arrives unbundled, and hot updates were applied while I edited.
+- **Change:**
+  - The development server is stopped.
+  - The production build is served at the same address with `vite preview --host 0.0.0.0 --port 3000` (`http://192.168.29.78:3000`; CORS unchanged).
+  - Code changes now need `npm run build` to appear.
+- **Measured** (`scratchpad/audit/navperf.mjs`, 1440×900, normal motion):
+  - **Script per switch, dev → built:** Fleet 94–168 → **28 ms**; Bookings 46 → **8 ms**; the other pages 41–116 → **6–18 ms**.
+  - **Worst frame, built:** 17–67 ms at normal CPU; ≤ 100 ms with the CPU slowed 4×.

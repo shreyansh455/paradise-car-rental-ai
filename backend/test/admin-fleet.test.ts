@@ -210,6 +210,7 @@ describe('revenue, expenses and profit', () => {
     cancelled = await walkIn('dzire-01', 14, 16);
     const cx = await api.post(`/v1/staff/bookings/${cancelled.id}/cancel`, { reason: 'Car needed for repairs', refund: 'FULL' }, { token: admin.token });
     assert.equal(cx.body.status, 'CANCELLED');
+    await helpers.approveRefunds(h, admin.token, cancelled.id);
     const s = await api.post(`/v1/staff/units/${unitId}/services`, { serviceType: 'REPAIR', odometerKm: 10310, servicedOn: todayIst(), costPaise: 300000, additionalCostPaise: 50000, partsReplaced: 'Brake pads', serviceCentre: 'Sahu Motors, Bhilai' }, { token: admin.token });
     assert.equal(s.status, 201, JSON.stringify(s.body));
     const e = await api.post(`/v1/staff/units/${unitId}/expenses`, { category: 'INSURANCE', amountPaise: 1200000, spentOn: todayIst(), vendor: 'ICICI Lombard' }, { token: admin.token });

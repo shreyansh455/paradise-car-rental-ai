@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { pool } from '../db/pool.ts';
 import { tooMany } from './errors.ts';
-import { clientIp } from './http.ts';
+import { networkKey } from './http.ts';
 
 /**
  * Durable fixed-window limiter stored in Postgres, shared by every API instance.
@@ -41,7 +41,7 @@ export function ipThrottle(opts: { capacity: number; refillPerSecond: number }) 
   }, 60_000).unref();
 
   return (req: Request, res: Response, next: NextFunction) => {
-    const ip = clientIp(req);
+    const ip = networkKey(req);
     const now = Date.now();
     const b = buckets.get(ip) ?? { tokens: opts.capacity, at: now };
     b.tokens = Math.min(opts.capacity, b.tokens + ((now - b.at) / 1000) * opts.refillPerSecond);

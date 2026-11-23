@@ -101,6 +101,53 @@ export async function staffLogin(h: Harness, role: 'ADMIN' | 'STAFF' = 'ADMIN', 
   return { token: tokens.accessToken, userId: u!.id };
 }
 
+/**
+ * Completes the staff two-step sign-in (D-036) the way the authenticator app would: reads the challenge's secret from
+ * the database and sends the current 6-digit code. Tests sign in many times a minute, so the replay guard and the
+ * per-account code limit are cleared first (both are tested on their own in admin-auth.test.ts).
+ */
+export async function finishStaffSignIn(h: Harness, challenge: string, headers: Record<string, string> = {}): Promise<Res & { headers: Headers }> {
+  const { decrypt, sha256Hex } = await import('../src/lib/security.ts');
+  const { config } = await import('../src/config.ts');
+  const { totpCode, currentStep } = await import('../src/lib/totp.ts');
+  const row = await h.db.one<{ user_id: string; mode: string; pending: Buffer | null; secret: Buffer | null; phone: string | null; email: string | null }>(
+    h.db.pool,
+    `SELECT c.user_id, c.mode, c.pending_secret_enc AS pending, u.totp_secret_enc AS secret, u.phone, u.email FROM staff_login_challenges c JOIN users u ON u.id = c.user_id WHERE c.token_hash = $1`,
+    [sha256Hex(challenge)],
+  );
+  if (!row) throw new Error('no such two-step challenge');
+  await h.db.pool.query(`DELETE FROM rate_limits WHERE key = $1 OR key LIKE 'staff-2fa:ip:%' OR key = $2`, [`staff-2fa:user:${row.user_id}`, `staff-otp-send:${row.user_id}`]);
+  let code: string;
+  if (row.mode === 'OTP') {
+    // The code that was "sent" (console messaging in tests), as for customer sign-in (D-038).
+    code = h.messaging.lastCodeFor((row.phone ?? row.email)!)!;
+  } else {
+    const secret = decrypt((row.mode === 'ENROLL' ? row.pending : row.secret)!, config.DOCUMENT_ENCRYPTION_KEY);
+    await h.db.pool.query(`UPDATE users SET totp_last_step = NULL WHERE id = $1`, [row.user_id]);
+    code = totpCode(secret, currentStep());
+  }
+  const res = await fetch(`${h.base}/v1/auth/staff/2fa/verify`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify({ challenge, code }),
+  });
+  return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
+}
+
+/** Approves a booking's pending refund requests as an admin (D-037), with the suggested amount unless one is given. */
+export async function approveRefunds(h: Harness, adminToken: string, bookingId: string, amountPaise?: number): Promise<number> {
+  const reqs = await h.db.pool.query(`SELECT id, suggested_paise FROM refund_requests WHERE booking_id = $1 AND status = 'PENDING' ORDER BY created_at`, [bookingId]);
+  for (const r of reqs.rows as { id: string; suggested_paise: number }[]) {
+    const res = await fetch(`${h.base}/v1/staff/refund-requests/${r.id}/approve`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${adminToken}` },
+      body: JSON.stringify({ amountPaise: amountPaise ?? r.suggested_paise }),
+    });
+    if (res.status !== 204) throw new Error(`approve failed: ${res.status} ${await res.text()}`);
+  }
+  return reqs.rows.length;
+}
+
 /** Minimal valid JPEG header followed by filler; the server sniffs magic bytes, not names. */
 export function fakeJpeg(size = 2048): Blob {
   const bytes = new Uint8Array(size);

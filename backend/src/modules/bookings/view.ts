@@ -4,7 +4,7 @@ import type { Settings } from '../../lib/settings.ts';
 import { demoMethodLabel, offlineMethodLabel } from '../../lib/format.ts';
 import { toSummary, VEHICLE_COLUMNS, type VehicleRow } from '../vehicles/repo.ts';
 import { cancellationPreview, type BookingRow } from './service.ts';
-import type { Booking, BookingStatus, Payment, Refund } from '../../../../shared/api-types.ts';
+import type { Booking, BookingStatus, Payment, Refund, RefundPurpose, RefundRequestStatus } from '../../../../shared/api-types.ts';
 
 interface PaymentRow {
   id: string;
@@ -46,11 +46,16 @@ export async function toBookings(db: Db, rows: BookingRow[], settings: Settings,
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const vehicleIds = [...new Set(rows.map((r) => r.vehicle_id))];
-  const [vehicles, payments, refunds, events] = await Promise.all([
+  const [vehicles, payments, refunds, events, requests] = await Promise.all([
     query<VehicleRow>(db, `SELECT ${VEHICLE_COLUMNS} FROM vehicles v WHERE v.id = ANY($1)`, [vehicleIds]),
     query<PaymentRow>(db, `SELECT * FROM payments WHERE booking_id = ANY($1) AND status <> 'CREATED' ORDER BY created_at`, [ids]),
     query<RefundRow>(db, `SELECT * FROM refunds WHERE booking_id = ANY($1) ORDER BY created_at`, [ids]),
     query<{ booking_id: string; to_status: BookingStatus; note: string | null; created_at: Date }>(db, `SELECT booking_id, to_status, note, created_at FROM booking_events WHERE booking_id = ANY($1) ORDER BY id`, [ids]),
+    query<{ id: string; booking_id: string; purpose: RefundPurpose; status: RefundRequestStatus; suggested_paise: number; approved_paise: number | null; decision_note: string | null; created_at: Date; decided_at: Date | null }>(
+      db,
+      `SELECT id, booking_id, purpose, status, suggested_paise, approved_paise, decision_note, created_at, decided_at FROM refund_requests WHERE booking_id = ANY($1) ORDER BY created_at`,
+      [ids],
+    ),
   ]);
   const vById = new Map(vehicles.map((v) => [v.id, toSummary(v)]));
 
@@ -80,6 +85,9 @@ export async function toBookings(db: Db, rows: BookingRow[], settings: Settings,
       cancellationPreview: preview,
       payments: myPayments.map((p) => toPayment(p, r.reference)),
       refunds: myRefunds.map((x) => ({ id: x.id, amountPaise: x.amount_paise, status: x.status, reason: x.reason, createdAt: x.created_at.toISOString() })),
+      refundRequests: requests
+        .filter((q) => q.booking_id === r.id)
+        .map((q) => ({ id: q.id, purpose: q.purpose, status: q.status, suggestedPaise: q.suggested_paise, approvedPaise: q.approved_paise, note: q.decision_note, createdAt: q.created_at.toISOString(), decidedAt: q.decided_at?.toISOString() ?? null })),
       timeline: events.filter((e) => e.booking_id === r.id).map((e) => ({ status: e.to_status, at: e.created_at.toISOString(), note: e.note })),
       createdAt: r.created_at.toISOString(),
     } satisfies Booking;

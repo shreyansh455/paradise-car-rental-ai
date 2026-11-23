@@ -68,7 +68,7 @@ describe('test checkout (DEMO_PAYMENTS)', () => {
     assert.equal((await api.post(`/v1/bookings/${b.id}/demo-payment`, { method: 'upi' }, { token: c.token })).status, 409);
   });
 
-  test('another customer cannot pay for the booking, and cancelling settles the test refund at once', async () => {
+  test('another customer cannot pay for the booking, and an approved refund of a test payment settles at once', async () => {
     const { c, b } = await approvedBooking('dzire-01', 12, 14);
     await api.post(`/v1/staff/bookings/${b.id}/approve`, {}, { token: admin.token });
     const other = await helpers.otpLogin(h);
@@ -77,6 +77,7 @@ describe('test checkout (DEMO_PAYMENTS)', () => {
     assert.equal((await api.post(`/v1/bookings/${b.id}/demo-payment`, { method: 'netbanking' }, { token: c.token })).body.status, 'CONFIRMED');
     const cancel = await api.post(`/v1/staff/bookings/${b.id}/cancel`, { reason: 'Test cancellation' }, { token: admin.token });
     assert.equal(cancel.status, 200, JSON.stringify(cancel.body));
+    await helpers.approveRefunds(h, admin.token, b.id);
     const refunds = await h.db.pool.query(`SELECT status, provider_refund_id FROM refunds WHERE booking_id = $1`, [b.id]);
     assert.ok(refunds.rows.length > 0);
     assert.ok(refunds.rows.every((r: { status: string; provider_refund_id: string }) => r.status === 'PROCESSED' && r.provider_refund_id.startsWith('demo_rfnd_')));

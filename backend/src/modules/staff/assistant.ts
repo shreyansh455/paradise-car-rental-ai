@@ -1,9 +1,12 @@
 import { query, type Db } from '../../db/pool.ts';
+import { AppError } from '../../lib/errors.ts';
+import { log } from '../../lib/logger.ts';
 import { formatRupees, istDate } from '../../lib/format.ts';
 import { hasPermission, type AuthContext } from '../../lib/http.ts';
 import { analytics } from './analytics.ts';
 import { listFleet, unitDetail } from './fleet.ts';
 import { cancelProposal, confirmationOf, executeProposal, pendingProposal, planChanges, saveProposal } from './assistant-actions.ts';
+import { claudeAnswer, type ChatTurn } from './assistant-claude.ts';
 import type { AdminAssistantIntent, AdminAssistantResponse, FleetUnit } from '../../../../shared/api-types.ts';
 
 /**
@@ -206,12 +209,14 @@ export async function confirmReply(auth: AuthContext, proposalId: string, lang: 
       suggestions: SUGGESTIONS[lang],
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Something went wrong.';
+    // Only our own, user-facing errors are shown; anything else (a database error) stays in the log (security review).
+    if (!(err instanceof AppError)) log.error('assistant confirm failed', { err: err instanceof Error ? err.message : String(err) });
+    const message = err instanceof AppError ? err.message : 'Something went wrong. Nothing was changed.';
     return { intent: 'CANCELLED', language: lang, reply: message, speech: L(lang, { en: 'Nothing was changed.', hi: 'कुछ नहीं बदला।', hinglish: 'Kuch nahi badla.' }), suggestions: SUGGESTIONS[lang] };
   }
 }
 
-export async function answer(db: Db, auth: AuthContext, input: { message: string; unitId?: string }, ip = 'unknown'): Promise<AdminAssistantResponse> {
+export async function answer(db: Db, auth: AuthContext, input: { message: string; unitId?: string; history?: ChatTurn[] }, ip = 'unknown'): Promise<AdminAssistantResponse> {
   const lang = detectLanguage(input.message);
 
   // 1. A short "haan / yes / confirm" or "nahi / cancel" decides the change request waiting for this admin.
@@ -223,7 +228,11 @@ export async function answer(db: Db, auth: AuthContext, input: { message: string
     return { intent: 'CANCELLED', language: lang, reply: L(lang, { en: 'Cancelled. Nothing was changed.', hi: 'रद्द कर दिया। कुछ नहीं बदला।', hinglish: 'Cancel kar diya. Kuch nahi badla.' }), speech: L(lang, { en: 'Cancelled.', hi: 'रद्द।', hinglish: 'Cancel kar diya.' }), suggestions: SUGGESTIONS[lang] };
   }
 
-  // 2. A change request becomes a proposal the admin must confirm; nothing is written here.
+  // 2. Claude (D-039), when set up: reads with tools and prepares changes as a proposal. Falls through when it can't.
+  const ai = await claudeAnswer(db, auth, input, lang, ip);
+  if (ai) return ai;
+
+  // 3. Rule-based: a change request becomes a proposal the admin must confirm; nothing is written here.
   const plan = await planChanges(db, input.message, lang, input.unitId);
   if (plan.kind === 'clarify') return { intent: 'CLARIFY', language: lang, reply: plan.reply, speech: plan.reply, suggestions: SUGGESTIONS[lang] };
   if (plan.kind === 'plan') {

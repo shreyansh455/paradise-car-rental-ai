@@ -7,11 +7,11 @@ import { consume } from '../../lib/rate-limit.ts';
 import { getSettings } from '../../lib/settings.ts';
 import { formatIst, normalizePhone } from '../../lib/format.ts';
 import { validateTrip } from './trip.ts';
-import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, queueRefund, transition, type BookingRow } from './service.ts';
+import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, requestRefund, transition, type BookingRow } from './service.ts';
 import { toBookings } from './view.ts';
 import { assertDocumentsReady } from '../documents/service.ts';
-import { notify, notifyStaff } from '../notifications/service.ts';
-import { createOrder, payDemo, processRefunds, verifyCheckout } from '../payments/service.ts';
+import { announceRefundRequest, notify, notifyStaff } from '../notifications/service.ts';
+import { createOrder, payDemo, verifyCheckout } from '../payments/service.ts';
 import { renderInvoice } from './invoice.ts';
 import type { Booking, DocumentType, Paginated, PriceBreakdown } from '../../../../shared/api-types.ts';
 
@@ -161,18 +161,25 @@ bookingsRouter.post('/:id/cancel', async (req, res) => {
   const id = parse(idParam, req.params.id);
   const body = parse(z.object({ reason: z.string().trim().min(3, 'Tell us briefly why you are cancelling.').max(300) }), req.body);
   const settings = await getSettings();
-  let refundIds: string[] = [];
+  let request: { id: string; suggestedPaise: number } | null = null;
   const updated = await tx(async (db) => {
     const b = await lockBooking(db, id);
     if (!b || b.user_id !== auth.userId) throw notFound('Booking');
     const preview = cancellationPreview(b, await netPaid(db, b.id), settings);
     if (!preview) throw conflict('CANNOT_CANCEL', 'This booking can no longer be cancelled. Please contact support.');
     const next = await transition(db, b, 'CANCELLED', auth, body.reason, { cancelled_at: new Date(), cancelled_by: auth.userId, cancellation_reason: body.reason, deposit_status: preview.refundPaise > 0 ? 'REFUNDED' : b.deposit_status }, clientIp(req));
-    refundIds = await queueRefund(db, b.id, preview.refundPaise, 'Customer cancellation', auth, 'CANCELLATION');
+    // The refund waits for an admin to approve it and set the amount (D-037); the policy amount is the suggestion.
+    request = await requestRefund(db, b.id, preview.refundPaise, `Customer cancellation: ${body.reason}`, auth, 'CANCELLATION');
     return next;
   });
-  await processRefunds(refundIds);
-  await notify(auth.userId, { type: 'BOOKING_CANCELLED', title: 'Booking cancelled', body: `${updated.reference} is cancelled.${refundIds.length ? ' Your refund has been started.' : ''}`, link: `/booking/${updated.id}` });
+  const req2 = request as { id: string; suggestedPaise: number } | null;
+  await notify(auth.userId, {
+    type: 'BOOKING_CANCELLED',
+    title: 'Booking cancelled',
+    body: `${updated.reference} is cancelled.${req2 ? ' Your refund is being reviewed by Paradise; we will tell you as soon as it is approved.' : ''}`,
+    link: `/booking/${updated.id}`,
+  });
+  if (req2) await announceRefundRequest(updated, req2.suggestedPaise, 'Customer cancelled');
   res.json((await toBookings(pool, [updated], settings))[0]);
 });
 

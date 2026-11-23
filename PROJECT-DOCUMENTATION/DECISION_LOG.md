@@ -377,3 +377,98 @@ Newest last. "Owner" = decided by the project owner; "Engineering" = technical c
 - Customers keep 30 days.
 
 The owner also asked to sign the owner account out everywhere. 7 open sessions were revoked (`logout_all`) on 23 Nov at about 11:45 IST.
+
+
+## D-036 · 23 Nov 2026 · Two-step sign-in for the owner and all staff
+**Owner's request:** "make the admin/owner sign-in so nobody can hack it: no brute force, nothing works".
+
+**Owner's choice:** "Owner and all staff (Recommended)".
+
+**What it does:**
+- **Two steps.** After a correct password, the server answers only with a short-lived challenge (5 minutes, 10 for set-up). A session needs a 6-digit code from an authenticator app (RFC 6238 TOTP: Google Authenticator, Microsoft Authenticator or similar) or a one-time backup code.
+- **Set-up.** At the first sign-in after this change, every staff account sets up the app:
+  - on the website, by scanning a QR code (drawn in the browser) or typing the key;
+  - on the Android app, with "Open in authenticator app" or the key.
+  - The first correct code turns it on and shows 10 backup codes once.
+- **Limits:**
+  - 5 codes per challenge;
+  - 10 codes an hour per account;
+  - each code works only once (replay guard);
+  - ±30 s of clock drift allowed.
+- **Storage:**
+  - The secret is stored encrypted (AES-256-GCM with `DOCUMENT_ENCRYPTION_KEY`).
+  - Backup codes are stored only as HMACs.
+  - Every staff session opened before this change was revoked by migration 009.
+- **Lost phone:**
+  - a backup code;
+  - or `npm run admin -- reset-2fa --id <staff ID>` on the server, which signs the account out everywhere so the next sign-in sets up the app again;
+  - `POST /v1/auth/staff/2fa/backup-codes` (with a current code) issues 10 new backup codes.
+- **Wrong passwords** now lock per account and network (BUG-060), so nobody can lock the owner out from elsewhere.
+
+**Not chosen:**
+- SMS codes for staff: SMS is not set up, and SIM-swap risk.
+- Password-only with tighter limits: a leaked password would still be enough.
+
+
+## D-037 · 23 Nov 2026 · Every refund needs an admin's approval, and the admin sets the amount
+**Owner's request:** "refunds should need the admin's approval, with an option to enter how much to refund".
+
+**Owner's choice:** "Every refund", with no exceptions, payment errors included.
+
+**What it does:**
+- **Requests, not refunds.** These no longer send money; each creates a **refund request** with a suggested amount (new table `refund_requests`, migration 010):
+  - a customer cancellation (suggestion: the policy amount);
+  - a staff cancellation (suggestion: the amount staff type, the full amount, or the policy amount);
+  - a car return (suggestion: deposit minus the deduction);
+  - a payment error, i.e. a double or late payment (suggestion: the full payment).
+- **Only an admin decides** (role ADMIN). The admin either:
+  - **approves an amount**: ₹1 up to what is still refundable now, pre-filled with the suggestion, with an optional note to the customer;
+  - or **rejects** with a note, which is required and shown to the customer.
+  - Approval creates the `refunds` rows, which go to Razorpay (or the counter for cash) as before.
+  - Approving twice is refused; amounts above what is refundable are refused; the booking is locked while approving.
+- **Who sees what:**
+  - Staff with `payments:refund` or `bookings:manage` can see the list, but cannot decide.
+  - Every admin is notified of each new request.
+  - The customer sees "refund under review", then the decision.
+- **Where:** a Refunds page in the web admin (sidebar badge, and a card on the Overview, which is the phone route) and in the Android admin (More → Refunds). Bookings show their refund requests.
+- **Audit:** `refund.requested`, `refund.approved` (with suggested and approved amounts), `refund.rejected`.
+
+**Trade-off:** customers wait for the admin even for automatic policy refunds and payment errors. The owner chose this for full control.
+
+
+## D-038 · 23 Nov 2026 · For now, the staff second step is a one-time code like customer sign-in
+**Owner's request:** "for now, make the code the admin sign-in asks for temporary, otherwise like an OTP".
+
+**Owner's choice:** "Code like customer OTP", instead of the authenticator app (D-036).
+
+**What it does:**
+- After a correct password, a 6-digit code is sent to the staff member's phone by SMS, or by email when there is no phone.
+- The code lasts 5 minutes, allows 5 tries, works once, and is stored only as an HMAC. A new code cancels the old one.
+- At most 6 codes an hour per account, so a known password cannot be used to flood a phone with SMS.
+- Everything else from D-036 stays: no session from the password alone, 10 codes an hour per account, lockout per network (BUG-060), the 12-hour session.
+- **Test mode:** while SMS is the console provider (development, the Render test site), the code is also shown on screen and filled in, exactly as for customers (`devCodeVisible`). **This gives no real protection until SMS is set up** (BE-02: MSG91). Production refuses console SMS and dev sign-in, so there the code always goes only to the phone.
+- **Switching back:** `STAFF_SECOND_STEP=authenticator` in `backend/.env` brings back the authenticator app with backup codes (D-036). The default is `otp`.
+
+
+## D-039 · 23 Nov 2026 · Paradise Assistant (admin) on Claude: voice and text changes to the fleet and inventory
+**Owner's request:** "make Paradise Assistant top level with the Claude API, so fleet and inventory can be changed by voice command or prompt, with as little manual work as possible".
+
+**What it does:**
+- **Model and surface:** Claude Opus 5.5 (`claude-opus-5-5`, effort `medium`; both can be changed in `backend/.env`). The official Anthropic TypeScript SDK 1.12.0 runs the tool loop inside our API request. Refusals fall back to another model server-side (`fallbacks: "default"`). The system prompt and tools are cached.
+- **Read tools:** the fleet (models, prices, deposits, ranges, every car's state, service and earnings); one car's history; business figures for any period; bookings (today, overdue, upcoming, longest trips). Every number comes from the database.
+- **One write tool, `propose_changes`.** It covers price, deposit, service interval, record a service, add an expense, maintenance on/off, active/inactive and registration. New in D-039: **add a car model** (with its first car), **add another car** of a model, **change model details** (name, seats, fuel, transmission, category, price range, features, description, shown on the website, featured) and **change a car's details** (colour, home branch, notes).
+  - The server validates everything with the screens' rules.
+  - It stores a proposal; **nothing changes until the admin confirms with one tap or by saying "haan"**.
+  - It is applied in one transaction, audited with `via: assistant`.
+- **Permissions:** the admin's own permissions apply. Changes need `vehicles:manage`; money figures need `reports:view`.
+- **Follow-ups:** the last 5 exchanges are sent with each message.
+- **Limits:** at most 400 assistant messages a day per account, and 25 changes per proposal.
+- **Fallback:** without `ANTHROPIC_API_KEY`, or if Claude cannot be reached, the existing rule-based assistant answers.
+
+**Why the Messages API and not Managed Agents:** the tools are our database, run with the admin's permissions inside database transactions, and voice needs quick answers. Hosted sessions and containers would add nothing here.
+
+**Data:** fleet, booking and money figures (customer names, no phone numbers) are sent to Anthropic's API to answer.
+
+**Still needed from the owner:** an Anthropic API key in `backend/.env` (`ANTHROPIC_API_KEY=…`). It is billed per use by Anthropic.
+
+**The customer chat assistant** on the website still uses Google Gemini (not changed).

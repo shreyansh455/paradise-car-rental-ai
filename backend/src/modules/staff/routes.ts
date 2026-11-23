@@ -11,13 +11,14 @@ import { clearSettingsCache, getSettings, settingsSchema } from '../../lib/setti
 import { formatIst, formatRupees, istDate } from '../../lib/format.ts';
 import { getDocument, putDocument } from '../../integrations/storage.ts';
 import { validateTrip, tripSchema } from '../bookings/trip.ts';
-import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, queueRefund, transition, type BookingRow } from '../bookings/service.ts';
+import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, requestRefund, transition, type BookingRow } from '../bookings/service.ts';
+import { approveRefund, listRefundRequests, rejectRefund } from '../refunds/service.ts';
 import { toBookings } from '../bookings/view.ts';
 import { customerSchema } from '../bookings/routes.ts';
 import { currentDocuments, MAX_DOCUMENT_BYTES, sniffImage, storeDocument, toDocument, type DocumentRow } from '../documents/service.ts';
 import { priceTrip } from '../pricing/service.ts';
-import { processRefunds, recordOfflinePayment } from '../payments/service.ts';
-import { notify } from '../notifications/service.ts';
+import { recordOfflinePayment } from '../payments/service.ts';
+import { announceRefundRequest, notify } from '../notifications/service.ts';
 import { findUserByPhone, type UserRow } from '../users/repo.ts';
 import { EXPENSE_COLUMNS, listFleet, odometerHistory, revenueReport, serviceOverview, toExpense, unitDetail } from './fleet.ts';
 import { analytics } from './analytics.ts';
@@ -217,7 +218,7 @@ staffRouter.post('/bookings/:id/complete', async (req, res) => {
     req.body ?? {},
   );
   if (body.deductionPaise > 0 && !body.deductionReason) throw badRequest('REASON_REQUIRED', 'Explain the deposit deduction.', { deductionReason: 'Explain the deduction.' });
-  let refundIds: string[] = [];
+  let request: { id: string; suggestedPaise: number } | null = null;
   const updated = await tx(async (db) => {
     const b = await lockBooking(db, id);
     if (!b) throw notFound('Booking');
@@ -247,11 +248,18 @@ staffRouter.post('/bookings/:id/complete', async (req, res) => {
       { deposit_status: depositStatus, odometer_in_km: body.odometerInKm, returned_at: at, returned_by: auth.userId },
       clientIp(req),
     );
-    refundIds = await queueRefund(db, b.id, refund, 'Security deposit refund', auth, 'DEPOSIT');
+    // The deposit refund waits for an admin (D-037): deposit minus the deduction is the suggestion.
+    request = await requestRefund(db, b.id, refund, `Security deposit refund${body.deductionPaise ? ` (deduction ${formatRupees(body.deductionPaise)}: ${body.deductionReason})` : ''}`, auth, 'DEPOSIT');
     return next;
   });
-  await processRefunds(refundIds);
-  await notify(updated.user_id, { type: 'BOOKING_COMPLETED', title: 'Trip complete', body: `Thanks for driving with Paradise. Your deposit refund for ${updated.reference} has been started.`, link: `/booking/${updated.id}` });
+  const depositReq = request as { id: string; suggestedPaise: number } | null;
+  await notify(updated.user_id, {
+    type: 'BOOKING_COMPLETED',
+    title: 'Trip complete',
+    body: `Thanks for driving with Paradise.${depositReq ? ` Your deposit refund for ${updated.reference} is being reviewed; we will tell you when it is approved.` : ''}`,
+    link: `/booking/${updated.id}`,
+  });
+  if (depositReq) await announceRefundRequest(updated, depositReq.suggestedPaise, 'Car returned, deposit to refund');
   res.json((await toStaffBookings([updated]))[0]);
 });
 
@@ -357,20 +365,28 @@ staffRouter.get('/booking-photos/:id/file', async (req, res) => {
 staffRouter.post('/bookings/:id/cancel', async (req, res) => {
   const auth = requirePermission(req, 'bookings:manage');
   const id = parse(idParam, req.params.id);
-  const body = parse(z.object({ reason: z.string().trim().min(5).max(300), refund: z.enum(['FULL', 'POLICY']).default('FULL') }), req.body);
+  // `refundPaise` (optional): the amount staff suggest; otherwise the full amount paid, or the policy amount. Either way an
+  // admin approves the refund and sets the final amount (D-037).
+  const body = parse(z.object({ reason: z.string().trim().min(5).max(300), refund: z.enum(['FULL', 'POLICY']).default('FULL'), refundPaise: z.number().int().min(0).optional() }), req.body);
   const settings = await getSettings();
-  let refundIds: string[] = [];
+  let request: { id: string; suggestedPaise: number } | null = null;
   const updated = await tx(async (db) => {
     const b = await lockBooking(db, id);
     if (!b) throw notFound('Booking');
     const paid = await netPaid(db, b.id);
-    const amount = body.refund === 'FULL' ? paid : (cancellationPreview(b, paid, settings)?.refundPaise ?? 0);
+    const amount = body.refundPaise ?? (body.refund === 'FULL' ? paid : (cancellationPreview(b, paid, settings)?.refundPaise ?? 0));
     const next = await transition(db, b, 'CANCELLED', auth, body.reason, { cancelled_at: new Date(), cancelled_by: auth.userId, cancellation_reason: body.reason }, clientIp(req));
-    refundIds = await queueRefund(db, b.id, amount, `Cancelled by Paradise: ${body.reason}`, auth, 'CANCELLATION');
+    request = await requestRefund(db, b.id, amount, `Cancelled by Paradise: ${body.reason}`, auth, 'CANCELLATION');
     return next;
   });
-  await processRefunds(refundIds);
-  await notify(updated.user_id, { type: 'BOOKING_CANCELLED', title: 'Booking cancelled by Paradise', body: `${updated.reference}: ${body.reason}${refundIds.length ? ' A refund has been started.' : ''}`, link: `/booking/${updated.id}` });
+  const cancelReq = request as { id: string; suggestedPaise: number } | null;
+  await notify(updated.user_id, {
+    type: 'BOOKING_CANCELLED',
+    title: 'Booking cancelled by Paradise',
+    body: `${updated.reference}: ${body.reason}${cancelReq ? ' Your refund is being reviewed; we will tell you as soon as it is approved.' : ''}`,
+    link: `/booking/${updated.id}`,
+  });
+  if (cancelReq) await announceRefundRequest(updated, cancelReq.suggestedPaise, `Cancelled by staff: ${body.reason}`);
   res.json((await toStaffBookings([updated]))[0]);
 });
 
@@ -422,6 +438,32 @@ staffRouter.post('/bookings', async (req, res) => {
     return booking;
   });
   res.status(201).json((await toStaffBookings([booking]))[0]);
+});
+
+// GET /v1/staff/refund-requests?status=PENDING|DECIDED  (refunds waiting for an admin, and recent decisions; D-037)
+staffRouter.get('/refund-requests', async (req, res) => {
+  const auth = requireAuth(req);
+  if (!hasPermission(auth, 'payments:refund') && !hasPermission(auth, 'bookings:manage')) throw new AppError(403, 'FORBIDDEN', 'You do not have permission to do that.');
+  const q = parse(z.object({ status: z.enum(['PENDING', 'DECIDED']).default('PENDING') }), req.query);
+  res.json({ items: await listRefundRequests(q.status) });
+});
+
+// POST /v1/staff/refund-requests/:id/approve  { amountPaise, note? }  (admins only; the amount is the admin's choice)
+staffRouter.post('/refund-requests/:id/approve', async (req, res) => {
+  const auth = requireAuth(req);
+  const id = parse(idParam, req.params.id);
+  const body = parse(z.object({ amountPaise: z.number().int().min(100, 'Enter at least ₹1.'), note: z.string().trim().max(300).optional() }), req.body);
+  await approveRefund(auth, id, body.amountPaise, body.note || null, clientIp(req));
+  res.status(204).end();
+});
+
+// POST /v1/staff/refund-requests/:id/reject  { note }  (admins only; the note is shown to the customer)
+staffRouter.post('/refund-requests/:id/reject', async (req, res) => {
+  const auth = requireAuth(req);
+  const id = parse(idParam, req.params.id);
+  const body = parse(z.object({ note: z.string().trim().min(3, 'Tell the customer why.').max(300) }), req.body);
+  await rejectRefund(auth, id, body.note, clientIp(req));
+  res.status(204).end();
 });
 
 // POST /v1/staff/refunds/:id/mark-processed  (counter refunds for offline payments)
@@ -818,11 +860,21 @@ staffRouter.get('/analytics', async (req, res) => {
   res.json(await analytics(pool, q));
 });
 
-// POST /v1/staff/assistant  (read-only answers from the database, English / Hindi / Hinglish)
+// POST /v1/staff/assistant  (answers and proposed changes; Claude when set up, D-039; English / Hindi / Hinglish)
 staffRouter.post('/assistant', async (req, res) => {
   const auth = requirePermission(req, 'bookings:review');
-  const body = parse(z.object({ message: z.string().trim().min(1, 'Ask a question.').max(300), unitId: z.uuid().optional() }), req.body ?? {});
+  const body = parse(
+    z.object({
+      message: z.string().trim().min(1, 'Ask a question.').max(1000),
+      unitId: z.uuid().optional(),
+      // The last few turns of the chat, so follow-ups work with the Claude assistant (D-039).
+      history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) })).max(12).optional(),
+    }),
+    req.body ?? {},
+  );
   await consume(`admin-assistant:${auth.userId}`, 60, 300, 'Too many questions at once. Please wait a moment.');
+  // Each Claude answer costs money: at most 400 a day per account.
+  await consume(`admin-assistant-day:${auth.userId}`, 400, 86_400, 'The assistant daily limit for this account is reached. Try again tomorrow.');
   res.json(await answer(pool, auth, body, clientIp(req)));
 });
 

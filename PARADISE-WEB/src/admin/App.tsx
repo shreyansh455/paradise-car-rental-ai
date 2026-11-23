@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { BarChart3, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sparkles, Sun, Wrench } from 'lucide-react';
-import type { User } from '../../../shared/api-types';
-import { onSession, restoreSession, signOut } from './api';
-import { navigate, useRoute } from './lib';
+import { BarChart3, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sparkles, Sun, Undo2, Wrench } from 'lucide-react';
+import type { FleetUnit, StaffRefundRequest, User } from '../../../shared/api-types';
+import { get, onSession, restoreSession, signOut } from './api';
+import { navigate, useLoad, useRoute, warmLoad } from './lib';
 import { Skeleton, Toasts } from './ui';
 import { haptic } from '../shared/mobile';
 import { NotificationBanner } from './NotificationBanner';
@@ -20,6 +20,7 @@ const load = {
   analytics: () => import('./pages/Analytics'),
   tracking: () => import('./pages/Tracking'),
   assistant: () => import('./assistant/Assistant'),
+  refunds: () => import('./pages/Refunds'),
 };
 const Dashboard = lazy(() => load.dashboard().then((m) => ({ default: m.Dashboard })));
 const Fleet = lazy(() => load.fleet().then((m) => ({ default: m.Fleet })));
@@ -28,11 +29,27 @@ const Bookings = lazy(() => load.bookings().then((m) => ({ default: m.Bookings }
 const Services = lazy(() => load.services().then((m) => ({ default: m.Services })));
 const Analytics = lazy(() => load.analytics().then((m) => ({ default: m.Analytics })));
 const Tracking = lazy(() => load.tracking().then((m) => ({ default: m.Tracking })));
+const Refunds = lazy(() => load.refunds().then((m) => ({ default: m.Refunds })));
 const AssistantPage = lazy(() => load.assistant().then((m) => ({ default: m.AssistantPage })));
 const AssistantLauncher = lazy(() => load.assistant().then((m) => ({ default: m.AssistantLauncher })));
 function prefetchConsole() {
   // The map page (MapLibre, ~300 kB) is not prefetched: it loads only when Live is opened.
-  const all = () => Object.entries(load).forEach(([k, l]) => k !== 'tracking' && void l().catch(() => undefined));
+  const all = () => {
+    Object.entries(load).forEach(([k, l]) => k !== 'tracking' && void l().catch(() => undefined));
+    // The Fleet and Service pages' data, and the car photos (large, from other sites), so the first visit opens without
+    // a skeleton or a decoding hitch mid-transition (BUG-062).
+    void warmLoad<FleetUnit[]>('fleet', () => get('/v1/staff/fleet')).then((units) => {
+      for (const u of units ?? []) {
+        if (!u.imageUrl) continue;
+        const img = new Image();
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.src = u.imageUrl;
+        void img.decode().catch(() => undefined);
+      }
+    });
+    void warmLoad('svc-page', () => get('/v1/staff/services'));
+  };
   const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
   if (idle) idle(all, { timeout: 2000 });
   else window.setTimeout(all, 800);
@@ -61,6 +78,8 @@ const NAV = [
   { path: '/bookings', label: 'Bookings', icon: ReceiptText },
   { path: '/services', label: 'Service', icon: Wrench },
   { path: '/analytics', label: 'Analytics', icon: BarChart3, perm: 'reports:view' },
+  // Refund approvals (D-037): in the sidebar; on phones it is reached from the Overview card (the tab bar stays short).
+  { path: '/refunds', label: 'Refunds', icon: Undo2, perm: 'payments:refund', sideOnly: true },
 ];
 
 function useTheme(): [Theme, () => void] {
@@ -113,6 +132,10 @@ export default function App() {
 
 function Console({ user, notice, theme, toggleTheme, route }: { user: User | null; notice?: string; theme: Theme; toggleTheme: () => void; route: string }) {
   const staff = Boolean(user && user.role !== 'CUSTOMER' && !user.mustChangePassword);
+  // Refunds waiting for approval (D-037): the sidebar badge. Reloaded on every page change.
+  const seesRefunds = staff && Boolean(user && (user.role === 'ADMIN' || user.permissions.includes('payments:refund')));
+  const waiting = useLoad<{ items: StaffRefundRequest[] }>(seesRefunds ? `refunds-waiting:${route}` : null, () => get('/v1/staff/refund-requests?status=PENDING'));
+  const waitingRefunds = waiting.data?.items.length ?? 0;
   useEffect(() => {
     if (staff) prefetchConsole();
   }, [staff]);
@@ -137,6 +160,8 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         return <Analytics user={user} />;
       case 'tracking':
         return <Tracking user={user} unitParam={param} />;
+      case 'refunds':
+        return <Refunds user={user} />;
       case 'assistant':
         return <AssistantPage />;
       default:
@@ -145,6 +170,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
   })();
   const activeNav = section === 'car' ? '/fleet' : `/${section ?? ''}`;
   const nav = NAV.filter((n) => !('perm' in n) || user.role === 'ADMIN' || user.permissions.includes(n.perm as never));
+  const tabs = nav.filter((n) => !('sideOnly' in n));
   const unitId = section === 'car' ? param : undefined;
 
   return (
@@ -161,9 +187,23 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         </div>
         <nav className="side-nav">
           {nav.map((n) => (
-            <a key={n.path} href={`#${n.path}`} className={activeNav === n.path ? 'on' : ''} title={n.label}>
+            <a
+              key={n.path}
+              href={`#${n.path}`}
+              className={activeNav === n.path ? 'on' : ''}
+              title={n.label}
+              aria-current={activeNav === n.path ? 'page' : undefined}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // new tab etc.
+                e.preventDefault();
+                navigate(n.path);
+              }}
+            >
+              {/* The highlight is its own element so it can glide between items during the page transition (BUG-062). */}
+              {activeNav === n.path ? <span className="nav-pill" aria-hidden /> : null}
               <n.icon size={19} />
               <span>{n.label}</span>
+              {n.path === '/refunds' && waitingRefunds ? <span className="nav-badge num">{waitingRefunds}</span> : null}
             </a>
           ))}
         </nav>
@@ -210,11 +250,21 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         <Suspense fallback={<PageLoading />}>{page}</Suspense>
       </main>
 
-      <nav className="tabbar glass" style={{ ['--i' as string]: Math.max(0, nav.findIndex((n) => n.path === activeNav)), ['--n' as string]: nav.length }}>
+      <nav className="tabbar glass" style={{ ['--i' as string]: Math.max(0, tabs.findIndex((n) => n.path === activeNav)), ['--n' as string]: tabs.length }}>
         {/* The gold pill slides to the chosen tab, as in the app. */}
         <span className="tab-pill" aria-hidden />
-        {nav.map((n) => (
-          <a key={n.path} href={`#${n.path}`} className={activeNav === n.path ? 'on' : ''} aria-current={activeNav === n.path ? 'page' : undefined} onClick={() => haptic()}>
+        {tabs.map((n) => (
+          <a
+            key={n.path}
+            href={`#${n.path}`}
+            className={activeNav === n.path ? 'on' : ''}
+            aria-current={activeNav === n.path ? 'page' : undefined}
+            onClick={(e) => {
+              haptic();
+              e.preventDefault();
+              navigate(n.path);
+            }}
+          >
             <n.icon size={20} />
             <span>{n.label}</span>
           </a>

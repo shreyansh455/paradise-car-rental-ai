@@ -4,6 +4,7 @@
  *   npm run admin -- create --email owner@example.com [--name "Owner"] [--phone 98xxxxxxxx] --out ~/paradise-admin.txt
  *   npm run admin -- reset-password --id owner@example.com --out ~/paradise-admin.txt
  *   npm run admin -- unlock --id owner@example.com
+ *   npm run admin -- reset-2fa --id owner@example.com    (lost phone: the next sign-in sets up the authenticator again)
  *   npm run admin -- list
  *
  * There is no public admin sign-up: an admin can only be created here (or by the BOOTSTRAP_ADMIN_* seed).
@@ -25,11 +26,13 @@ import { normalizeEmail, tryNormalizePhone } from '../lib/format.ts';
 import { audit } from '../lib/audit.ts';
 import { ALL_PERMISSIONS, type UserRow } from '../modules/users/repo.ts';
 import { revokeAllForUser } from '../modules/auth/sessions.ts';
+import { resetTwoFactor } from '../modules/auth/staff-two-factor.ts';
 
 const usage = `Usage:
   npm run admin -- create --email <email> [--name <name>] [--phone <mobile>] [--out <file>]
   npm run admin -- reset-password --id <email or mobile> [--out <file>]
   npm run admin -- unlock --id <email or mobile>
+  npm run admin -- reset-2fa --id <email or mobile>
   npm run admin -- list`;
 
 function fail(message: string): never {
@@ -156,17 +159,30 @@ async function main() {
     const user = await findStaff(values.id);
     await tx(async (db) => {
       await db.query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [user.id]);
-      await db.query(`DELETE FROM rate_limits WHERE key = $1 OR key = $2`, [`staff-login:id:${user.email ?? ''}`, `staff-login:id:${user.phone ?? ''}`]);
+      await db.query('DELETE FROM staff_login_failures WHERE user_id = $1', [user.id]);
+      await db.query(`DELETE FROM rate_limits WHERE key LIKE $1 OR key LIKE $2 OR key = $3`, [`staff-login:id:${user.email ?? '-'}:%`, `staff-login:id:${user.phone ?? '-'}:%`, `staff-2fa:user:${user.id}`]);
       await audit(db, { actor: null, action: 'admin.unlocked_by_setup', entityType: 'user', entityId: user.id });
     });
     console.log(`\nUnlocked ${user.email ?? user.phone}. They can sign in again now.\n`);
     return;
   }
 
+  if (command === 'reset-2fa') {
+    if (!values.id) fail(`--id is required.\n\n${usage}`);
+    const user = await findStaff(values.id);
+    await tx(async (db) => {
+      await resetTwoFactor(db, user.id);
+      await revokeAllForUser(db, user.id, 'admin_2fa_reset');
+      await audit(db, { actor: null, action: 'admin.2fa_reset_by_setup', entityType: 'user', entityId: user.id });
+    });
+    console.log(`\nTwo-step sign-in was reset for ${user.email ?? user.phone} and they were signed out everywhere.\nAt the next sign-in (password first) they scan a new QR code with their authenticator app.\n`);
+    return;
+  }
+
   if (command === 'list') {
-    const rows = await query<{ id: string; name: string | null; email: string | null; phone: string | null; role: string; status: string; must_change_password: boolean; locked_until: Date | null; last_login_at: Date | null; has_password: boolean }>(
+    const rows = await query<{ id: string; name: string | null; email: string | null; phone: string | null; role: string; status: string; must_change_password: boolean; locked_until: Date | null; last_login_at: Date | null; has_password: boolean; two_step: boolean }>(
       pool,
-      `SELECT id, name, email, phone, role, status, must_change_password, password_hash IS NOT NULL AS has_password, locked_until, last_login_at FROM users WHERE role <> 'CUSTOMER' ORDER BY role, created_at`,
+      `SELECT id, name, email, phone, role, status, must_change_password, password_hash IS NOT NULL AS has_password, locked_until, last_login_at, totp_enabled_at IS NOT NULL AS two_step FROM users WHERE role <> 'CUSTOMER' ORDER BY role, created_at`,
     );
     console.table(
       rows.map((r) => ({
@@ -176,6 +192,7 @@ async function main() {
         status: r.status,
         'can sign in': r.status === 'ACTIVE' && r.has_password && Boolean(r.email || r.phone),
         'must change password': r.must_change_password,
+        'two-step': r.two_step ? 'on' : 'set up at next sign-in',
         locked: r.locked_until && r.locked_until.getTime() > Date.now() ? `until ${r.locked_until.toISOString()}` : 'no',
         'last sign-in': r.last_login_at?.toISOString() ?? 'never',
       })),

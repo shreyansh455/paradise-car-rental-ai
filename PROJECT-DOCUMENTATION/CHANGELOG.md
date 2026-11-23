@@ -2,6 +2,58 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-23 · S-17 (evening, last): smooth admin page changes, plain customer "My Trips"
+
+### Changed
+- **Admin panel:** page changes animate with View Transitions (the old page fades back, the new one rises in, the sidebar highlight glides). Pages keep their data and show it at once; the Fleet and Service data and car photos load after sign-in (BUG-062).
+- **Customer "My Trips" page:** plain words and real counts. Removed the made-up figures and the empty Identity, Systems and Rewards tabs (BUG-063).
+- **Local testing:** port 3000 now serves the production build (`vite preview`) instead of the development server.
+
+## 2026-11-23 · S-17 (evening): Paradise Assistant on Claude
+
+### Added
+- **The admin Paradise Assistant can run on Claude (D-039).** It understands voice and text in English, Hindi and Hinglish, answers from live data, and prepares fleet and inventory changes for one-tap confirmation.
+  - Changes it can make: prices, deposits, services, expenses, maintenance, status, registration, new car models, more cars of a model, and model and car details.
+  - It switches on when `ANTHROPIC_API_KEY` is set; otherwise the built-in assistant answers.
+
+## 2026-11-23 · S-17 (afternoon, last): staff sign-in code sent like customer OTP
+
+### Changed
+- **The staff second step is now a one-time code sent by SMS (or email), like customer sign-in (D-038), for now.**
+  - The authenticator app (D-036) stays available with `STAFF_SECOND_STEP=authenticator`.
+  - Until SMS is set up, the code is shown on screen in test mode.
+
+## 2026-11-23 · S-17 (afternoon, later): every refund needs an admin's approval
+
+### Changed
+- **Refunds no longer go out automatically (D-037).** Each one waits as a request with a suggested amount: customer cancellations, staff cancellations, deposit returns and payment errors. Only an admin approves it, typing the amount (up to what was paid), or rejects it with a note for the customer.
+- **Where to find it:**
+  - the web admin: a Refunds page, a sidebar badge, an Overview card and the booking detail;
+  - the Android admin: More → Refunds.
+- **Customers** see "refund under review" and are told the decision.
+
+## 2026-11-23 · S-17 (afternoon): two-step sign-in for the owner and staff, security fixes, glass top bar
+
+### Added
+- **Two-step sign-in for every owner and staff account (D-036):** the password, then a 6-digit code from an authenticator app, or a one-time backup code.
+  - The first sign-in sets it up: a QR code on the website, or "Open in authenticator app" in the Android app.
+  - `npm run admin -- reset-2fa` handles a lost phone.
+
+### Security
+- **BUG-060:**
+  - Wrong staff passwords lock only the network they come from, so nobody can lock the owner out.
+  - The customer sign-in form no longer reveals whether a staff password is right.
+- **BUG-061:**
+  - IPv6 addresses are grouped by /64 for every limit.
+  - Daily caps on sign-in codes per number.
+  - A limit on email changes.
+  - The admin assistant no longer shows raw errors.
+  - Secure cookies on HTTPS.
+  - The website dev tools are updated (Vite 6.4.6; `npm audit` clean).
+
+### Fixed
+- **BUG-059:** the phone top bar stays frosted glass when scrolling. Eight other colour classes that produced no CSS now work.
+
 ## 2026-11-23 · S-17 (late morning): shorter owner and staff sessions
 
 ### Changed

@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { Alert, View } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { useRefundRequests } from '@/api/hooks';
 import { useSession } from '@/auth/session';
 import { Screen } from '@/components/Screen';
 import { Card, Divider, ListRow, Pill } from '@/components/Surface';
@@ -14,6 +15,9 @@ export default function AdminMore() {
   const c = useTheme();
   const user = useSession((s) => s.user);
   const signOut = useSession((s) => s.signOut);
+  // Refund approvals (D-037): admins and staff with the refund permission.
+  const seesRefunds = user?.role === 'ADMIN' || Boolean(user?.permissions.includes('payments:refund'));
+  const waiting = useRefundRequests('PENDING', seesRefunds).data?.items.length ?? 0;
 
   const confirmSignOut = () =>
     Alert.alert('Sign out?', 'You will need your staff ID and password to sign back in.', [
@@ -49,6 +53,17 @@ export default function AdminMore() {
       </Animated.View>
       <Animated.View entering={enter(1)}>
         <Card padded={false}>
+          {seesRefunds ? (
+            <>
+              <ListRow
+                icon="return-down-back-outline"
+                title={waiting ? `Refunds · ${waiting} waiting` : 'Refunds'}
+                subtitle={user?.role === 'ADMIN' ? 'Approve each refund and choose the amount' : 'Refunds waiting for an admin'}
+                onPress={() => router.push('/admin/refunds')}
+              />
+              <Divider inset={64} />
+            </>
+          ) : null}
           <ListRow icon="stats-chart-outline" title="Insights" subtitle="Revenue, costs and earnings per car, month by month" onPress={() => router.push('/admin/insights')} />
           <Divider inset={64} />
           <ListRow icon="sparkles-outline" title="Paradise Assistant" subtitle="Ask about revenue, cars and services in English or Hindi" onPress={() => router.push('/admin/assistant')} />

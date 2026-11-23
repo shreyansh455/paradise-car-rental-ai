@@ -270,7 +270,25 @@ export function cancellationPreview(b: Pick<BookingRow, 'status' | 'pickup_at' |
  */
 export type RefundPurpose = 'DEPOSIT' | 'CANCELLATION' | 'ADJUSTMENT';
 
-export async function queueRefund(db: Db, bookingId: string, amountPaise: number, reason: string, actor: Actor, purpose: RefundPurpose): Promise<string[]> {
+/**
+ * Every refund waits for an admin (D-037): this records a request with a suggested amount, capped at what is still
+ * refundable on the booking. Returns null when nothing was paid (or everything is already refunded). The money moves
+ * only when an admin approves the request (staff routes: /refund-requests/:id/approve), which calls queueRefund.
+ */
+export async function requestRefund(db: Db, bookingId: string, suggestedPaise: number, reason: string, actor: Actor, purpose: RefundPurpose): Promise<{ id: string; suggestedPaise: number } | null> {
+  const refundable = await netPaid(db, bookingId);
+  if (refundable <= 0) return null;
+  const suggested = Math.max(0, Math.min(Math.round(suggestedPaise), refundable));
+  const r = await one<{ id: string }>(
+    db,
+    `INSERT INTO refund_requests (booking_id, purpose, suggested_paise, reason, requested_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [bookingId, purpose, suggested, reason, actor?.userId ?? null],
+  );
+  await audit(db, { actor, action: 'refund.requested', entityType: 'booking', entityId: bookingId, after: { requestId: r!.id, suggestedPaise: suggested, refundablePaise: refundable, purpose, reason } });
+  return { id: r!.id, suggestedPaise: suggested };
+}
+
+export async function queueRefund(db: Db, bookingId: string, amountPaise: number, reason: string, actor: Actor, purpose: RefundPurpose, requestId: string | null = null): Promise<string[]> {
   if (amountPaise <= 0) return [];
   const payments = await query<{ id: string; amount_paise: number; refunded: number }>(
     db,
@@ -284,7 +302,11 @@ export async function queueRefund(db: Db, bookingId: string, amountPaise: number
     const available = p.amount_paise - p.refunded;
     if (available <= 0 || remaining <= 0) continue;
     const amount = Math.min(available, remaining);
-    const r = await one<{ id: string }>(db, `INSERT INTO refunds (payment_id, booking_id, amount_paise, reason, status, created_by, purpose) VALUES ($1, $2, $3, $4, 'PENDING', $5, $6) RETURNING id`, [p.id, bookingId, amount, reason, actor?.userId ?? null, purpose]);
+    const r = await one<{ id: string }>(
+      db,
+      `INSERT INTO refunds (payment_id, booking_id, amount_paise, reason, status, created_by, purpose, request_id) VALUES ($1, $2, $3, $4, 'PENDING', $5, $6, $7) RETURNING id`,
+      [p.id, bookingId, amount, reason, actor?.userId ?? null, purpose, requestId],
+    );
     await audit(db, { actor, action: 'refund.queued', entityType: 'booking', entityId: bookingId, after: { refundId: r!.id, amountPaise: amount, reason } });
     ids.push(r!.id);
     remaining -= amount;

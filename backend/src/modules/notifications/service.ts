@@ -1,5 +1,6 @@
 import { pool, query } from '../../db/pool.ts';
 import { log } from '../../lib/logger.ts';
+import { formatRupees } from '../../lib/format.ts';
 import { sendPush } from '../../integrations/fcm.ts';
 import type { StaffPermission } from '../../../../shared/api-types.ts';
 
@@ -31,6 +32,22 @@ export async function notify(userId: string, n: NotificationInput): Promise<void
 }
 
 /** Notifies every active staff member who holds the permission (and all admins). */
+/** Admins only (the owner and Super Admins), e.g. refunds waiting for approval (D-037). */
+export async function notifyAdmins(n: NotificationInput): Promise<void> {
+  const admins = await query<{ id: string }>(pool, `SELECT id FROM users WHERE status = 'ACTIVE' AND role = 'ADMIN'`);
+  await Promise.all(admins.map((a) => notify(a.id, n)));
+}
+
+/** Tells every admin that a refund is waiting for approval (D-037). Call after the booking change is committed. */
+export async function announceRefundRequest(booking: { id: string; reference: string }, suggestedPaise: number, what: string): Promise<void> {
+  await notifyAdmins({
+    type: 'REFUND_APPROVAL_NEEDED',
+    title: 'Refund waiting for your approval',
+    body: `${booking.reference}: ${what}. Suggested refund ${formatRupees(suggestedPaise)}.`,
+    link: '/admin/refunds',
+  });
+}
+
 export async function notifyStaff(permission: StaffPermission, n: NotificationInput): Promise<void> {
   const staff = await query<{ id: string }>(
     pool,

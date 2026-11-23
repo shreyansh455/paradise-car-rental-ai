@@ -2,17 +2,19 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { one, pool, tx, PG_UNIQUE_VIOLATION, pgCode } from '../../db/pool.ts';
 import { AppError, badRequest, conflict, forbidden, tooMany, unauthorized } from '../../lib/errors.ts';
-import { clientIp, parse, requireAuth } from '../../lib/http.ts';
+import { clientIp, networkKey, networkOf, parse, requireAuth } from '../../lib/http.ts';
 import { consume, resetLimit } from '../../lib/rate-limit.ts';
-import { hashPassword, needsRehash, verifyPassword } from '../../lib/security.ts';
+import { decrypt, hashPassword, needsRehash, verifyPassword } from '../../lib/security.ts';
+import { verifyTotp } from '../../lib/totp.ts';
 import { normalizeEmail, tryNormalizePhone } from '../../lib/format.ts';
 import { audit } from '../../lib/audit.ts';
 import { config } from '../../config.ts';
 import { verifyGoogleIdToken } from '../../integrations/google.ts';
 import { createSession, revokeAllForUser, revokeByRefreshToken, rotateSession } from './sessions.ts';
 import { normalizeDestination, requestOtp, verifyOtp } from './otp.ts';
+import { CHALLENGE_MAX_ATTEMPTS, backupCodesLeft, checkCode, findChallenge, replaceBackupCodes, startChallenge } from './staff-two-factor.ts';
 import { findUserByEmail, findUserById, findUserByPhone, toUser, type UserRow } from '../users/repo.ts';
-import type { AuthResponse } from '../../../../shared/api-types.ts';
+import type { AuthResponse, StaffLoginResponse } from '../../../../shared/api-types.ts';
 
 export const authRouter = Router();
 
@@ -55,7 +57,8 @@ function refreshCookie(req: Request, value: string, maxAgeSeconds: number): stri
   // The web admin's cookie has no Max-Age: the browser drops it when it closes, so the next visit asks for the ID and
   // password (D-035). The session itself still ends after 12 h. Clearing (sign out) always sends Max-Age=0.
   if (maxAgeSeconds === 0 || req.header(WEB_CLIENT_HEADER) !== 'web-admin') parts.push(`Max-Age=${maxAgeSeconds}`);
-  if (config.isProduction) parts.push('Secure');
+  // Secure in production, and on any HTTPS request (the Render test site is HTTPS but not 'production').
+  if (config.isProduction || req.secure) parts.push('Secure');
   return parts.join('; ');
 }
 
@@ -190,14 +193,17 @@ authRouter.post('/login', async (req, res) => {
   const body = parse(z.object({ identifier: z.string().trim().min(3).max(254), password: z.string().min(1).max(128), device }), req.body);
   const phone = tryNormalizePhone(body.identifier);
   const key = phone ?? normalizeEmail(body.identifier);
-  await consume(`login:ip:${clientIp(req)}`, 30, 900, 'Too many sign-in attempts from this network. Try again in 15 minutes.');
+  await consume(`login:ip:${networkKey(req)}`, 30, 900, 'Too many sign-in attempts from this network. Try again in 15 minutes.');
   await consume(`login:id:${key}`, 8, 900, 'Too many sign-in attempts for this account. Try again in 15 minutes, or sign in with an OTP.');
 
-  const user = phone ? await findUserByPhone(pool, phone) : await findUserByEmail(pool, key);
-  const ok = await verifyPassword(body.password, user?.password_hash ?? null);
+  const found = phone ? await findUserByPhone(pool, phone) : await findUserByEmail(pool, key);
+  // Staff and admin accounts are treated exactly like unknown accounts here: the password is still checked (same
+  // timing) but the answer is always the same 401. Before, a correct staff password got a different answer, so the
+  // owner's password could be guessed here without ever reaching the staff lockout (BUG-060).
+  const user = found && found.role === 'CUSTOMER' ? found : undefined;
+  const ok = await verifyPassword(body.password, found?.password_hash ?? null);
   if (!user || !ok) throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect email/phone or password.');
   assertActive(user);
-  assertCustomerSignIn(user);
   await resetLimit(`login:id:${key}`);
   if (needsRehash(user.password_hash)) await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [user.id, await hashPassword(body.password)]);
 
@@ -207,63 +213,156 @@ authRouter.post('/login', async (req, res) => {
 
 // POST /v1/auth/staff/login  (staff and admin only: staff ID = work email or phone, plus password)
 //
-// Protection, in order: per-network and per-ID rate limits; a persistent per-account lockout after
-// STAFF_LOCKOUT_THRESHOLD consecutive wrong passwords (15 min, then 1 h, then 24 h; only a correct sign-in after
-// the lock ends, or `npm run admin -- unlock`, clears the count). Unknown IDs, customer accounts and wrong
-// passwords all get the same 401, and a locked account gets the same 429 as a rate-limited unknown ID, so the
+// Step 1 of 2 (D-036). A correct password never returns a session, only a short-lived two-step challenge; the session
+// comes from POST /v1/auth/staff/2fa/verify with a code from the authenticator app.
+//
+// Wrong passwords: limits per network (an IPv4 address or IPv6 /64) and per staff ID *per network*, and a lock per
+// account *and network* after STAFF_LOCKOUT_THRESHOLD wrong passwords (15 min, then 1 h, then 24 h). So someone
+// guessing locks out only their own network, never the owner on theirs (BUG-060). Accounts that have not set up the
+// authenticator yet also keep the account-wide lock, because for them the password is still the only secret.
+// Unknown IDs, customer accounts and wrong passwords all get the same 401, and every lock the same 429, so the
 // endpoint never reveals who is staff.
 const STAFF_TOO_MANY = 'Too many sign-in attempts for this staff ID. Try again later.';
 function lockMinutes(failures: number): number {
   const t = config.STAFF_LOCKOUT_THRESHOLD;
   return failures >= 3 * t ? 24 * 60 : failures >= 2 * t ? 60 : 15;
 }
+const secondsLeft = (until: Date) => Math.max(1, Math.ceil((until.getTime() - Date.now()) / 1000));
 
 authRouter.post('/staff/login', async (req, res) => {
   const body = parse(z.object({ identifier: z.string().trim().min(3).max(254), password: z.string().min(1).max(128), device }), req.body);
   const phone = tryNormalizePhone(body.identifier);
   const key = phone ?? normalizeEmail(body.identifier);
+  const net = networkKey(req);
   // Stricter than customer sign-in: staff accounts can see every customer's documents and bookings.
-  await consume(`staff-login:ip:${clientIp(req)}`, 20, 900, 'Too many sign-in attempts from this network. Try again in 15 minutes.');
-  await consume(`staff-login:id:${key}`, config.STAFF_LOCKOUT_THRESHOLD, 900, STAFF_TOO_MANY);
+  await consume(`staff-login:ip:${net}`, 20, 900, 'Too many sign-in attempts from this network. Try again in 15 minutes.');
+  await consume(`staff-login:id:${key}:${net}`, config.STAFF_LOCKOUT_THRESHOLD, 900, STAFF_TOO_MANY);
 
   const found = phone ? await findUserByPhone(pool, phone) : await findUserByEmail(pool, key);
   const user = found && found.role !== 'CUSTOMER' ? found : undefined;
   const ok = await verifyPassword(body.password, user?.password_hash ?? null);
-  if (user?.locked_until && user.locked_until.getTime() > Date.now()) {
-    throw tooMany(STAFF_TOO_MANY, Math.ceil((user.locked_until.getTime() - Date.now()) / 1000));
+  const enrolled = Boolean(user?.totp_enabled_at);
+  if (user) {
+    const netLock = await one<{ locked_until: Date | null }>(pool, `SELECT locked_until FROM staff_login_failures WHERE user_id = $1 AND network = $2`, [user.id, net]);
+    if (netLock?.locked_until && netLock.locked_until.getTime() > Date.now()) throw tooMany(STAFF_TOO_MANY, secondsLeft(netLock.locked_until));
+    if (!enrolled && user.locked_until && user.locked_until.getTime() > Date.now()) throw tooMany(STAFF_TOO_MANY, secondsLeft(user.locked_until));
   }
   if (!user || !ok) {
     if (user) {
-      const r = await one<{ failed_logins: number }>(pool, 'UPDATE users SET failed_logins = failed_logins + 1 WHERE id = $1 RETURNING failed_logins', [user.id]);
-      const failures = r!.failed_logins;
-      await audit(pool, { actor: null, action: 'auth.staff_login_failed', entityType: 'user', entityId: user.id, after: { failures }, ip: clientIp(req) });
+      const r = await one<{ failures: number }>(
+        pool,
+        `INSERT INTO staff_login_failures (user_id, network, failures) VALUES ($1, $2, 1)
+         ON CONFLICT (user_id, network) DO UPDATE SET failures = staff_login_failures.failures + 1, updated_at = now() RETURNING failures`,
+        [user.id, net],
+      );
+      const failures = r!.failures;
+      await audit(pool, { actor: null, action: 'auth.staff_login_failed', entityType: 'user', entityId: user.id, after: { failures, network: net }, ip: clientIp(req) });
       if (failures >= config.STAFF_LOCKOUT_THRESHOLD) {
         const minutes = lockMinutes(failures);
-        await pool.query(`UPDATE users SET locked_until = now() + make_interval(mins => $2) WHERE id = $1`, [user.id, minutes]);
-        await audit(pool, { actor: null, action: 'auth.staff_locked', entityType: 'user', entityId: user.id, after: { failures, minutes }, ip: clientIp(req) });
+        await pool.query(`UPDATE staff_login_failures SET locked_until = now() + make_interval(mins => $3) WHERE user_id = $1 AND network = $2`, [user.id, net, minutes]);
+        await audit(pool, { actor: null, action: 'auth.staff_locked', entityType: 'user', entityId: user.id, after: { failures, minutes, network: net }, ip: clientIp(req) });
+      }
+      if (!enrolled) {
+        const a = await one<{ failed_logins: number }>(pool, 'UPDATE users SET failed_logins = failed_logins + 1 WHERE id = $1 RETURNING failed_logins', [user.id]);
+        if (a!.failed_logins >= config.STAFF_LOCKOUT_THRESHOLD) {
+          await pool.query(`UPDATE users SET locked_until = now() + make_interval(mins => $2) WHERE id = $1`, [user.id, lockMinutes(a!.failed_logins)]);
+        }
       }
     }
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect staff ID or password.');
   }
   assertActive(user);
-  await resetLimit(`staff-login:id:${key}`);
+  await resetLimit(`staff-login:id:${key}:${net}`);
   const rehash = needsRehash(user.password_hash) ? await hashPassword(body.password) : null;
 
-  const tokens = await tx(async (client) => {
-    await client.query(
-      `UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now(), password_hash = COALESCE($2, password_hash) WHERE id = $1`,
-      [user.id, rehash],
-    );
-    await audit(client, { actor: { userId: user.id, role: user.role }, action: 'auth.staff_login', entityType: 'user', entityId: user.id, after: { mustChangePassword: user.must_change_password }, ip: clientIp(req) });
-    return createSession(client, user.id, body.device, { staff: true });
+  const twoFactor = await tx(async (client) => {
+    await client.query(`DELETE FROM staff_login_failures WHERE user_id = $1 AND network = $2`, [user.id, net]);
+    if (rehash) await client.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [user.id, rehash]);
+    await audit(client, { actor: null, action: 'auth.staff_password_ok', entityType: 'user', entityId: user.id, after: { twoFactor: enrolled ? 'verify' : 'enroll' }, ip: clientIp(req) });
+    return startChallenge(client, user, body.device);
   });
-  sendAuth(req, res, { user: toUser(user), tokens, isNewUser: false });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ twoFactor } satisfies StaffLoginResponse);
+});
+
+// POST /v1/auth/staff/2fa/verify  (step 2 of 2: the code from the authenticator app, or a backup code)
+const TWO_FACTOR_EXPIRED = 'This sign-in step has expired. Enter your password again.';
+authRouter.post('/staff/2fa/verify', async (req, res) => {
+  const body = parse(z.object({ challenge: z.string().min(20).max(200), code: z.string().trim().min(6).max(20) }), req.body);
+  const net = networkKey(req);
+  await consume(`staff-2fa:ip:${net}`, 30, 900, 'Too many attempts from this network. Try again in 15 minutes.');
+
+  const outcome = await tx(async (client) => {
+    const c = await findChallenge(client, body.challenge);
+    if (!c) return { error: 'expired' } as const;
+    const user = await one<UserRow>(client, `SELECT * FROM users WHERE id = $1 FOR UPDATE`, [c.user_id]);
+    if (!user || user.role === 'CUSTOMER' || user.status !== 'ACTIVE') return { error: 'expired' } as const;
+    // Every account: at most 10 codes an hour across all challenges (the password is already known to whoever is here).
+    // (The error is returned, not thrown, so ending the challenge is committed.)
+    try {
+      await consume(`staff-2fa:user:${user.id}`, 10, 3600, 'Too many codes tried for this account. Try again in an hour.');
+    } catch (err) {
+      await client.query(`UPDATE staff_login_challenges SET used_at = now() WHERE id = $1`, [c.id]);
+      return { error: 'limited', err } as const;
+    }
+    const matched = await checkCode(client, c, user, body.code);
+    if (!matched) {
+      const attempts = c.attempts + 1;
+      await client.query(`UPDATE staff_login_challenges SET attempts = $2::int, used_at = CASE WHEN $2::int >= $3::int THEN now() ELSE NULL END WHERE id = $1`, [c.id, attempts, CHALLENGE_MAX_ATTEMPTS]);
+      await audit(client, { actor: null, action: 'auth.staff_2fa_failed', entityType: 'user', entityId: user.id, after: { attempts, mode: c.mode }, ip: clientIp(req) });
+      return { error: attempts >= CHALLENGE_MAX_ATTEMPTS ? 'expired' : 'wrong', left: CHALLENGE_MAX_ATTEMPTS - attempts } as const;
+    }
+    await client.query(`UPDATE staff_login_challenges SET used_at = now() WHERE id = $1`, [c.id]);
+    const backupCodes = matched === 'enrolled' ? await replaceBackupCodes(client, user.id) : undefined;
+    const fresh = await one<UserRow>(
+      client,
+      `UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE id = $1 RETURNING *`,
+      [user.id],
+    );
+    if (matched === 'enrolled') await audit(client, { actor: { userId: user.id, role: user.role }, action: 'auth.staff_2fa_enrolled', entityType: 'user', entityId: user.id, ip: clientIp(req) });
+    if (matched === 'backup') {
+      await audit(client, { actor: { userId: user.id, role: user.role }, action: 'auth.staff_backup_code_used', entityType: 'user', entityId: user.id, after: { left: await backupCodesLeft(client, user.id) }, ip: clientIp(req) });
+    }
+    await audit(client, { actor: { userId: user.id, role: user.role }, action: 'auth.staff_login', entityType: 'user', entityId: user.id, after: { mustChangePassword: user.must_change_password, secondStep: matched }, ip: clientIp(req) });
+    const deviceInfo = c.platform ? { platform: c.platform as 'android' | 'ios' | 'web', name: c.device_name ?? undefined } : undefined;
+    const tokens = await createSession(client, user.id, deviceInfo, { staff: true });
+    return { ok: { user: toUser(fresh!), tokens, isNewUser: false, ...(backupCodes ? { backupCodes } : {}) } satisfies AuthResponse };
+  });
+  if ('ok' in outcome && outcome.ok) {
+    sendAuth(req, res, outcome.ok);
+    return;
+  }
+  if (outcome.error === 'limited') throw outcome.err;
+  if (outcome.error === 'wrong') {
+    const left = outcome.left ?? 0;
+    throw new AppError(401, 'TWO_FACTOR_INCORRECT', `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.`);
+  }
+  throw new AppError(401, 'TWO_FACTOR_EXPIRED', TWO_FACTOR_EXPIRED);
+});
+
+// POST /v1/auth/staff/2fa/backup-codes  (signed-in staff: ten new backup codes; needs a current code from the app)
+authRouter.post('/staff/2fa/backup-codes', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role === 'CUSTOMER') throw forbidden('Staff only.');
+  const body = parse(z.object({ code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.') }), req.body);
+  await consume(`staff-2fa:user:${auth.userId}`, 10, 3600, 'Too many codes tried for this account. Try again in an hour.');
+  const codes = await tx(async (client) => {
+    const user = await one<UserRow>(client, `SELECT * FROM users WHERE id = $1 FOR UPDATE`, [auth.userId]);
+    if (!user?.totp_secret_enc) throw badRequest('TWO_FACTOR_NOT_SET_UP', 'Two-step sign-in is not set up for this account.');
+    const step = verifyTotp(decrypt(user.totp_secret_enc, config.DOCUMENT_ENCRYPTION_KEY), body.code, user.totp_last_step === null ? null : Number(user.totp_last_step));
+    if (step === null) throw new AppError(401, 'TWO_FACTOR_INCORRECT', 'That code is not right.');
+    await client.query(`UPDATE users SET totp_last_step = $2 WHERE id = $1`, [user.id, step]);
+    await audit(client, { actor: { userId: user.id, role: user.role }, action: 'auth.staff_backup_codes_replaced', entityType: 'user', entityId: user.id, ip: clientIp(req) });
+    return replaceBackupCodes(client, user.id);
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ backupCodes: codes });
 });
 
 // POST /v1/auth/refresh  (apps send the token in the body; the website's comes from its cookie)
 authRouter.post('/refresh', async (req, res) => {
   const body = parse(z.object({ refreshToken: z.string().min(20).max(200).optional() }), req.body ?? {});
-  await consume(`refresh:ip:${clientIp(req)}`, 120, 600);
+  await consume(`refresh:ip:${networkKey(req)}`, 120, 600);
   const token = presentedRefreshToken(req, body.refreshToken);
   if (!token || token.length < 20 || token.length > 200) throw unauthorized('Your session has ended. Please sign in again.', 'SESSION_INVALID');
   const { userId, tokens } = await rotateSession(token);
@@ -284,7 +383,7 @@ authRouter.post('/logout', async (req, res) => {
 authRouter.post('/google', async (req, res) => {
   if (!config.googleSignInEnabled) throw new AppError(503, 'FEATURE_DISABLED', 'Google sign-in is not available yet. Use your phone number or email.');
   const body = parse(z.object({ idToken: z.string().min(40).max(4096), device }), req.body);
-  await consume(`google:ip:${clientIp(req)}`, 30, 900, 'Too many sign-in attempts from this network. Try again in 15 minutes.');
+  await consume(`google:ip:${networkKey(req)}`, 30, 900, 'Too many sign-in attempts from this network. Try again in 15 minutes.');
   const google = await verifyGoogleIdToken(body.idToken);
   if (!google) throw unauthorized('Google sign-in could not be verified. Please try again.', 'GOOGLE_TOKEN_INVALID');
   if (!google.emailVerified) throw badRequest('GOOGLE_EMAIL_UNVERIFIED', 'Your Google email address is not verified yet. Verify it with Google, or sign in with your phone number.');

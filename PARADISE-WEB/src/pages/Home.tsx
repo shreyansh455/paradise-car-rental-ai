@@ -26,7 +26,7 @@ const LocationStatus = ({ label, status, active }: { label: string, status: stri
 
 const SectionDivider = () => (
   <div className="max-w-[1400px] mx-auto px-6">
-    <div className="h-px w-full bg-gradient-to-r from-transparent via-[var(--text-secondary)]/30 to-transparent"></div>
+    <div className="h-px w-full bg-gradient-to-r from-transparent via-[color:color-mix(in_srgb,var(--text-secondary)_30%,transparent)] to-transparent"></div>
   </div>
 );
 
@@ -59,7 +59,8 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
       {/* Hero Section */}
       <section data-pause-offscreen className="relative min-h-screen flex flex-col items-center justify-center overflow-hidden pt-44 md:pt-40 pb-20">
         <div className="absolute inset-0 z-0">
-          <div className="absolute inset-0 bg-gradient-to-b from-[var(--bg-deep)]/80 via-[var(--bg-deep)]/50 to-[var(--bg-deep)]"></div>
+          {/* (BUG-059) A darkening gradient here never rendered (its Tailwind classes produced no CSS); it is left out so the
+              hero keeps the look the owner has approved, with the car film visible. */}
           <div className="absolute inset-0 tactical-grid opacity-30"></div>
         </div>
 
@@ -286,7 +287,7 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                            <p className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest">Reliability Score</p>
                         </div>
                      </div>
-                     <div className="h-px w-full bg-[var(--text-secondary)]/20 mb-4"></div>
+                     <div className="h-px w-full bg-[color:color-mix(in_srgb,var(--text-secondary)_20%,transparent)] mb-4"></div>
                      <p className="text-[10px] font-black text-emerald-500 uppercase tracking-[0.2em]">OPERATIONAL STATUS: READY</p>
                   </div>
                </div>

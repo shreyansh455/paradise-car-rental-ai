@@ -155,7 +155,7 @@ function DocumentTile({
           </div>
         )}
         {busy && (
-          <div className="absolute inset-0 bg-[var(--bg-deep)]/70 flex items-center justify-center">
+          <div className="absolute inset-0 bg-[color:color-mix(in_srgb,var(--bg-deep)_70%,transparent)] flex items-center justify-center">
             <Loader2 className="animate-spin text-amber-500" size={32} />
           </div>
         )}

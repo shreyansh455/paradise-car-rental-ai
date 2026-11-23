@@ -19,6 +19,9 @@ export interface UserRow {
   failed_logins: number;
   locked_until: Date | null;
   must_change_password: boolean;
+  totp_secret_enc: Buffer | null;
+  totp_enabled_at: Date | null;
+  totp_last_step: string | number | null;
   last_login_at: Date | null;
   created_at: Date;
 }
@@ -51,7 +54,7 @@ export function toUser(r: UserRow): User {
     emergencyContact: r.emergency_contact,
     hasPassword: Boolean(r.password_hash),
     googleLinked: Boolean(r.google_sub),
-    ...(r.role !== 'CUSTOMER' ? { mustChangePassword: r.must_change_password } : {}),
+    ...(r.role !== 'CUSTOMER' ? { mustChangePassword: r.must_change_password, twoFactorEnabled: Boolean(r.totp_enabled_at) } : {}),
     createdAt: r.created_at.toISOString(),
   };
 }

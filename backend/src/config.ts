@@ -26,6 +26,11 @@ const schema = z.object({
    */
   STAFF_SESSION_IDLE_HOURS: z.coerce.number().int().min(1).max(168).default(12),
   STAFF_SESSION_MAX_HOURS: z.coerce.number().int().min(1).max(720).default(12),
+  /**
+   * The staff sign-in second step: 'otp' = a one-time code by SMS (or email), like customer sign-in (the owner's choice
+   * for now, D-038); 'authenticator' = a code from an authenticator app with backup codes (D-036).
+   */
+  STAFF_SECOND_STEP: z.enum(['otp', 'authenticator']).default('otp'),
   /** Consecutive wrong staff passwords before the account is locked (15 min, then 1 h, then 24 h). */
   STAFF_LOCKOUT_THRESHOLD: z.coerce.number().int().min(3).max(20).default(5),
 
@@ -87,6 +92,14 @@ const schema = z.object({
 
   GEMINI_API_KEY: optional,
   GEMINI_MODEL: z.string().default('gemini-3-flash-preview'),
+  /**
+   * The admin Paradise Assistant on Claude (D-039): understands voice and text in English, Hindi and Hinglish, reads the
+   * fleet and business figures with tools, and prepares fleet and inventory changes for one-tap confirmation. Without a
+   * key the assistant falls back to the built-in rule-based one.
+   */
+  ANTHROPIC_API_KEY: optional,
+  ASSISTANT_MODEL: z.string().default('claude-opus-5-5'),
+  ASSISTANT_EFFORT: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
 
   /**
    * Fleet GPS tracking (GPS-01). `none` = off; `pinpoint` = the vendor's API (connector waits for the vendor's
@@ -127,6 +140,8 @@ export type Config = z.infer<typeof schema> & {
   /** Test checkout instead of Razorpay. Never in production, and off as soon as real keys are set. */
   demoPayments: boolean;
   assistantEnabled: boolean;
+  /** The admin assistant uses Claude (ANTHROPIC_API_KEY set). */
+  claudeAssistant: boolean;
   googleClientIds: string[];
   googleSignInEnabled: boolean;
 };
@@ -151,6 +166,7 @@ function load(): Config {
     paymentsEnabled: Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
     demoPayments: env.DEMO_PAYMENTS === 'true' && env.NODE_ENV !== 'production' && !(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
     assistantEnabled: Boolean(env.GEMINI_API_KEY),
+    claudeAssistant: Boolean(env.ANTHROPIC_API_KEY),
     googleClientIds: [env.GOOGLE_WEB_CLIENT_ID, env.GOOGLE_ANDROID_CLIENT_ID, env.GOOGLE_IOS_CLIENT_ID].filter((v): v is string => Boolean(v)),
     googleSignInEnabled: Boolean(env.GOOGLE_WEB_CLIENT_ID || env.GOOGLE_ANDROID_CLIENT_ID || env.GOOGLE_IOS_CLIENT_ID),
     /**

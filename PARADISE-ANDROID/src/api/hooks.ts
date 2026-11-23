@@ -39,6 +39,7 @@ import type {
   VerifyPaymentBody,
   FleetTrackingResponse,
   TrackingHistoryResponse,
+  StaffRefundRequest,
 } from '@shared/api-types';
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -289,6 +290,24 @@ export function useStaffBookings(status: string | undefined, q?: string) {
   });
 }
 
+/** Refunds waiting for an admin's approval, or recent decisions (D-037). */
+export const useRefundRequests = (status: 'PENDING' | 'DECIDED', enabled = true) =>
+  useQuery({ queryKey: ['refund-requests', status], enabled, refetchInterval: 30_000, queryFn: () => api.get<{ items: StaffRefundRequest[] }>(`/v1/staff/refund-requests?status=${status}`) });
+
+/** Admins only: approve a refund with an amount, or reject it with a note for the customer. */
+export function useRefundDecision() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (d: { id: string; approve: boolean; amountPaise?: number; note?: string }) =>
+      api.post<void>(`/v1/staff/refund-requests/${d.id}/${d.approve ? 'approve' : 'reject'}`, d.approve ? { amountPaise: d.amountPaise, note: d.note || undefined } : { note: d.note }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['refund-requests'] });
+      void qc.invalidateQueries({ queryKey: ['staff-booking'] });
+      void qc.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
+
 export const useStaffBooking = (id: string) => useQuery({ queryKey: ['staff-booking', id], queryFn: () => api.get<StaffBooking>(`/v1/staff/bookings/${id}`) });
 
 export function useStaffAction(id: string) {
@@ -495,7 +514,8 @@ export function useOdometerCorrection(bookingId: string) {
 export function useAdminAssistant() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { message: string; unitId?: string }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 30_000 }),
+    // Claude may look several things up before answering (D-039): allow up to 90 s.
+    mutationFn: (body: { message: string; unitId?: string; history?: { role: 'user' | 'assistant'; text: string }[] }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 90_000 }),
     onSuccess: (r) => {
       if (r.intent === 'EXECUTED') invalidateFleetData(qc);
     },

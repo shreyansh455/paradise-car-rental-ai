@@ -428,3 +428,75 @@ No new dependency and no native rebuild.
   - All 7 open owner sessions were revoked at the owner's request.
   - 7 leftover sessions of my disabled `E2E Approver` test accounts were also revoked.
 - **Test:** T-74.
+
+## BUG-059 · Phone top bar turns fully see-through (no glass) · 23 Nov 2026, 12:10 IST · ✅ Fixed
+- **Seen by:** the owner on the phone. Once the page scrolls, the top bar loses its glass and becomes fully transparent.
+- **Cause (mine, from BUG-055):**
+  - The scrolled navbar used `bg-[var(--bg-deep)]/95`. Tailwind 3 cannot put an opacity on a CSS variable, so the class generated **no CSS** and the bar had no background.
+  - The blur was limited to `md:` and up for scroll speed, so on phones nothing was left.
+  - The unscrolled state used `bg-[var(--glass-bg)]`, a gradient given as a background *colour*, which is also invalid; only its blur made it look like glass.
+  - The same broken pattern was in 8 more places that rendered nothing: the loading overlay, the car page sub-header tint, the booking image overlay, Home divider lines, a ring border and an admin-page hover border.
+- **Fix:**
+  - New `.nav-glass` style in `src/shared/fx.css`: frosted in both states. On phones and tablets it uses the same glass as the bottom tab bar (`--mk-glass`, blur 22 px).
+  - The other 8 classes use Tailwind's explicit colour form `bg-[color:color-mix(in_srgb,var(--x)_N%,transparent)]`, checked in the built CSS.
+  - The Home hero's darkening gradient never rendered. It is left out so the hero keeps the look the owner approved, with the car film visible.
+- **Test:** T-75.
+
+
+## BUG-060 · Owner and staff password could be guessed past the lockout, and the owner could be locked out by anyone · 23 Nov 2026, 13:30 IST · ✅ Fixed
+- **Found by:** the security review (T-76): two code reviews independently, then confirmed in the code.
+- **1. Password oracle on the customer form.**
+  - `POST /v1/auth/login` checked the password *before* refusing staff accounts. A correct owner password answered 403 `USE_STAFF_SIGN_IN`; a wrong one answered 401.
+  - That route has its own, softer limit (8 per 15 min per ID, about 768 guesses a day). It never touched the staff lockout or the audit log.
+- **2. Lock-out attack.**
+  - The staff lock was per account. Anyone could type 5 wrong passwords a day for the owner's ID and keep the owner locked out for 24 h.
+  - Only the command line could unlock it.
+- **Fix:**
+  - The customer form now gives staff accounts exactly the same 401 as a wrong password; the password is still checked, so the timing is the same.
+  - Wrong staff passwords are counted per account **and network** (an IPv4 address or IPv6 /64; new table `staff_login_failures`), with the same 15 min / 1 h / 24 h steps. An attacker locks out only their own network.
+  - Accounts that have not set up two-step sign-in yet also keep the account-wide lock, because for them the password is still the only secret.
+  - The per-ID rate limit is also per network now.
+  - Together with two-step sign-in (D-036), a guessed or leaked password alone no longer opens anything.
+- **Test:** T-77.
+
+## BUG-061 · Smaller security review findings · 23 Nov 2026, 13:30 IST · ✅ Fixed
+- **IPv6:** every per-network limit (OTP, sign-in, refresh, Google, assistant, the general limiter) was keyed on the full address. One IPv6 connection has 2^64 addresses, so these limits could be bypassed. They now group IPv6 by /64 (`networkOf` in `lib/http.ts`).
+- **Sign-in codes:** a targeted phone number allowed about 600 code guesses a day (5 codes an hour × 5 tries). Now:
+  - at most 15 wrong codes per number per 24 h;
+  - at most 10 codes per number per day (`otp.ts`).
+- **Account discovery:** `PATCH /v1/me` answered "email already used", so a customer could test which emails (including staff IDs) have accounts. Email changes are now limited to 5 per account per day.
+- **Admin assistant:** on a failed confirmation it showed raw error text (possibly database details) to staff. It now shows only its own messages and logs the rest.
+- **Cookies:** sign-in cookies got `Secure` only in production. They now get it on any HTTPS request, which matters for the Render test site.
+- **Website dev server:** Vite 6.4.1 had file-read advisories, and it listens on the Wi-Fi so phones can test. Upgraded to 6.4.6, and the other dev tools were updated with `npm audit fix`. `npm audit`: 0 vulnerabilities.
+- **Test:** T-77.
+
+## BUG-062 · Admin panel page switches jitter and lag; the transition is flat · 23 Nov 2026, 16:10 IST · ✅ Fixed
+- **Seen by:** the owner on the Mac. Switching between Overview, Fleet and the other pages jitters and lags, and the transition looks flat.
+- **Measured** (T-83, desktop Chrome 1440×900): the first visit to Fleet stalled up to **933 ms**, Service **417 ms** and Analytics **233 ms**.
+- **Causes:**
+  1. Every page change remounted the page and fetched its data again, so an empty skeleton popped into content halfway through the slide.
+  2. The first visit to Fleet decoded about 14 full-size car photos hot-linked from other sites.
+  3. The entrance was two stacked 8–10 px slides with no depth.
+- **Fix** (`src/admin/lib.ts`, `App.tsx`, `admin.css`):
+  - **Data:** `useLoad` keeps each page's last data for the session (cleared on sign-out). A page opens at once with it and refreshes quietly.
+  - **Pre-loading:** after sign-in, during idle time, the Fleet and Service data and the car photos are loaded and decoded in the background (`warmLoad`).
+  - **View Transitions:** the route is a synchronous store, and a page change runs inside `document.startViewTransition`. The old page fades back (scale 0.985, light 3 px blur, 0.2 s); the new page rises in (20 px, scale 0.99 → 1, 0.5 s, spring ease); the sidebar highlight (`.nav-pill`, now its own element with a gold edge) glides to the new item with a small spring; the window scrolls to the top inside the transition.
+  - The sidebar, top bar, tab bar and car film stay live during it.
+  - Links still have real hrefs (new tab works) and Back goes through the same transition.
+  - Browsers without View Transitions, and people with Reduce Motion, switch instantly.
+  - **A bug of my own, found and fixed while testing:** the hashchange caused by `navigate()` started a second transition that cancelled the first (`pendingRoute` guard).
+- **Test:** T-83.
+
+## BUG-063 · Customer "My Trips" page: jargon, fake figures and empty tabs · 23 Nov 2026, 16:55 IST · ✅ Fixed
+- **Seen by:** the owner: "the layout is good but hard to understand; simplify the text, remove unnecessary things".
+- **Found:**
+  - **Jargon:** "Command Online", "Pilot Hub", "Deploy new unit", "Total missions", "Authorized pilot", "Control deck", "Mission logs", "Signal terminate".
+  - **Made-up figures:** "Reward credits 1,240 P" and "Security tier T-Prime".
+  - **Empty tabs:** "Identity" and "Systems" had nothing behind them.
+  - **"Rewards" tab:** promised rewards that do not exist (10% off, ₹1,500, free days), against D-034.
+- **Fix** (`PARADISE-WEB/src/pages/Dashboard.tsx`, same layout):
+  - "Hi, {name}" / **My Trips** / **Book a car**.
+  - Real counts: **Bookings**, **Upcoming**, **Completed trips**.
+  - Sidebar: "Paradise customer", **All bookings**, **Past trips**, **Sign out**.
+  - Removed the Rewards, Identity and Systems tabs and the unused imports. The booking cards were already in plain words.
+- **Test:** website `tsc` ✅ and build ✅. Checked in headless Chrome at 1440×900 with a temporary customer (blocked after): none of the old words remain, and the screenshot shows the same layout.

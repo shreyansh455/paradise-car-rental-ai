@@ -870,3 +870,96 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 **Next:**
 - Commit approval for BUG-055 to BUG-058, T-72 and D-035.
 - Rebuild the APK for the contact number now that the SDK is back.
+
+
+### Update 13:50 (IST, 23 Nov) · WEB + BACKEND + ANDROID · BUG-059 to BUG-061, D-036
+- **Owner's requests:**
+  1. The phone top bar loses its glass.
+  2. An extreme security check of the website.
+  3. Then: "make the admin/owner sign-in so nobody can hack it". The owner chose two-step sign-in for the owner and all staff.
+- **Done:**
+  - **BUG-059:** the top bar is frosted glass in both states. Eight more broken colour classes were fixed. Checked in a phone simulation; scrolling is unchanged at 98.5–99.4% smooth (T-75).
+  - **T-76:** three parallel reviews (website code, API code, live attacks). No critical issues and no IDOR.
+  - **BUG-060:** the customer form leaked whether a staff password was right, and anyone could lock the owner out. Wrong passwords now lock per account and network.
+  - **BUG-061:** IPv6 /64 limits, daily caps on sign-in codes, a limit on email changes, no raw errors from the admin assistant, Secure cookies on HTTPS, Vite 6.4.6.
+  - **D-036:** two-step sign-in (authenticator code or backup code) on the API, the website admin panel and the Android app.
+    - New: migration 009, `lib/totp.ts`, `auth/staff-two-factor.ts`, the CLI command `reset-2fa`.
+    - Website: `qrcode` 1.5.4 added.
+  - **APK** rebuilt and installed (T-78), which also carries the contact number fix.
+- **Tests:**
+  - API: 145/145;
+  - browser, two-step: 13/13;
+  - Android: tsc, lint, jest 32/32;
+  - APK build ✅.
+- **Files:**
+  - backend: `config` unchanged, `lib/http.ts`, `lib/rate-limit.ts`, `lib/totp.ts`, `auth/otp.ts`, `auth/routes.ts`, `auth/staff-two-factor.ts`, `users/repo.ts`, `users/routes.ts`, `assistant/routes.ts`, `staff/assistant.ts`, `cli/admin.ts`, migration 009, and tests;
+  - `shared/api-types.ts`;
+  - website: `admin/api.ts`, `admin/pages/SignIn.tsx`, `admin/admin.css`, `Navbar.tsx`, `fx.css`, 5 pages, `package.json`/lock;
+  - Android: `(auth)/staff-sign-in.tsx`;
+  - docs.
+- **Not committed** (needs the owner's OK).
+
+**Next:**
+- The owner sets up two-step at their next admin sign-in (website or app) and saves the backup codes.
+- Commit approval.
+- Owner decisions on the open review items: email verification at registration (Medium), refund permission, Popular-list abuse, first-password step-up, SEC-02 headers, the Render test site.
+
+
+### Update 14:35 (IST, 23 Nov) · BACKEND + WEB + ANDROID · D-037 refund approval
+- **Owner's request:** refunds need an admin's approval, with an amount field. The owner chose "Every refund".
+- **Done:**
+  - Migration 010 `refund_requests`.
+  - `requestRefund` replaces direct refunds in four places: customer cancel, staff cancel, car return and payment errors.
+  - New module `refunds/service.ts`: list, approve, reject. Routes `GET /v1/staff/refund-requests`, `POST …/:id/approve`, `POST …/:id/reject`. `notifyAdmins` and `announceRefundRequest`.
+  - Bookings carry `refundRequests`.
+  - Website: admin Refunds page, sidebar badge, Overview card, refunds in the booking detail; the customer site shows "under review" and the decision.
+  - Android: More → Refunds screen; staff cancel takes an optional suggested amount; the wording changed from "refund started" to "sent for admin approval"; the customer booking shows the review.
+- **Tests:** T-79 (API 149/149; browser 13/13; app checks). APK: T-80.
+- **Not committed.**
+
+
+### Update 13:50 (IST, 23 Nov) · BACKEND + WEB + ANDROID · D-038
+- **Owner's request:** for now the admin code should work like customer OTP. The owner chose "Code like customer OTP".
+- **Done:**
+  - Setting `STAFF_SECOND_STEP` (default `otp`; `authenticator` keeps D-036).
+  - Migration 011 (mode `OTP`, `code_hash`); `startOtpChallenge` in `auth/staff-two-factor.ts` (SMS or email, 6 sends an hour).
+  - Shared types `mode: 'otp'`, `sentTo`, `devCode`.
+  - The web admin and Android staff sign-in show "Enter the code we sent" (and the test-mode code).
+  - APK rebuilt and installed.
+- **Tests:** T-81 (API 151/151, browser 6/6, app checks).
+- **Note:** until SMS (MSG91, BE-02) is set up, the code is shown on screen in test mode, so it is not real protection yet.
+- **Not committed.**
+
+
+### Update 15:35 (IST, 23 Nov) · BACKEND + WEB + ANDROID · D-039 Paradise Assistant on Claude
+- **Owner's request:** a top-level Paradise Assistant on the Claude API that changes the fleet and inventory by voice or text, with minimal manual work.
+- **Done:**
+  - `@anthropic-ai/sdk` 1.12.0 (backend).
+  - New `backend/src/modules/staff/assistant-claude.ts`: tool runner, 4 read tools and `propose_changes` with full validation.
+  - The change engine gains 4 inventory kinds (ADD_VEHICLE, ADD_UNIT, UPDATE_VEHICLE, UPDATE_UNIT).
+  - Settings `ANTHROPIC_API_KEY`, `ASSISTANT_MODEL`, `ASSISTANT_EFFORT`.
+  - The route accepts `history` and has a daily limit of 400.
+  - The web and Android chats send the last turns.
+  - `.env.example` documents the key.
+- **Tests:** T-82 (API 158/158 against a scripted Claude stand-in; app and web checks; APK installed).
+- **Waiting:** the owner's Anthropic API key in `backend/.env`, then a live check on the phone.
+- **Not committed.**
+
+### Update 16:40 (IST, 23 Nov) · WEB · BUG-062
+- **Admin page transitions:**
+  - View Transitions: the old page fades back with a light blur; the new page rises in with a spring; the sidebar highlight glides.
+  - Page data is kept per session; Fleet and Service data and the car photos are pre-loaded after sign-in.
+  - Fixed the double transition my first version caused.
+  - Before: worst frames of 933/417/233 ms on the first Fleet, Service and Analytics visits. After: 50–83 ms at the click and none during the animation (T-83).
+- **The owner still saw lag on the development server,** so port 3000 now serves the production build (`vite preview`): 4–6× less script per switch (T-84). Changes need `npm run build`.
+- **Not committed.**
+
+### Update 17:00 (IST, 23 Nov) · commit
+- **The owner approved the commit ("ok").** Committed and pushed:
+  - two-step sign-in, now with the OTP step (D-036, D-038);
+  - security fixes BUG-059 to BUG-061;
+  - refund approval (D-037);
+  - Paradise Assistant on Claude (D-039);
+  - admin page transitions (BUG-062);
+  - the plain My Trips page (BUG-063).
+- **Next:** the owner's `ANTHROPIC_API_KEY`, then a live assistant check; SEC-06 decisions; MAP-01; GPS-02.

@@ -120,6 +120,11 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
   }, [turns]);
+  // The last few turns go with each question so follow-ups ("aur Swift ka?") make sense to the assistant (D-039).
+  const turnsRef = useRef<Turn[]>([]);
+  useEffect(() => {
+    turnsRef.current = turns;
+  }, [turns]);
 
   const stopAudio = useCallback(() => {
     if (!audio.current) return;
@@ -189,9 +194,16 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
       setText('');
       setInterim('');
       setState('processing');
+      const history = turnsRef.current
+        .filter((x) => x.a)
+        .slice(-5)
+        .flatMap((x) => [
+          { role: 'user' as const, text: x.q },
+          { role: 'assistant' as const, text: x.a!.reply },
+        ]);
       setTurns((t) => [...t, { q }]);
       try {
-        const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId });
+        const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId, history });
         setTurns((t) => {
           // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.
           if (a.intent === 'EXECUTED' || a.intent === 'CANCELLED' || a.intent === 'PROPOSAL') {

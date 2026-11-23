@@ -42,9 +42,9 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
 
   const navbarTop = hasAnnouncement ? (scrolled ? 'top-14' : 'top-16') : (scrolled ? 'top-4' : 'top-6');
   // Dynamic Styles using Variables
-  const bgClass = scrolled 
-    ? 'bg-[var(--bg-deep)]/95 md:backdrop-blur-xl' // 95% solid: on phones the blur behind it was pure cost while scrolling
-    : 'bg-[var(--glass-bg)] backdrop-blur-lg';
+  // Frosted glass in both states (BUG-059: the old "bg-[var(--bg-deep)]/95" produced no CSS, so on phones the scrolled
+  // bar was fully see-through). Styles in fx.css (.nav-glass); the same glass as the bottom tab bar.
+  const bgClass = scrolled ? 'nav-glass is-scrolled' : 'nav-glass';
 
   const borderClass = scrolled 
     ? 'border-amber-500/40' 
@@ -97,7 +97,7 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
             </button>
           ))}
           
-          <div className="h-6 w-[1px] bg-[var(--text-secondary)]/20"></div>
+          <div className="h-6 w-[1px] bg-[color:color-mix(in_srgb,var(--text-secondary)_20%,transparent)]"></div>
 
           {/* Theme Toggle */}
           <button 

@@ -28,7 +28,7 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
   return (
     <div className="min-h-screen bg-transparent pb-32">
       {/* Sticky Sub-header */}
-      <div className={`fx-solid-on-film backdrop-blur-xl bg-[var(--bg-deep)]/90 border-b border-[var(--glass-border)] pb-4 pt-[max(1rem,env(safe-area-inset-top))] lg:py-6 fixed ${subHeaderTop} left-0 right-0 z-40 transition-all duration-500 shadow-lg`}>
+      <div className={`fx-solid-on-film backdrop-blur-xl bg-[color:color-mix(in_srgb,var(--bg-deep)_90%,transparent)] border-b border-[var(--glass-border)] pb-4 pt-[max(1rem,env(safe-area-inset-top))] lg:py-6 fixed ${subHeaderTop} left-0 right-0 z-40 transition-all duration-500 shadow-lg`}>
         <div className="max-w-7xl mx-auto px-6 flex justify-between items-center">
           <button 
             onClick={onBack}

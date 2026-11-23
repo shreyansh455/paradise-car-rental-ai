@@ -3,6 +3,7 @@ import { config } from '../../config.ts';
 import { one, pool, tx, type Db } from '../../db/pool.ts';
 import { badRequest, tooMany } from '../../lib/errors.ts';
 import { consume } from '../../lib/rate-limit.ts';
+import { networkOf } from '../../lib/http.ts';
 import { generateOtp, hmacHex, safeEqual } from '../../lib/security.ts';
 import { maskEmail, maskPhone, normalizeEmail, normalizePhone } from '../../lib/format.ts';
 import { sendOtpEmail, sendOtpSms } from '../../integrations/messaging.ts';
@@ -12,9 +13,10 @@ import type { OtpChallenge, OtpChannel, OtpPurpose } from '../../../../shared/ap
 const OTP_TTL_SECONDS = 300;
 const RESEND_COOLDOWN_SECONDS = 60;
 const MAX_ATTEMPTS = 5;
+const DAILY_WRONG_CODES = 15;
 
 /** True only in development with printed (console) delivery for this channel. */
-function devCodeVisible(channel: OtpChannel): boolean {
+export function devCodeVisible(channel: OtpChannel): boolean {
   if (!config.devSignIn) return false;
   return channel === 'SMS' ? config.SMS_PROVIDER === 'console' : config.EMAIL_PROVIDER === 'console';
 }
@@ -38,9 +40,11 @@ export function normalizeDestination(channel: OtpChannel, destination: string): 
 export async function requestOtp(input: { channel: OtpChannel; destination: string; purpose: OtpPurpose; ip: string; deliver: boolean }): Promise<OtpChallenge> {
   const { channel, destination, purpose, ip } = input;
 
-  await consume(`otp:ip:${ip}`, 20, 3600, 'Too many verification codes requested from this network. Try again later.');
+  await consume(`otp:ip:${networkOf(ip)}`, 20, 3600, 'Too many verification codes requested from this network. Try again later.');
   // Development allows more codes per hour so the team can sign in and out while testing.
   await consume(`otp:dest:${destination}`, config.NODE_ENV === 'development' ? 30 : 5, 3600, 'Too many codes requested for this number or email. Try again in an hour.');
+  // And per day, so a patient attacker cannot keep asking for fresh codes to guess (security review, 23 Nov).
+  await consume(`otp:dest-day:${destination}`, config.NODE_ENV === 'development' ? 200 : 10, 86_400, 'Too many codes requested for this number or email today. Try again tomorrow.');
 
   const last = await one<{ created_at: Date }>(
     pool,
@@ -89,7 +93,7 @@ export async function requestOtp(input: { channel: OtpChannel; destination: stri
  * Wrong codes count towards a limit of five; after that the challenge is dead.
  */
 export async function verifyOtp(input: { challengeId: string; code: string; purpose: OtpPurpose; ip: string }): Promise<{ channel: OtpChannel; destination: string }> {
-  await consume(`otp-verify:ip:${input.ip}`, 30, 600, 'Too many attempts. Please wait a few minutes.');
+  await consume(`otp-verify:ip:${networkOf(input.ip)}`, 30, 600, 'Too many attempts. Please wait a few minutes.');
   // Own transaction so a wrong attempt is counted even though the caller's request then fails.
   const outcome = await tx(async (db: Db) => {
     const c = await one<{ id: string; channel: OtpChannel; destination: string; purpose: OtpPurpose; code_hash: string; attempts: number; delivered: boolean; expires_at: Date; consumed_at: Date | null }>(
@@ -101,6 +105,10 @@ export async function verifyOtp(input: { challengeId: string; code: string; purp
       return { error: { code: 'OTP_EXPIRED', message: 'This code has expired. Request a new one.' } } as const;
     }
     if (c.attempts >= MAX_ATTEMPTS) return { error: { code: 'OTP_LOCKED', message: 'Too many wrong attempts. Request a new code.' } } as const;
+    // Wrong codes across all challenges for this number in the last 24 h: at most DAILY_WRONG_CODES, so guessing cannot
+    // be spread over many fresh codes (5 codes an hour × 5 tries each would otherwise allow about 600 guesses a day).
+    const wrongToday = await one<{ n: number }>(db, `SELECT COALESCE(sum(attempts), 0)::int AS n FROM otp_challenges WHERE destination = $1 AND created_at > now() - interval '24 hours'`, [c.destination]);
+    if ((wrongToday?.n ?? 0) >= DAILY_WRONG_CODES) return { error: { code: 'OTP_LOCKED', message: 'Too many wrong codes for this number today. Try again tomorrow.' } } as const;
 
     const ok = c.delivered && /^\d{6}$/.test(input.code) && safeEqual(codeHash(c.id, input.code), c.code_hash);
     if (!ok) {

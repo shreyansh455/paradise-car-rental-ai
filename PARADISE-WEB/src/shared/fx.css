@@ -546,3 +546,25 @@ html[data-theme='light'] .mk-tab.is-on {
     display: none;
   }
 }
+
+/* Top bar glass (BUG-059). The bar used Tailwind classes that produced no CSS, so once scrolled it had no background,
+   and on phones no blur either: fully see-through. Now it is frosted in both states; on phones and tablets it uses the
+   same glass as the bottom tab bar. */
+.nav-glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+}
+.nav-glass.is-scrolled {
+  background: color-mix(in srgb, var(--bg-deep) 72%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+}
+@media (max-width: 1023px) {
+  .nav-glass,
+  .nav-glass.is-scrolled {
+    background: var(--mk-glass);
+    -webkit-backdrop-filter: blur(22px) saturate(1.4);
+    backdrop-filter: blur(22px) saturate(1.4);
+  }
+}

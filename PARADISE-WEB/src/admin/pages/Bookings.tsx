@@ -269,6 +269,28 @@ function BookingDrawer({ id, user, onClose, onChanged }: { id: string; user: Use
           {mode === 'reject' ? <RejectForm booking={data} onDone={(s) => { update(s); setMode('none'); }} onCancel={() => setMode('none')} /> : null}
           {mode === 'correct' ? <CorrectionForm booking={data} onDone={(s) => { update(s); setMode('none'); }} onCancel={() => setMode('none')} /> : null}
 
+          {data.refundRequests.length ? (
+            <div className="subcard">
+              <div className="eyebrow">Refunds (need an admin's approval)</div>
+              <div className="list">
+                {data.refundRequests.map((r) => (
+                  <button key={r.id} className="list-row text-left" onClick={() => navigate('/refunds')}>
+                    <div className="grow">
+                      <div className="strong">
+                        {r.status === 'PENDING' ? `Waiting · suggested ${rupees(r.suggestedPaise)}` : r.status === 'APPROVED' ? `Approved · ${rupees(r.approvedPaise)}` : 'Rejected · no refund'}
+                      </div>
+                      <div className="muted small">
+                        {r.purpose === 'DEPOSIT' ? 'Deposit return' : r.purpose === 'CANCELLATION' ? 'Cancellation' : 'Payment error'} · {dateIst(r.createdAt, true)}
+                        {r.note ? ` · “${r.note}”` : ''}
+                      </div>
+                    </div>
+                    <Pill tone={r.status === 'APPROVED' ? 'good' : r.status === 'REJECTED' ? 'bad' : 'warn'}>{r.status === 'PENDING' ? 'Waiting' : r.status === 'APPROVED' ? 'Approved' : 'Rejected'}</Pill>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           {data.handover.readings.length ? (
             <div className="subcard">
               <div className="eyebrow">Odometer readings</div>
@@ -390,7 +412,7 @@ function ReturnForm({ booking, onDone, onCancel }: { booking: StaffBooking; onDo
       )
       .then((r) => {
         if (r) {
-          toast('Return recorded; deposit refund started');
+          toast('Return recorded; the deposit refund is waiting for admin approval');
           onDone(r);
         }
       });

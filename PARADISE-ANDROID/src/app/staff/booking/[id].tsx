@@ -154,6 +154,7 @@ export default function StaffBookingDetail() {
   const [reason, setReason] = useState('');
   const [rejectDocs, setRejectDocs] = useState<DocumentType[]>([]);
   const [deduction, setDeduction] = useState('');
+  const [suggest, setSuggest] = useState('');
   const b = q.data;
 
   const run = async (action: Parameters<typeof act.mutateAsync>[0]['action'], body?: unknown, done?: string) => {
@@ -457,19 +458,29 @@ export default function StaffBookingDetail() {
                 <PhotoStrip b={b} stage="RETURN" onOpen={setViewer} canAdd />
                 {unusual ? <Unusual text={unusual} /> : null}
                 <Button
-                  label={unusual ? 'The reading is correct: complete' : 'Complete and refund deposit'}
+                  label={unusual ? 'The reading is correct: complete' : 'Complete trip'}
                   loading={act.isPending}
                   disabled={!odo || Number(odo) < (b.handover.odometerOutKm ?? b.handover.unitOdometerKm) || (Number(deduction) > 0 && reason.trim().length < 3)}
-                  onPress={() => run('complete', { odometerInKm: Number(odo), deductionPaise: Number(deduction || 0) * 100, deductionReason: reason.trim() || undefined, confirmUnusual: Boolean(unusual) }, 'Trip completed')}
+                  onPress={() => run('complete', { odometerInKm: Number(odo), deductionPaise: Number(deduction || 0) * 100, deductionReason: reason.trim() || undefined, confirmUnusual: Boolean(unusual) }, 'Trip completed; deposit refund sent for admin approval')}
                 />
+                <Text variant="caption" tone="tertiary">
+                  The deposit refund (deposit minus the deduction) waits for an admin to approve it and set the amount.
+                </Text>
               </>
             )}
             {mode === 'cancel' && (
               <>
                 <Text variant="title">Cancel on behalf of Paradise</Text>
-                <Text tone="secondary">The customer gets a full refund.</Text>
+                <Text tone="secondary">An admin approves the refund and sets the final amount. Suggest an amount, or leave it empty for a full refund.</Text>
                 <Field label="Reason shown to the customer" value={reason} onChangeText={setReason} multiline />
-                <Button label="Cancel and refund" variant="danger" loading={act.isPending} disabled={reason.trim().length < 5} onPress={() => run('cancel', { reason: reason.trim(), refund: 'FULL' }, 'Cancelled and refunded')} />
+                <Field label="Suggested refund (₹, optional)" value={suggest} onChangeText={(t) => setSuggest(t.replace(/[^\d]/g, ''))} keyboardType="number-pad" placeholder="Full refund" />
+                <Button
+                  label="Cancel booking"
+                  variant="danger"
+                  loading={act.isPending}
+                  disabled={reason.trim().length < 5}
+                  onPress={() => run('cancel', { reason: reason.trim(), refund: 'FULL', ...(suggest ? { refundPaise: Number(suggest) * 100 } : {}) }, 'Cancelled; refund sent for admin approval')}
+                />
               </>
             )}
             {mode === 'correct' && (

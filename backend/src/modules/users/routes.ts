@@ -62,6 +62,9 @@ meRouter.patch('/', async (req, res) => {
   if (body.email !== undefined) {
     const email = body.email ? normalizeEmail(body.email) : null;
     if (email !== current.email) {
+      // A few email changes a day: "already used" answers must not become a way to list who has an account,
+      // including staff sign-in IDs (security review, 23 Nov).
+      await consume(`email-change:${auth.userId}`, 5, 86_400, 'You have changed your email several times today. Try again tomorrow.');
       if (!email && !current.phone) throw badRequest('EMAIL_REQUIRED', 'Your account needs an email or phone number.');
       set('email', email);
       sets.push('email_verified_at = NULL');

@@ -1,6 +1,6 @@
 import { GoldBeam } from '../../shared/GoldBeam';
-import { AlertTriangle, ArrowUpRight, Award, CarFront, Gauge, Lock, Wrench } from 'lucide-react';
-import type { AnalyticsReport, ServiceOverview, User } from '../../../../shared/api-types';
+import { AlertTriangle, ArrowUpRight, Award, CarFront, Gauge, Lock, Undo2, Wrench } from 'lucide-react';
+import type { AnalyticsReport, ServiceOverview, StaffRefundRequest, User } from '../../../../shared/api-types';
 import { get, qs } from '../api';
 import { Bars, ComboChart, Ring } from '../charts';
 import { addDays, km, navigate, pct, rupees, todayIst, useLoad } from '../lib';
@@ -21,6 +21,10 @@ export function Dashboard({ user }: { user: User }) {
   const month = useLoad<AnalyticsReport>(money ? `m${today}` : null, () => get(`/v1/staff/analytics${qs({ from: monthStart, to: today })}`));
   const year = useLoad<AnalyticsReport>(money ? `y${today}` : null, () => get(`/v1/staff/analytics${qs({ from: yearAgo, to: today, granularity: 'month' })}`));
   const services = useLoad<ServiceOverview>('svc', () => get('/v1/staff/services'));
+  // Refunds waiting for approval (D-037): a card at the top, which is also how phones reach the Refunds page.
+  const seesRefunds = user.role === 'ADMIN' || user.permissions.includes('payments:refund');
+  const refunds = useLoad<{ items: StaffRefundRequest[] }>(seesRefunds ? 'refunds-waiting' : null, () => get('/v1/staff/refund-requests?status=PENDING'));
+  const waiting = refunds.data?.items ?? [];
 
   const m = month.data;
   const f = m?.fleet;
@@ -36,6 +40,19 @@ export function Dashboard({ user }: { user: User }) {
           </h1>
         </div>
       </div>
+
+      {seesRefunds && (waiting.length > 0 || refunds.data) ? (
+        <button className={`refund-banner ${waiting.length ? 'is-waiting' : ''}`} onClick={() => navigate('/refunds')}>
+          <Undo2 size={20} />
+          <span className="grow text-left">
+            <span className="strong">{waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'refund is' : 'refunds are'} waiting for approval` : 'No refunds waiting'}</span>
+            <span className="muted small block">
+              {waiting.length ? `${rupees(waiting.reduce((n, r) => n + r.suggestedPaise, 0))} suggested in total${user.role === 'ADMIN' ? ' · you choose each amount' : ''}` : 'Refunds and decisions'}
+            </span>
+          </span>
+          <ArrowUpRight size={18} />
+        </button>
+      ) : null}
 
       {!money ? (
         <Card>

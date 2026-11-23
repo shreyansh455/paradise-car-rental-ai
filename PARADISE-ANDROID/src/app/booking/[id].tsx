@@ -281,6 +281,23 @@ export default function BookingDetail() {
         </Card>
       )}
 
+      {b.refundRequests?.length ? (
+        <Card style={{ gap: space.xs }}>
+          <Text variant="label" tone="secondary">
+            Refund
+          </Text>
+          {b.refundRequests.map((r) => (
+            <Text key={r.id} variant="small" tone={r.status === 'REJECTED' ? 'secondary' : undefined}>
+              {r.status === 'PENDING'
+                ? `${r.purpose === 'DEPOSIT' ? 'Deposit refund' : 'Refund'} under review. We will tell you as soon as it is approved.`
+                : r.status === 'APPROVED'
+                  ? `Approved: ${rupees(r.approvedPaise ?? 0)} back to your original payment method.${r.note ? ` ${r.note}` : ''}`
+                  : `No refund${r.note ? `: ${r.note}` : '.'}`}
+            </Text>
+          ))}
+        </Card>
+      ) : null}
+
       <Card style={{ gap: space.md }}>
         <Text variant="label" tone="secondary">
           Timeline
@@ -320,7 +337,7 @@ export default function BookingDetail() {
             <Text variant="title">Cancel {b.reference}?</Text>
             {b.cancellationPreview ? (
               <Card style={{ gap: space.xs, backgroundColor: c.surfaceSunken }}>
-                <KeyValue label="You get back" value={rupees(b.cancellationPreview.refundPaise)} strong tone="success" />
+                <KeyValue label="Refund by policy (after Paradise approves)" value={rupees(b.cancellationPreview.refundPaise)} strong tone="success" />
                 {b.cancellationPreview.chargedPaise > 0 ? <KeyValue label="Cancellation charge" value={rupees(b.cancellationPreview.chargedPaise)} /> : null}
                 <Divider />
                 <Text variant="caption" tone="secondary">
