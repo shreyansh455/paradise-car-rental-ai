@@ -51,6 +51,16 @@ const KEEP_CONTENT_STILL = `
 [data-beam="{id}"] > :not([data-beam-bloom]) { --beam-angle-{id}: 0deg; --beam-opacity-{id}: 0; }`;
 
 /**
+ * Phones and touch screens keep the travelling gold line but not its glow: the glow is a blurred copy of the card
+ * (blur + brightness + an animated hue filter) repainted on every frame, which made scrolling stutter on phones
+ * (T-70: home page, phone CPU, 12.5% of frames slow).
+ */
+const LIGHT_ON_PHONES = `
+@media (hover: none), (max-width: 760px) {
+  [data-beam="{id}"] [data-beam-bloom] { display: none !important; }
+}`;
+
+/**
  * Paradise's border beam (border-beam by Libraries.dev): a slow gold light travelling around a card's edge.
  * Used sparingly, on the one card per page that matters most.
  */
@@ -80,7 +90,7 @@ export function GoldBeam({
       brightness={brightness}
       glowSize={glowSize}
       hueRange={hueRange}
-      css={ALWAYS_MOVE + ON_SOLID_CARDS + KEEP_CONTENT_STILL}
+      css={ALWAYS_MOVE + ON_SOLID_CARDS + KEEP_CONTENT_STILL + LIGHT_ON_PHONES}
       active={hover ? hovered : (active ?? true)}
       onMouseEnter={(e) => {
         if (hover) setHovered(true);

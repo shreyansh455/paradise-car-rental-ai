@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUp, Mic, MicOff, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import type { AdminAssistantResponse } from '../../../../shared/api-types';
 import { post } from '../api';
+import { useBackToClose } from '../../shared/history';
 import { errorText, navigate } from '../lib';
 
 /**
@@ -406,10 +407,17 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
 
 export function AssistantLauncher({ unitId }: { unitId?: string }) {
   const [open, setOpen] = useState(false);
+  // Back closes the panel (instead of leaving the page); the phone top bar's assistant button opens it.
+  useBackToClose(open, () => setOpen(false));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const onOpen = () => setOpen(true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('paradise:admin-assistant', onOpen);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('paradise:admin-assistant', onOpen);
+    };
   }, []);
   return (
     <>

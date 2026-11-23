@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { Menu, X, User, Sparkles, ChevronRight, Activity, LogOut, Sun, Moon, Download } from 'lucide-react';
+import { User, Sparkles, LogOut, Sun, Moon, Download } from 'lucide-react';
 import { User as UserType } from '../types';
 import { useScrolledPast } from '../shared/motion';
 
@@ -14,7 +14,6 @@ interface NavbarProps {
 }
 
 const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnouncement, theme, toggleTheme }) => {
-  const [isOpen, setIsOpen] = useState(false);
   const scrolled = useScrolledPast(20);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
 
@@ -42,11 +41,9 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
   };
 
   const navbarTop = hasAnnouncement ? (scrolled ? 'top-14' : 'top-16') : (scrolled ? 'top-4' : 'top-6');
-  const menuTop = hasAnnouncement ? (scrolled ? 'top-32' : 'top-40') : (scrolled ? 'top-24' : 'top-28');
-
   // Dynamic Styles using Variables
   const bgClass = scrolled 
-    ? 'bg-[var(--bg-deep)]/95 backdrop-blur-xl' 
+    ? 'bg-[var(--bg-deep)]/95 md:backdrop-blur-xl' // 95% solid: on phones the blur behind it was pure cost while scrolling
     : 'bg-[var(--glass-bg)] backdrop-blur-lg';
 
   const borderClass = scrolled 
@@ -86,7 +83,7 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
         </div>
 
         <div className="hidden lg:flex items-center space-x-8">
-          {['HOME', 'FLEET', 'STUDIO'].map((link) => (
+          {['HOME', 'FLEET'].map((link) => (
             <button 
               key={link}
               onClick={() => onNavigate(link === 'STUDIO' ? 'creative' : link.toLowerCase() === 'home' ? 'home' : 'listings')} 
@@ -137,7 +134,8 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
               <button 
                 onClick={onLogout}
                 className="w-10 h-10 rounded-xl bg-rose-500/10 hover:bg-rose-500 hover:text-white text-rose-500 border border-rose-500/20 transition-all flex items-center justify-center shadow-lg"
-                title="Terminate Signal (Logout)"
+                title="Sign out"
+                aria-label="Sign out"
               >
                 <LogOut size={16} />
               </button>
@@ -152,86 +150,18 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
           )}
         </div>
 
-        <div className="lg:hidden flex items-center gap-4">
-           {installPrompt && (
-              <button 
-                onClick={handleInstallClick}
-                className="w-10 h-10 rounded-xl flex items-center justify-center border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 transition-all"
-                title="Install App"
-              >
-                <Download size={18} />
-              </button>
-           )}
-           <button 
+        {/* Phones and tablets: the tab bar at the bottom (AppTabBar) holds the menu, the assistant and the account; the
+            header keeps the name and a theme switch. */}
+        <div className="lg:hidden flex items-center">
+          <button
             onClick={toggleTheme}
-            className="w-10 h-10 rounded-xl flex items-center justify-center border border-[var(--glass-border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] transition-all"
+            className="w-11 h-11 rounded-xl flex items-center justify-center border border-[var(--glass-border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)] transition-all active:scale-90"
+            aria-label={theme === 'dark' ? 'Light mode' : 'Dark mode'}
           >
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button 
-            onClick={() => setIsOpen(!isOpen)} 
-            className="p-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--surface-elevated)] text-[var(--text-primary)] active:scale-90 transition-all"
-          >
-            {isOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
         </div>
       </div>
-      
-      {isOpen && (
-        <div 
-          className="fx-solid-on-film fixed inset-x-0 bg-[var(--bg-deep)]/95 backdrop-blur-3xl z-[60] p-8 flex flex-col space-y-6 lg:hidden border border-[var(--glass-border)] rounded-[2.5rem] mx-4 shadow-[0_30px_100px_rgba(0,0,0,0.2)] animate-in fade-in slide-in-from-top-4 duration-500"
-          style={{ top: menuTop }}
-        >
-          {['HOME', 'FLEET', 'STUDIO'].map((link) => (
-            <button 
-              key={link}
-              onClick={() => { 
-                onNavigate(link === 'STUDIO' ? 'creative' : link.toLowerCase() === 'home' ? 'home' : 'listings'); 
-                setIsOpen(false); 
-              }} 
-              className="text-2xl font-[900] text-[var(--text-primary)] text-left uppercase tracking-tighter hover:text-amber-500 transition-colors flex items-center justify-between group"
-            >
-              <span className="flex items-center">
-                {link === 'STUDIO' && <Sparkles size={18} className="mr-4 text-amber-500" />}
-                {link}
-              </span>
-              <ChevronRight size={24} className="text-[var(--text-secondary)] group-hover:text-amber-500 transition-colors" />
-            </button>
-          ))}
-          <div className="h-[1px] bg-[var(--text-secondary)]/10 w-full my-2"></div>
-          {installPrompt && (
-             <button 
-               onClick={handleInstallClick}
-               className="text-lg font-black text-emerald-500 text-left uppercase tracking-widest flex items-center gap-6"
-             >
-               <Download size={20} /> INSTALL APPLICATION
-             </button>
-          )}
-          {user ? (
-             <>
-               <button 
-                 onClick={() => { onNavigate(user.role === 'ADMIN' ? 'admin' : 'dashboard'); setIsOpen(false); }}
-                 className="text-lg font-black text-amber-500 text-left uppercase tracking-widest flex items-center gap-6"
-               >
-                 <User size={20} /> MISSION CONTROL
-               </button>
-               <button 
-                 onClick={() => { onLogout(); setIsOpen(false); }}
-                 className="text-lg font-black text-rose-500 text-left uppercase tracking-widest flex items-center gap-6"
-               >
-                 <LogOut size={20} /> TERMINATE SIGNAL
-               </button>
-             </>
-          ) : (
-            <button 
-              onClick={() => { onNavigate('login'); setIsOpen(false); }} 
-              className="w-full bg-[var(--text-primary)] text-[var(--bg-deep)] py-5 rounded-2xl font-[900] text-sm uppercase tracking-[0.4em] shadow-2xl"
-            >
-              SIGN IN
-            </button>
-          )}
-        </div>
-      )}
     </nav>
   );
 };

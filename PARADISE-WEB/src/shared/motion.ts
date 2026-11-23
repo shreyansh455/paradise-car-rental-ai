@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react';
  *     - the card spotlight: one passive pointermove listener for the document, throttled to one write per frame. The
  *       card under a fine pointer gets [data-hot] and --mx/--my (px inside the card); its ::after glow follows with a
  *       transform (composited, no repaint).
+ *   startScrollQuiet()      phones: [data-scrolling] on <html> while a finger scrolls (pauses the gold beams).
  *   useScrolledPast(px)     true once the page is scrolled more than px (a 1 px sentinel watched by an
  *                           IntersectionObserver: no scroll listener, no layout reads while scrolling).
  */
@@ -30,6 +31,28 @@ export function initMotion(spotlight: string) {
   started = true;
   startViewportWatch();
   startSpotlight(spotlight);
+  startScrollQuiet();
+}
+
+/**
+ * Phones and touch screens: while a finger is scrolling, <html> carries [data-scrolling] and the gold border beams
+ * pause (fx.css); they resume 180 ms after the page stops. The beam re-styles and repaints its card on every frame,
+ * which on a real phone cost scroll frames (T-70). One passive listener; the attribute changes twice per gesture.
+ */
+function startScrollQuiet() {
+  const touch = window.matchMedia('(hover: none), (max-width: 760px)');
+  let timer = 0;
+  const root = document.documentElement;
+  const onScroll = () => {
+    if (!touch.matches) return;
+    if (!timer) root.setAttribute('data-scrolling', '');
+    else window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      timer = 0;
+      root.removeAttribute('data-scrolling');
+    }, 180);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
 }
 
 function startViewportWatch() {

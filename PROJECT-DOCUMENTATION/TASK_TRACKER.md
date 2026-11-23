@@ -10,7 +10,7 @@
 | ⛔ Blocked | Needs something from outside the code (credentials, approval, data) |
 | ⬜ Not started | — |
 
-Last updated: 21 Nov 2026, session S-16.
+Last updated: 23 Nov 2026, session S-17.
 
 ## WEB: `PARADISE-WEB/`
 
@@ -26,6 +26,9 @@ Last updated: 21 Nov 2026, session S-16.
 | WEB-08 | Remove server-only packages (express, mongoose, socket.io, multer, jsonwebtoken, bcryptjs, `crypto`, `http`) from `PARADISE-WEB/package.json` | ⬜ | Left untouched during the move on purpose |
 | WEB-09 | Staff/admin web panel on the central API (`PARADISE-WEB/admin/`) | ✅ | Headless Chrome 38/38 (T-28), build and tsc clean. Voice not testable headless |
 | WEB-10 | Code-split the 698 kB bundle | ⬜ | Vite size warning |
+| WEB-11 | Smooth scrolling on phones (BUG-055) | ✅ | T-70: Pixel 94% → 95–97% smooth; desktop check 87.5% → 98–99% |
+| WEB-12 | Phone audit fixes for the website and admin panel: menu, Back button, overlaps, dead links, staff sign-in redirect (BUG-056, D-034) | ✅ | T-71: website e2e suites green; phone walk-through 12/12 |
+| WEB-13 | App-like website on phones and tablets: glass tab bar, sheets, page slides, sticky Book now, Slide to pay, admin sheets | ✅ | T-72: 6 suites green, slide-to-pay 41/41, tablets checked, Pixel checked |
 
 ## ANDROID: `PARADISE-ANDROID/`
 
@@ -117,6 +120,7 @@ Last updated: 21 Nov 2026, session S-16.
 
 | SEC-01 | Security audit and fixes (API, website, Android): BUG-039 to BUG-044 | ✅ | 22 Nov 2026, T-56 to T-58 (device check of the signed APK pending the phone unlock) |
 | SEC-02 | Production hardening on the VPS: separate admin host, `ADMIN_ORIGINS`, HTTPS, headers and CSP (`guides/web-security-headers.md`), APK with `APP_ENV=production` | ⬜ | Needs the VPS and the domain |
+| SEC-03 | Short owner and staff sessions: 12 h after sign-in; web admin signs out when the browser closes (BUG-058, D-035) | ✅ | T-74: API 135/135, live Chrome check |
 | DEPLOY-01 | Free test deployment on Render (API + PostgreSQL, `render.yaml`) so testers can use the app; APK built against the Render https address | 🟡 | Prepared and tested locally (T-64). Needs the owner's commit/push approval and a Render account |
 | GPS-01 | Live fleet tracking: backend GPS service, web admin Live page, Android admin Live tab, RBAC + audit, tracker linking, history/trips, map types, full-screen map (`guides/FLEET_TRACKING.md`) | 🟡 | Built and tested with labelled test data (T-66, T-67, T-68: API 135/135, web e2e 52/52, app map page 9/9, app jest 32/32). Android Live tab checked on the phone (T-69). Waiting for GPS-02 (real Pinpoint data) before ✅ |
 | GPS-02 | Connect the Pinpoint API (`pinpointProvider` in `backend/src/modules/tracking/providers.ts`), contract test, link real trackers, verify real fixes against the vendor's app | ⛔ | Waiting for the vendor's API documentation and credentials (owner requested them 22 Nov 2026) |

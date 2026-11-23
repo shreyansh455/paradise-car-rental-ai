@@ -193,3 +193,356 @@ img[data-fade][data-loaded] {
     animation: none;
   }
 }
+
+/* Phones: frosted glass with a 16 px blur instead of 40-64 px. The cost of a backdrop blur grows with its radius and it
+   is redone whenever what is behind it moves (the hero film, scrolling content); on a small screen the difference is
+   hard to see (T-70). */
+@media (max-width: 760px) {
+  .backdrop-blur-3xl,
+  .backdrop-blur-2xl {
+    --tw-backdrop-blur: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+  }
+}
+
+/* Phones (T-70, measured on a Pixel 4a 5G):
+   - Home's sections appear at once instead of fading and rising in mid-scroll: drawing a whole section for the first
+     time while it animates in caused the longest scroll stalls. Desktop keeps the fade (smooth there).
+   - The gold border beams pause while a finger is scrolling (motion.ts sets [data-scrolling]) and resume after. */
+@media (max-width: 760px) {
+  html .reveal-on-scroll {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+[data-scrolling] [data-beam],
+[data-scrolling] [data-beam]::before,
+[data-scrolling] [data-beam]::after {
+  animation-play-state: paused !important;
+}
+
+/* ================================================================ mobile kit (shared/mobile.tsx)
+   App-like pieces for phones and tablets, in the Android app's look: champagne gold on charcoal glass. Their own
+   colours (the website and the admin panel name their theme variables differently). */
+:root {
+  --mk-gold-1: #f3ddae;
+  --mk-gold-2: #c9a36a;
+  --mk-ink: #17120a;
+  --mk-surface: #141417;
+  --mk-surface-2: #1d1d21;
+  --mk-line: rgba(255, 255, 255, 0.1);
+  --mk-text: #f4f2ee;
+  --mk-text-2: rgba(244, 242, 238, 0.62);
+  --mk-glass: rgba(22, 22, 26, 0.62);
+  --mk-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+html[data-theme='light'] {
+  --mk-surface: #fbf9f5;
+  --mk-surface-2: #f1ede5;
+  --mk-line: rgba(30, 25, 15, 0.12);
+  --mk-text: #1c1a17;
+  --mk-text-2: rgba(28, 26, 23, 0.6);
+  --mk-glass: rgba(252, 250, 246, 0.72);
+}
+
+/* ---- slide to confirm */
+.slide-confirm {
+  position: relative;
+  height: 64px;
+  border-radius: 999px;
+  padding: 4px;
+  background: var(--mk-surface-2);
+  border: 1px solid var(--mk-line);
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.slide-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(201, 163, 106, 0.18), rgba(243, 221, 174, 0.35));
+  transform-origin: left;
+  transform: scaleX(calc(0.12 + var(--p, 0) * 0.88));
+  opacity: calc(0.35 + var(--p, 0) * 0.65);
+}
+.slide-label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-left: 56px;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  color: var(--mk-text);
+  opacity: calc(1 - var(--p, 0) * 1.2);
+  /* A light sweeps across the label, inviting the slide. */
+  background: linear-gradient(100deg, var(--mk-text-2) 40%, var(--mk-text) 50%, var(--mk-text-2) 60%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: mk-shine 2.4s linear infinite;
+}
+@keyframes mk-shine {
+  to {
+    background-position: -150% 0;
+  }
+}
+.slide-knob {
+  position: relative;
+  z-index: 1;
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  color: var(--mk-ink);
+  background: radial-gradient(circle at 35% 30%, var(--mk-gold-1), var(--mk-gold-2) 75%);
+  box-shadow: 0 8px 20px -8px rgba(201, 163, 106, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 0.5s var(--mk-spring);
+  cursor: grab;
+  touch-action: none;
+}
+.slide-knob.is-moving {
+  transition: none;
+  cursor: grabbing;
+}
+.slide-confirm.is-locked .slide-label {
+  animation: none;
+}
+.slide-confirm.is-locked:not(.is-done) {
+  opacity: 0.55;
+}
+.slide-confirm.is-done .slide-fill {
+  transform: none;
+  opacity: 1;
+  background: linear-gradient(90deg, rgba(95, 211, 140, 0.25), rgba(95, 211, 140, 0.45));
+}
+.slide-confirm.is-done .slide-knob {
+  background: radial-gradient(circle at 35% 30%, #a8f0c3, #3fb877 75%);
+}
+
+/* ---- bottom sheet */
+.bsheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.bsheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  animation: mk-fade 0.3s ease both;
+}
+.bsheet {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--mk-surface);
+  color: var(--mk-text);
+  border: 1px solid var(--mk-line);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -20px 60px -20px rgba(0, 0, 0, 0.6);
+  padding-bottom: env(safe-area-inset-bottom);
+  animation: mk-sheet-up 0.45s var(--mk-spring) both;
+  transition: transform 0.35s var(--mk-spring);
+}
+.bsheet-root.is-leaving .bsheet {
+  transform: translateY(105%) !important;
+  transition: transform 0.22s ease-in;
+}
+.bsheet-root.is-leaving .bsheet-backdrop {
+  opacity: 0;
+  transition: opacity 0.22s;
+}
+.bsheet-grab {
+  flex: none;
+  padding: 10px 20px 6px;
+  touch-action: none;
+  cursor: grab;
+}
+.bsheet-handle {
+  display: block;
+  width: 42px;
+  height: 5px;
+  border-radius: 3px;
+  margin: 0 auto 10px;
+  background: var(--mk-line);
+  background: color-mix(in srgb, var(--mk-text) 25%, transparent);
+}
+.bsheet-title {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.bsheet-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 20px 20px;
+}
+@media (min-width: 1024px) {
+  .bsheet-root {
+    align-items: center;
+  }
+  .bsheet {
+    border-radius: 28px;
+    border-bottom: 1px solid var(--mk-line);
+  }
+}
+@keyframes mk-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes mk-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- slide transitions between pages (phones and tablets): deeper pages come in from the right, Back from the left.
+   Fill mode backwards: a transform kept after the animation would trap the page's fixed elements (BUG-056). */
+@media (max-width: 1023px) {
+  .mk-page-forward {
+    animation: mk-in-right 0.42s var(--mk-spring) backwards;
+  }
+  .mk-page-back {
+    animation: mk-in-left 0.42s var(--mk-spring) backwards;
+  }
+  .mk-page-tab {
+    animation: mk-fade-up 0.32s ease-out backwards;
+  }
+}
+@keyframes mk-in-right {
+  from {
+    opacity: 0.4;
+    transform: translateX(36%);
+  }
+}
+@keyframes mk-in-left {
+  from {
+    opacity: 0.4;
+    transform: translateX(-30%);
+  }
+}
+@keyframes mk-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-page-forward,
+  .mk-page-back,
+  .mk-page-tab,
+  .bsheet {
+    animation-duration: 0.01s;
+  }
+  .slide-label {
+    animation: none;
+  }
+}
+
+/* ---- the website's floating glass tab bar (components/AppTabBar.tsx), phones and tablets */
+.mk-tabbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 24px));
+  z-index: 70;
+  display: flex;
+  padding: 6px;
+  border-radius: 26px;
+  background: var(--mk-glass);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid var(--mk-line);
+  box-shadow: 0 18px 40px -14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: mk-bar-in 0.5s var(--mk-spring) backwards;
+}
+@keyframes mk-bar-in {
+  from {
+    transform: translate(-50%, 120%);
+  }
+}
+.mk-tab-pill {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 6px;
+  width: calc((100% - 12px) / var(--n));
+  transform: translateX(calc(var(--i) * 100%));
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(243, 221, 174, 0.22), rgba(201, 163, 106, 0.14));
+  border: 1px solid rgba(217, 188, 134, 0.35);
+  transition: transform 0.55s var(--mk-spring);
+}
+.mk-tab {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--mk-text-2);
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.25s;
+}
+.mk-tab svg {
+  transition: transform 0.4s var(--mk-spring);
+}
+.mk-tab.is-on {
+  color: #d9b878;
+}
+html[data-theme='light'] .mk-tab.is-on {
+  color: #9a6c1f;
+}
+.mk-tab.is-on svg {
+  transform: translateY(-1px) scale(1.08);
+}
+.mk-tab:active svg {
+  transform: scale(0.84);
+}
+/* Room for the tab bar under the last content on pages that show it. */
+@media (max-width: 1023px) {
+  body.has-tabbar main,
+  body.has-tabbar footer {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+/* The car page's sticky price + Book now bar (phones, tablets). */
+.mk-cta {
+  background: var(--mk-glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.4);
+  animation: mk-cta-in 0.5s var(--mk-spring) backwards;
+}
+@keyframes mk-cta-in {
+  from {
+    transform: translateY(130%);
+  }
+}
+/* Desktop (1024 px and up) has the header links instead. Stated here: this sheet loads after Tailwind, so the bar's own
+   display: flex above would otherwise beat the lg:hidden class. */
+@media (min-width: 1024px) {
+  .mk-tabbar {
+    display: none;
+  }
+}

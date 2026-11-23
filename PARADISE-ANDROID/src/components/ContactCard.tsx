@@ -13,7 +13,7 @@ import { Text } from './Text';
  * the numbers call, the email opens mail, the address opens Google Maps, Instagram opens the profile.
  * (The website's Twitter and Facebook icons have no real address yet, so they are left out here.)
  */
-const PHONES = ['+91 85168 00098', '+91 90099 98534'];
+const PHONES = ['+91 85168 00098', '+91 90099 88534'];
 const EMAIL = 'mission@paradise.com';
 const ADDRESS = ['Shop 08, Shree Shyam Park', 'Junwani Road, Bhilai'];
 const MAPS_URL = 'https://maps.app.goo.gl/s85DP8FTGCAvYSxW6';

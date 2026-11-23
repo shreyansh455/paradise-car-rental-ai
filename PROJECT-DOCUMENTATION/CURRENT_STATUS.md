@@ -1,16 +1,16 @@
 # Current status
 
-> **Updated:** 22 Nov 2026, 22:45 IST, session S-17 (Live fleet tracking GPS-01: Live tab, map types, full-screen map, deep review on web and Android (T-68) and on-phone check (T-69, BUG-054 fixed); Mappls MAP-01 waits for a web token; Pinpoint GPS-02 waits for the vendor)
+> **Updated:** 23 Nov 2026, 12:00 IST, session S-17 (website: smooth scrolling, phone fixes and the app-like phone and tablet layout, WEB-11 to WEB-13; short owner and staff sessions, SEC-03 / D-035; disk-full outage and Android SDK reinstall, BUG-057)
 
 ## Right now
 
 | | |
 |---|---|
-| **Active project** | **WEB + ANDROID + BACKEND:** Live fleet tracking GPS-01 (test data until Pinpoint): Live tab, map types, full-screen map, deep review fixes BUG-049 to BUG-053 |
-| **Last modification** | Live page on web (`Tracking.tsx`, `admin.css`) and Android (`LiveFleet.tsx`, `FleetMapView.tsx`, `map-src/`). Commits `d1218ef`, `bbf9a89`, `dbc0d34` are pushed; **the Live tab, map types and review fixes are not committed yet** |
-| **Tests** | T-68/T-69: website e2e 52/52 · Android map page 9/9 · app tsc, lint, jest 32/32 · Live tab checked on the phone (Pixel 4a 5G) · API 135/135 (T-66) |
-| **Next task** | Commit and push this round (needs the owner's OK). Then MAP-01 (Mappls) once the web token is in `backend/.env`; GPS-02 when the Pinpoint API arrives |
-| **Waiting on the owner** | Commit approval · turn Wireless debugging on · Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
+| **Active project** | **WEB + BACKEND:** app-like website on phones and tablets (WEB-11 to WEB-13) and short owner and staff sessions (SEC-03) |
+| **Last modification** | Website mobile kit (`AppTabBar.tsx`, `shared/mobile.tsx`, `shared/history.ts`, `fx.css`), admin sheets and tab pill, staff session lifetime (`backend/src/config.ts`, `sessions.ts`, `routes.ts`). Committed in the S-17 commit after `14bf539` |
+| **Tests** | T-70 to T-74: API 135/135 · website e2e suites green (unified-signin 11/11, signin 20/20, signin-phone 2/2, otp-code 10/10, customer-booking 41/41, live-tracking 52/52) · phone walk-through 12/12 · slide-to-pay 41/41 |
+| **Next task** | Rebuild the Android APK (contact number +91 90099 88534); the essential SDK parts are installed again (BUG-057). Then MAP-01 once the Mappls web token is in `backend/.env`; GPS-02 when the Pinpoint API arrives |
+| **Waiting on the owner** | Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
 
 **Earlier status (21 Nov):** the secure admin system, fleet finance, the web admin panel and the admin assistant (D-023); walk-in booking ADMIN-09 (T-38). The Super Admin `owner@paradise.local` has a simple development password (told to the owner directly) that **must be replaced before launch**.
 

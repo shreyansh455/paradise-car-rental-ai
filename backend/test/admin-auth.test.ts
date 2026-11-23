@@ -146,13 +146,20 @@ describe('Super Admin setup command', () => {
     assert.equal((await h.db.pool.query(`SELECT failed_logins FROM users WHERE email = $1`, [email])).rows[0].failed_logins, 0);
   });
 
-  test('staff sessions are short: refresh tokens slide for 24 h and end 7 days after sign-in', async () => {
+  test('staff sessions are short: they end 12 h after the password sign-in, even while in use (D-035)', async () => {
     const login = await staffLogin(email, newPassword);
     const hours = (Date.parse(login.body.tokens.refreshExpiresAt) - Date.now()) / 3_600_000;
-    assert.ok(hours > 23 && hours <= 24, `staff refresh lifetime ${hours} h`);
-    // Pretend this sign-in happened 8 days ago: the next refresh is refused.
+    assert.ok(hours > 11.9 && hours <= 12, `staff refresh lifetime ${hours} h`);
+    // In use 11 h after sign-in: the refresh still works, but cannot reach past the 12 h mark.
+    const inUse = await staffLogin(email, newPassword);
+    await h.db.pool.query(`UPDATE sessions SET created_at = now() - interval '11 hours' WHERE refresh_token_hash = encode(sha256($1::bytea), 'hex')`, [inUse.body.tokens.refreshToken]);
+    const stillOk = await api.post('/v1/auth/refresh', { refreshToken: inUse.body.tokens.refreshToken });
+    assert.equal(stillOk.status, 200);
+    const left = (Date.parse(stillOk.body.tokens.refreshExpiresAt) - Date.now()) / 3_600_000;
+    assert.ok(left > 0.9 && left <= 1, `capped at 12 h after sign-in, ${left} h left`);
+    // Pretend this sign-in happened 13 hours ago: the next refresh is refused.
     const fresh = await staffLogin(email, newPassword);
-    await h.db.pool.query(`UPDATE sessions SET created_at = now() - interval '8 days' WHERE user_id = (SELECT id FROM users WHERE email = $1)`, [email]);
+    await h.db.pool.query(`UPDATE sessions SET created_at = now() - interval '13 hours' WHERE user_id = (SELECT id FROM users WHERE email = $1)`, [email]);
     const refreshed = await api.post('/v1/auth/refresh', { refreshToken: fresh.body.tokens.refreshToken });
     assert.equal(refreshed.status, 401);
     const customer = await helpers.otpLogin(h);
@@ -172,11 +179,19 @@ describe('Super Admin setup command', () => {
     assert.equal(body.tokens.refreshToken, undefined, 'the refresh token never reaches page scripts');
     const cookie = res.headers.get('set-cookie')!;
     assert.match(cookie, /^paradise_admin_rt=[^;]+; Path=\/v1\/auth; HttpOnly; SameSite=Strict/);
+    assert.doesNotMatch(cookie, /Max-Age|Expires/i, 'the admin cookie ends when the browser closes (D-035)');
     const pair = cookie.split(';')[0]!;
     const asAdmin = await fetch(`${h.base}/v1/auth/refresh`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paradise-client': 'web-admin', cookie: pair }, body: '{}' });
     assert.equal(asAdmin.status, 200);
     const asSite = await fetch(`${h.base}/v1/auth/refresh`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paradise-client': 'web', cookie: pair }, body: '{}' });
     assert.equal(asSite.status, 401, 'the customer website does not pick up the admin cookie');
+    // Signing out clears the cookie and ends the session: the same cookie no longer opens the panel.
+    const next = (asAdmin.headers.get('set-cookie') ?? '').split(';')[0]!;
+    const out = await fetch(`${h.base}/v1/auth/logout`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paradise-client': 'web-admin', cookie: next }, body: '{}' });
+    assert.equal(out.status, 204);
+    assert.match(out.headers.get('set-cookie') ?? '', /^paradise_admin_rt=; .*Max-Age=0/);
+    const after = await fetch(`${h.base}/v1/auth/refresh`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-paradise-client': 'web-admin', cookie: next }, body: '{}' });
+    assert.equal(after.status, 401);
   });
 
   test('list shows staff accounts without any secret', async () => {

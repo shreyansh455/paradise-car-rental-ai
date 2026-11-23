@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Car, Check, Loader2, X } from 'lucide-react';
 import type { FleetUnit } from '../../../shared/api-types';
 import { km, type Tone } from './lib';
@@ -38,6 +39,30 @@ export const Select = (p: SelectHTMLAttributes<HTMLSelectElement>) => <select cl
 export const TextArea = (p: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea className="input" rows={3} {...p} />;
 
 export function Modal({ open, onClose, title, subtitle, children, wide }: { open: boolean; onClose: () => void; title: string; subtitle?: string; children: ReactNode; wide?: boolean }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  const start = useRef<{ y: number; t: number } | null>(null);
+  const [dy, setDy] = useState(0);
+  useEffect(() => setDy(0), [open]);
+  const sheetMode = () => window.matchMedia('(max-width: 760px)').matches;
+  const grab = {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (!sheetMode() || (e.target as HTMLElement).closest('button, a, input')) return;
+      start.current = { y: e.clientY, t: performance.now() };
+      (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (start.current) setDy(Math.max(0, e.clientY - start.current.y));
+    },
+    onPointerUp: (e: React.PointerEvent) => {
+      const s = start.current;
+      start.current = null;
+      if (!s) return;
+      const moved = e.clientY - s.y;
+      const speed = moved / Math.max(1, performance.now() - s.t);
+      if (moved > (sheet.current?.clientHeight ?? 500) * 0.25 || speed > 0.7) onClose();
+      else setDy(0);
+    },
+  };
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -49,11 +74,16 @@ export function Modal({ open, onClose, title, subtitle, children, wide }: { open
     };
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // Rendered at the top of the page: inside a page it sat under the phone tab bar and moved with the page (BUG-056).
+  return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-label={title}>
       <div className="modal-backdrop" onClick={onClose} />
-      <div className={`modal glass ${wide ? 'modal-wide' : ''}`}>
-        <div className="modal-head">
+      <div className={`modal glass ${wide ? 'modal-wide' : ''}`} ref={sheet} style={dy ? { transform: `translateY(${dy}px)`, transition: 'none' } : undefined}>
+        {/* Phones: a bottom sheet; drag the handle or the title down to close. */}
+        <div className="modal-grab" {...grab} aria-hidden>
+          <span />
+        </div>
+        <div className="modal-head" {...grab}>
           <div>
             <h2>{title}</h2>
             {subtitle ? <p className="muted">{subtitle}</p> : null}
@@ -64,7 +94,8 @@ export function Modal({ open, onClose, title, subtitle, children, wide }: { open
         </div>
         <div className="modal-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

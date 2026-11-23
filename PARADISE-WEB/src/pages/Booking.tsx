@@ -417,13 +417,13 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
   ) : null;
 
   return (
-    <div className="min-h-screen bg-transparent pt-32 md:pt-40 pb-32 px-4 md:px-6">
+    <div className="min-h-screen bg-transparent pt-[max(1rem,env(safe-area-inset-top))] lg:pt-40 pb-32 px-4 md:px-6">
       <div className="max-w-7xl mx-auto">
         <button
           onClick={onCancel}
-          className="flex items-center text-[var(--text-secondary)] font-bold hover:text-amber-400 transition-colors mb-8 md:mb-12 ml-2 p-2 rounded-lg hover:bg-[var(--surface-elevated)]"
+          className="min-h-[44px] flex items-center text-[var(--text-secondary)] font-bold hover:text-amber-400 transition-colors mb-6 md:mb-12 ml-2 p-2 rounded-lg hover:bg-[var(--surface-elevated)]"
         >
-          <ArrowLeft className="mr-3" size={24} /> <span className="text-sm uppercase tracking-widest font-black">Back to Unit</span>
+          <ArrowLeft className="mr-3" size={24} /> <span className="text-sm uppercase tracking-widest font-black">Back to the car</span>
         </button>
 
         <div className="mb-12 md:mb-16 max-w-4xl mx-auto glass-card px-5 py-6 md:px-10 md:py-8 rounded-[1.5rem] md:rounded-[2rem] border border-[var(--glass-border)] bg-[var(--surface-elevated)]">

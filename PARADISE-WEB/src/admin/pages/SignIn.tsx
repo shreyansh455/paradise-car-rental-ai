@@ -18,7 +18,19 @@ function Brand() {
 }
 
 export function SignIn({ notice }: { notice?: string }) {
-  const [id, setId] = useState('');
+  // Sent here from the website's sign-in with the ID already typed (#signin?id=…): fill it in, then tidy the address.
+  const [id, setId] = useState(() => {
+    const m = /[?&]id=([^&]+)/.exec(window.location.hash);
+    if (!m) return '';
+    history.replaceState(null, '', window.location.pathname + '#/');
+    try {
+      return decodeURIComponent(m[1] ?? '');
+    } catch {
+      return '';
+    }
+  });
+  // With the ID filled in, the cursor starts in the password box.
+  const [prefilled] = useState(() => id !== '');
   const [pw, setPw] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,11 +71,11 @@ export function SignIn({ notice }: { notice?: string }) {
         </div>
         {notice ? <div className="note note-info">{notice}</div> : null}
         <Field label="Staff ID" hint="Your work email or mobile number">
-          <Input value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" autoFocus inputMode="email" placeholder="name@paradise…" aria-label="Staff ID" />
+          <Input value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" autoFocus={!prefilled} inputMode="email" placeholder="name@paradise…" aria-label="Staff ID" />
         </Field>
         <Field label="Password">
           <div className="input-wrap">
-            <Input type={show ? 'text' : 'password'} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" aria-label="Password" />
+            <Input type={show ? 'text' : 'password'} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" autoFocus={prefilled} aria-label="Password" />
             <button type="button" className="icon-btn input-icon" onClick={() => setShow((s) => !s)} aria-label={show ? 'Hide password' : 'Show password'}>
               {show ? <EyeOff size={17} /> : <Eye size={17} />}
             </button>

@@ -70,7 +70,7 @@ const PrimaryButton: React.FC<{ busy?: boolean; disabled?: boolean; children: Re
 );
 
 const LinkButton: React.FC<{ onClick: () => void; children: React.ReactNode }> = ({ onClick, children }) => (
-  <button type="button" onClick={onClick} className="text-[14px] font-semibold text-amber-500 hover:text-amber-400 transition-colors">
+  <button type="button" onClick={onClick} className="min-h-[44px] px-1 text-[14px] font-semibold text-amber-500 hover:text-amber-400 transition-colors">
     {children}
   </button>
 );
@@ -134,7 +134,8 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
   // Owner / staff sign in on the admin panel's own page (its own origin in production, see ADMIN_ORIGINS in the API):
   // the customer site never handles a staff session, so nothing running here can obtain one.
   const ADMIN_URL = (import.meta.env.VITE_ADMIN_URL as string | undefined) || '/admin/';
-  const openStaff = () => window.location.assign(ADMIN_URL);
+  // `id` (what the person typed) rides in the URL fragment, which is never sent to a server; the admin sign-in fills it in.
+  const openStaff = (id?: string) => window.location.assign(id ? `${ADMIN_URL}#signin?id=${encodeURIComponent(id)}` : ADMIN_URL);
   const holdProps = {
     onPointerDown: () => {
       hold.current.fired = false;
@@ -171,8 +172,11 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
       await fn();
     } catch (e) {
       // An owner or staff account tried a customer sign-in: move to staff sign-in with the same ID.
+      // They go straight there with their ID filled in (they used to get an error and had to find the link).
       if (e instanceof ApiError && e.code === 'USE_STAFF_SIGN_IN') {
-        setError('This is an owner or staff account. Use “Owner or staff? Sign in here” below to open the admin panel sign-in.');
+        setNotice('This is an owner or staff account. Opening the staff sign-in…');
+        const id = (email || phone).trim();
+        window.setTimeout(() => openStaff(id || undefined), 900);
         return;
       }
       setError(message(e));
@@ -480,7 +484,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, onNavigate }) => {
               )}
 
               <div className="flex items-center justify-center gap-2 pt-1 text-[14px] text-[var(--text-secondary)]">
-                Owner or staff? <LinkButton onClick={openStaff}>Sign in here</LinkButton>
+                Owner or staff? <LinkButton onClick={() => openStaff()}>Sign in here</LinkButton>
               </div>
             </>
           )}

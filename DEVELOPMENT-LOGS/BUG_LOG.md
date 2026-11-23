@@ -352,3 +352,79 @@ No new dependency and no native rebuild.
   - the picker opens from the top when it would not fit above the buttons;
   - the car icon shows under every thumbnail until the photo loads.
 - **Test:** T-69.
+
+## BUG-055 · WEB (Medium) · Website home page stuttered while scrolling on phones · 🟡 Improved 22 Nov 2026
+- **Seen:** the owner, on the phone (http://192.168.29.78:3000/): "scroll karo to jitters hai, frame lag".
+- **Measured (T-70):** headless Chrome at phone size with the CPU slowed 4×: 12.5% slow frames, a worst stall of 467 ms, 4.3 s of style recalculation (one per frame). On the real Pixel 4a 5G: 94% smooth, 26 slow frames, worst 116 ms.
+- **Causes, found by switching things off one at a time on the phone:**
+  1. The search card's gold border beam ran for the whole visit: its section was not marked to pause off screen. Its glow layer, a blurred copy of the card with an animated hue filter, was repainted on every frame.
+  2. Whole Home sections faded and rose in mid-scroll (`.reveal-on-scroll`), so each was drawn for the first time while animating.
+  3. Smaller: 64 px backdrop blurs on phones; the navbar's blur after scrolling, behind a 95%-solid background.
+  - Not causes (measured): the background video, the noise overlay, shadows, the navbar transition, the small pulse loops.
+- **Fix:**
+  - the search section pauses off screen (`data-pause-offscreen`);
+  - phones and touch screens: no beam glow (the gold line stays), and the beam pauses while a finger scrolls (`startScrollQuiet` in `motion.ts`);
+  - phones: sections appear at once, 16 px glass blurs, and no navbar blur once scrolled.
+  - Desktop is unchanged; it measured smooth.
+- **Result (T-70):**
+  - desktop test at phone size: 87.5% → 98–99% smooth, worst stall 467 → 67 ms;
+  - real phone: 94% → 95–97% smooth, worst frame (after the first run) 116 → 50–66 ms.
+  - The rest are mostly single dropped frames on this 2020 mid-range phone (glass panels over a playing video).
+
+## BUG-056 · WEB (High) · Phone problems on the website and admin panel: menu could not be closed, Back left the site, overlaps · ✅ Fixed 23 Nov 2026
+- **Seen:** the owner, on the phone ("upar three dots pe click karo to vo vapas nahi hota, bahut saari chizen overlap kar rahi hai"). Audit T-71: phone-sized headless Chrome, signed out, as a temporary STAFF account and as a temporary ADMIN account, every page; then checked on the Pixel.
+- **Website:**
+  1. **The menu could not be closed:**
+     - its panel sat inside the navbar, whose transform made it the panel's frame, so the panel covered the navbar and its own ✕;
+     - `top` was given a class name (`top-40`) as a CSS value;
+     - a tap outside and Back did nothing; the first items were off the top of the screen.
+  2. **Back left the site** (pages had no history entries) and went to about:blank.
+  3. **The chat panel** was a fixed 450×650 px box, wider than the phone.
+  4. **The floating chat button covered car names, prices and Book now.**
+  5. **Footer:** 7 of 8 links did nothing, Twitter/Facebook pointed to `#`, an email address that is not the business's (MISSION@PARADISE.COM), and links 20 px tall.
+  6. **Staff or admin signing in on the website** got an error and had to find a small link.
+  7. **Odd wording:** "MISSION CONTROL", "TERMINATE SIGNAL", "Search unit…", "Neural Gateway Sync…", "System identification", "ready for your deployment".
+- **Admin panel:**
+  1. Staff saw an **Analytics tab** they could not open ("Admins only").
+  2. The **floating assistant orb** covered list rows, totals and buttons on every page, including the Assistant page.
+  3. **Pop-ups** (the booking detail) sat under the tab bar and moved with the page. `.main` kept its entrance transform (`animation-fill-mode: both`), which made it the frame for every fixed element inside it.
+  4. **Service list on phones:** the Record button squeezed the car name onto three lines; "Service" and "40,000 km overdue" ran together.
+  5. **Small targets:** close buttons 31–36 px, back and text links about 20 px.
+  6. **Sign out** had no confirmation, right next to the theme button.
+- **Fix:**
+  - Website: the menu is rendered outside the navbar, under it, with a backdrop. It closes on ✕, an outside tap, Esc and Back (`useBackToClose` in the new `src/shared/history.ts`); its labels are plain (Home, Cars, Sign in, My bookings / Admin panel, Sign out).
+  - Website: every page change is a history entry (`App.tsx`), so Back moves between pages and stays on the site.
+  - Website: the chat opens from the header on phones, fills the screen, and Back closes it. The floating chat button is hidden on phones (shown on desktop and on pages without the header).
+  - Website: the footer is rebuilt with only working items: tap-to-call numbers, Instagram, address with directions, All cars, Search, Sign in; 44 px rows.
+  - Website: staff/admin signing in on the website go straight to the staff sign-in with their ID filled in (URL fragment, never sent to a server) and the cursor in the password box.
+  - Admin: tabs follow permissions (Analytics needs `reports:view`); the assistant opens from a top-bar button on phones and the floating orb is hidden there; Back closes the assistant; Modal renders in a portal and `.main` uses `animation-fill-mode: backwards`; 44 px controls on phones; service rows wrap; sign out asks first.
+- **Open questions for the owner (not changed):**
+  - the Home "Referral" section advertises rewards, but no referral programme exists (Dashboard says "coming soon");
+  - the car page claims "Security rating LEVEL 5 · Fully insured & verified";
+  - the second phone number is 90099 88534 on Home and 90099 98534 in the footer;
+  - should "Studio" (an AI image page) be in the customer menu?
+- **Test:** T-71.
+
+## BUG-057 · "Couldn't connect to Paradise" in the app (environment, not code) · 23 Nov 2026, 11:25 IST · ✅ Fixed
+- **Seen by:** the owner, in the Android app on the phone.
+- **Cause 1:** the Mac's disk was full (2.9 GB free). At 08:57 IST PostgreSQL panicked ("No space left on device"), could not recover, and shut down; the API then crashed on its next database call (ECONNREFUSED 5432).
+- **Cause 2:** CleanMyMac X **Space Lens** removed `~/Library/Android` at 11:20:04 IST (shown in CleanMyMac's own log). That folder was the whole Android SDK, including adb, so the phone's `adb reverse tcp:4000` link to the API was gone.
+- **Fix:**
+  - Freed about 4.5 GB of this session's own test leftovers (temporary Chrome profiles and screenshots in the Claude scratchpad; the test scripts were kept). Disk is now 21 GB free.
+  - `brew services start postgresql@17`: it recovered cleanly from its log ("redo done", ready); the API was restarted (GPS test data on).
+  - Owner chose "Download only adb": Google's platform-tools (37.0.3, signed by Google, team EQHXZ8M8AV) installed into `~/Library/Android/sdk/platform-tools`; phone reconnected over wireless debugging (new port 38767) and `adb reverse tcp:4000` restored.
+- **Still open:** the rest of the SDK (build-tools, platforms, NDK) is gone. It must be reinstalled before the next APK build. Keep `~/Library/Android` out of CleanMyMac clean-ups.
+- **Test:** T-73.
+
+
+## BUG-058 · Admin panel opened without asking for the ID and password · 23 Nov 2026, 11:50 IST · ✅ Fixed (by decision D-035)
+- **Seen by:** the owner: "owner and staff sign in go straight to the admin panel; it asks for no ID or password".
+- **Cause:** not a broken sign-out. Staff sessions slid for 24 h without use (up to 7 days), and the browser kept the cookie across restarts. The database showed the owner signed in on several browsers last night. One of them, idle since 00:30, was reopened at 11:33 and let straight in.
+- **Checked first:** in a clean Chrome profile the panel asked for the password before sign-in, after sign-out, after a reload and when coming back from the website.
+- **Fix (D-035):**
+  - Owner and staff sessions now end 12 h after the password sign-in (`backend/src/config.ts`, `sessions.ts`).
+  - The web admin's refresh cookie is session-only (no Max-Age), so it ends when the browser closes (`backend/src/modules/auth/routes.ts`).
+  - Sign-out still sends Max-Age=0.
+  - All 7 open owner sessions were revoked at the owner's request.
+  - 7 leftover sessions of my disabled `E2E Approver` test accounts were also revoked.
+- **Test:** T-74.

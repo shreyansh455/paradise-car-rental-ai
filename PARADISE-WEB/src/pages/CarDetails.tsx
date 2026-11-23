@@ -22,16 +22,17 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
   const [photo, setPhoto] = useState(0);
 
   // Dynamic Sub-header positioning
-  const subHeaderTop = scrolled ? 'top-28 md:top-24' : 'top-32 md:top-36';
+  // Phones and tablets: the top bar of the page (the site header is hidden on deeper pages there).
+  const subHeaderTop = scrolled ? 'top-0 lg:top-24' : 'top-0 lg:top-36';
 
   return (
     <div className="min-h-screen bg-transparent pb-32">
       {/* Sticky Sub-header */}
-      <div className={`fx-solid-on-film backdrop-blur-xl bg-[var(--bg-deep)]/90 border-b border-[var(--glass-border)] py-5 md:py-6 fixed ${subHeaderTop} left-0 right-0 z-40 transition-all duration-500 shadow-lg`}>
+      <div className={`fx-solid-on-film backdrop-blur-xl bg-[var(--bg-deep)]/90 border-b border-[var(--glass-border)] pb-4 pt-[max(1rem,env(safe-area-inset-top))] lg:py-6 fixed ${subHeaderTop} left-0 right-0 z-40 transition-all duration-500 shadow-lg`}>
         <div className="max-w-7xl mx-auto px-6 flex justify-between items-center">
           <button 
             onClick={onBack}
-            className="flex items-center text-[var(--text-secondary)] font-black text-xs md:text-sm uppercase tracking-[0.3em] hover:text-amber-500 transition-all group"
+            className="min-h-[44px] flex items-center text-[var(--text-secondary)] font-black text-xs md:text-sm uppercase tracking-[0.3em] hover:text-amber-500 transition-all group"
           >
             <ArrowLeft className="mr-3 group-hover:-translate-x-1 transition-transform" size={20} /> BACK
           </button>
@@ -43,7 +44,7 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-6 pt-56 md:pt-64">
+      <div className="max-w-7xl mx-auto px-6 pt-28 lg:pt-64">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-16">
           
           {/* Visual Showcase */}
@@ -80,12 +81,12 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
 
             <div data-reveal className="grid grid-cols-1 sm:grid-cols-2 gap-8">
               <div className="glass-card fx-card p-10 rounded-[2.5rem] border border-[var(--glass-border)] bg-[var(--surface-elevated)]">
-                <h4 className="text-xs font-black text-amber-500 uppercase tracking-[0.4em] mb-6">Security Rating</h4>
+                <h4 className="text-xs font-black text-amber-500 uppercase tracking-[0.4em] mb-6">Insurance</h4>
                 <div className="flex items-center gap-5">
                   <ShieldCheck size={40} className="text-emerald-500" />
                   <div>
-                    <p className="text-3xl font-black text-[var(--text-primary)]">LEVEL 5</p>
-                    <p className="text-[10px] text-[var(--text-secondary)] font-bold uppercase tracking-widest mt-1">Fully Insured & Verified</p>
+                    <p className="text-3xl font-black text-[var(--text-primary)]">Fully insured</p>
+                    <p className="text-[10px] text-[var(--text-secondary)] font-bold uppercase tracking-widest mt-1">Every car is covered</p>
                   </div>
                 </div>
               </div>
@@ -107,19 +108,19 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
             <div>
               <div className="flex items-center gap-3 mb-6">
                 <Sparkles size={20} className="text-cyan-400" />
-                <span className="text-xs font-black text-cyan-400 uppercase tracking-[0.5em]">System Identification</span>
+                <span className="text-xs font-black text-cyan-400 uppercase tracking-[0.5em]">Self-drive</span>
               </div>
               <h1 className="text-5xl md:text-7xl font-heading text-[var(--text-primary)] tracking-tighter leading-none mb-6 uppercase drop-shadow-lg">{car.name}</h1>
               <p className="text-xs font-black text-amber-500 uppercase tracking-[0.4em] mb-4">{car.brand}</p>
               <p className="text-[var(--text-secondary)] font-medium text-lg md:text-xl leading-relaxed mb-10">
-                {car.description || 'The pinnacle of engineering for Chhattisgarh roads. A masterclass in comfort and performance, ready for your deployment.'}
+                {car.description || 'The pinnacle of engineering for Chhattisgarh roads. A masterclass in comfort and performance, ready for your trip.'}
               </p>
             </div>
 
             <div className="h-px w-full bg-[var(--glass-border)]"></div>
 
             <div className="space-y-8">
-              <h3 className="text-xs font-black text-[var(--text-tertiary)] uppercase tracking-[0.4em]">Unit Specifications</h3>
+              <h3 className="text-xs font-black text-[var(--text-tertiary)] uppercase tracking-[0.4em]">Specifications</h3>
               <div data-reveal className="grid grid-cols-2 gap-5">
                 {[
                   { icon: <Users size={22} />, label: 'Seating Capacity', val: `${car.seats} Person` },
@@ -153,10 +154,10 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
 
             <div className="pt-12 border-t border-[var(--glass-border)] flex flex-col sm:flex-row items-center justify-between gap-10">
               <div>
-                <p className="text-[10px] font-black text-[var(--text-tertiary)] uppercase tracking-[0.4em] mb-2">Operational Cost</p>
+                <p className="text-[10px] font-black text-[var(--text-tertiary)] uppercase tracking-[0.4em] mb-2">Price</p>
                 <div className="flex items-baseline gap-2">
                    <span className="text-5xl font-black text-[var(--text-primary)]">{rupees(car.basePricePaise)}</span>
-                   <span className="text-sm font-black text-[var(--text-secondary)] tracking-widest">/ 24H</span>
+                   <span className="text-sm font-black text-[var(--text-secondary)] tracking-widest">/ day</span>
                 </div>
                 <p className="text-[10px] font-bold text-[var(--text-tertiary)] uppercase tracking-widest mt-2">Base rate · your exact price is shown for your dates</p>
               </div>
@@ -164,12 +165,26 @@ const CarDetails: React.FC<CarDetailsProps> = ({ car, pickupCity, onBack, onBook
                 onClick={onBook}
                 className="neon-btn w-full sm:w-auto px-16 py-6 !rounded-[2rem] text-xs shadow-[0_20px_50px_rgba(139,92,246,0.3)]"
               >
-                BOOK THIS UNIT
+                BOOK THIS CAR
               </button>
             </div>
           </div>
 
         </div>
+      </div>
+
+      {/* Phones and tablets: the price and Book now stay under the thumb while scrolling, as in the app. */}
+      <div className="lg:hidden fixed left-3 right-3 z-[60] bottom-[calc(10px+env(safe-area-inset-bottom))] flex items-center gap-4 rounded-[1.6rem] border border-[var(--glass-border)] px-5 py-3 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.6)] mk-cta">
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-1">
+            <span className="text-xl font-black text-[var(--text-primary)]">{rupees(car.basePricePaise)}</span>
+            <span className="text-xs font-bold text-[var(--text-secondary)]">/ day</span>
+          </div>
+          <p className="text-[10px] font-bold text-[var(--text-tertiary)] truncate">Exact price for your dates next</p>
+        </div>
+        <button type="button" onClick={onBook} className="ml-auto shrink-0 h-12 px-6 rounded-2xl font-black text-sm text-stone-900 bg-gradient-to-br from-[#f3ddae] to-[#c9a36a] active:scale-95 transition-transform">
+          Book now
+        </button>
       </div>
     </div>
   );

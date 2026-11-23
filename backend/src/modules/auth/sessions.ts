@@ -27,12 +27,12 @@ async function signAccessToken(userId: string, sessionId: string): Promise<strin
 
 /**
  * How long a refresh token lives. Customers: REFRESH_TOKEN_TTL_DAYS. Staff and admins: a sliding idle window of
- * STAFF_SESSION_IDLE_HOURS, never beyond STAFF_SESSION_MAX_DAYS after the original sign-in.
+ * STAFF_SESSION_IDLE_HOURS, never beyond STAFF_SESSION_MAX_HOURS after the original sign-in.
  */
 function refreshExpiry(isStaff: boolean, familyStartedAt: Date): Date {
   if (!isStaff) return new Date(Date.now() + config.REFRESH_TOKEN_TTL_DAYS * 86_400_000);
   const idle = Date.now() + config.STAFF_SESSION_IDLE_HOURS * 3_600_000;
-  const hardStop = familyStartedAt.getTime() + config.STAFF_SESSION_MAX_DAYS * 86_400_000;
+  const hardStop = familyStartedAt.getTime() + config.STAFF_SESSION_MAX_HOURS * 3_600_000;
   return new Date(Math.min(idle, hardStop));
 }
 

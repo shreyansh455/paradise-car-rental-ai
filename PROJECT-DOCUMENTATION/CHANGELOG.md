@@ -2,6 +2,63 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-23 · S-17 (late morning): shorter owner and staff sessions
+
+### Changed
+- Owner and staff sessions now end 12 hours after the password sign-in. They used to last 24 hours without use, up to 7 days.
+- The web admin's sign-in cookie ends when the browser is closed, so the next visit asks for the ID and password (D-035, BUG-058).
+
+### Fixed
+- The server was down because the disk was full; Android tools removed by CleanMyMac were reinstalled (only the parts the build needs) (BUG-057).
+
+## 2026-11-23 · S-17 (evening): the website feels like the app on phones and tablets
+
+### Added
+- **Customer site:**
+  - a floating glass tab bar with a sliding gold pill (Home · Cars · Trips · Ask · Account), with an account sheet;
+  - pages slide in and out like the app;
+  - deeper pages have their own top bar with Back;
+  - the car page has a sticky price and Book now bar;
+  - filters in a bottom sheet you drag down to close;
+  - Slide to pay on touch screens.
+- **Admin panel on phones:** a glass tab bar with the sliding pill; pop-ups are bottom sheets you drag down to close.
+- Haptic taps on Android phones.
+
+### Changed
+- Referral section marked "coming soon" (no amounts).
+- Insurance card: "Fully insured".
+- Second phone number corrected to +91 90099 88534.
+- Studio removed from the menus (D-034).
+
+### Fixed
+- Car-list filters were unreachable between 1024 and 1279 px wide.
+
+## 2026-11-23 · S-17: phone fixes on the website and admin panel (BUG-056)
+
+### Fixed
+- **Website menu:** it can be closed again (✕, a tap outside, Back, Esc) and sits under the header.
+- **Back button:** moves between the site's pages instead of leaving the site.
+- **Website chat:** fills the phone screen and opens from the header; no floating button over cars and prices.
+- **Footer:** only working links (tap-to-call, Instagram, directions, cars, sign-in); the wrong email address is removed.
+- **Staff or admin signing in on the website:** taken to the staff sign-in with their ID filled in.
+- **Admin panel on phones:**
+  - the Analytics tab only for those allowed;
+  - the assistant opens from the top bar (no floating orb), and Back closes it;
+  - pop-ups sit above the tab bar;
+  - thumb-sized buttons; service rows no longer squeezed;
+  - sign out asks first.
+- Plain wording replaces "Mission control", "Terminate signal", "Search unit", "Neural gateway" and others.
+
+## 2026-11-22 · S-17 (late night): smoother website scrolling on phones (BUG-055)
+
+### Changed
+- Phones and touch screens:
+  - the gold border beam keeps its moving line but drops its blurred glow, and pauses while a finger scrolls;
+  - Home sections appear at once instead of fading in mid-scroll;
+  - glass blurs are 16 px; the navbar drops its blur once scrolled.
+- The search card's section pauses its animation when off screen.
+- Measured: 87.5% → 98–99% smooth frames in the phone-sized test; 94% → 95–97% on the real phone (T-70).
+
 ## 2026-11-22 · S-17 (night): Live page — full-screen map, deep review fixes, Live tab (GPS-01)
 
 ### Added

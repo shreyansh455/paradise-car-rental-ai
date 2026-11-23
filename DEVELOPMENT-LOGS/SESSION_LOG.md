@@ -808,3 +808,65 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
 - The owner's customer account is signed out on the phone and needs signing back in.
 
 **Next task:** commit approval; then MAP-01 once the Mappls web token is in `backend/.env`.
+
+**Update 22:55 (IST):** owner approved ("ok dono karo"). Committed and pushed `14bf539` (secret scan clean); GitHub CI green (api, web, android, pricing). MAP-01 still needs the Mappls web token: `backend/.env` has no `MAPPLS_*` entry yet.
+
+**Update 23:15 (IST) · WEB:**
+- The owner restarted using the site after I had stopped the dev server (restarted; I'll leave it running).
+- The owner reported scroll stutter on the phone, BUG-055. Measured on desktop and on the real phone, causes isolated, fixed (T-70).
+- Files: `PARADISE-WEB/src/pages/Home.tsx`, `src/components/Navbar.tsx`, `src/shared/{GoldBeam.tsx,fx.css,motion.ts}`.
+- Not committed (waiting for the owner's OK).
+
+**Update 12:10 (IST, 23 Nov) · WEB:**
+- Phone audit of the website and admin panel as staff and as admin, BUG-056: the menu could not be closed, Back left the site, many overlaps. Fixed and verified (T-71), including on the Pixel. All website browser suites pass.
+- **Files:**
+  - `src/shared/history.ts` (new), `src/App.tsx`, `src/components/{Navbar,Footer,NeuralAssistant}.tsx`, `src/pages/{Auth,Listings,CarDetails}.tsx`;
+  - `src/admin/{App,ui}.tsx`, `src/admin/assistant/Assistant.tsx`, `src/admin/pages/SignIn.tsx`, `src/admin/admin.css`.
+- **Questions for the owner:** the referral section, the "fully insured" claim, the correct second phone number, Studio in the menu.
+- **Next:** the owner's new request, an app-like website on phones and tablets (glass bottom bar, sliding animations, slide-to-pay), for both the customer site and the admin panel.
+- Not committed.
+
+**Update 19:10 (IST, 23 Nov) · WEB (+ ANDROID one line):**
+- The owner answered the content questions (D-034). The owner's request "make the website like the mobile app on phones and tablets, customer and admin" is built and tested (T-72).
+- **New files:** `src/shared/mobile.tsx`, `src/components/AppTabBar.tsx`.
+- **Changed files:**
+  - website: `App.tsx`, `Navbar.tsx`, `Footer.tsx`, `NeuralAssistant.tsx`, `TestCheckout.tsx`, `pages/{Home,Listings,CarDetails,Booking}.tsx`, `shared/fx.css`;
+  - admin: `{App,ui}.tsx`, `admin.css`;
+  - Android: `ContactCard.tsx`;
+  - `design-preview/index.html`.
+- Not committed.
+
+**Next:**
+- Commit approval (BUG-055, BUG-056, T-72).
+- Rebuild the APK for the contact number.
+- MAP-01 (Mappls token); GPS-02 (Pinpoint).
+
+### Update 11:25 (IST, 23 Nov) · ENV · BUG-057
+- **Problem:** the app said "Couldn't connect to Paradise".
+- **Causes:**
+  - The disk was full, which crashed PostgreSQL and then the API.
+  - CleanMyMac Space Lens deleted `~/Library/Android` (the Android SDK, including adb), which cut the phone's link to the API.
+- **Done:**
+  - Freed my scratchpad test leftovers; the disk now has 21 GB free.
+  - Restarted PostgreSQL (clean recovery) and the API.
+  - Installed Google's adb only (the owner's choice).
+  - Reconnected the phone (192.168.29.15:38767) and restored `adb reverse`.
+  - App verified (T-73).
+- **Files:** BUG_LOG, TESTING_LOG, SESSION_LOG. No code changed.
+
+**Next:**
+- Reinstall the full Android SDK before the next APK build.
+- Commit approval for BUG-055, BUG-056, BUG-057 and T-72.
+
+
+### Update 11:55 (IST, 23 Nov) · BACKEND · BUG-058 / D-035, and the Android SDK
+- **SDK:** the owner asked for "only what is essential". I installed the four parts the last build used: platform android-37.0, build-tools 37.0.0, NDK 27.1.12297006, CMake 3.22.1, plus Google's cmdline-tools to install them. That is 3.1 GB, against about 12 GB before. No emulator or system images. The licences were accepted (the same Google SDK licences).
+- **Admin sign-in:** the owner reported that the admin panel opened with no ID or password. The cause was a remembered session (BUG-058). Owner's choices:
+  - short sessions: 12 h, and closing the browser signs out (D-035);
+  - sign the owner out everywhere: done, 7 sessions.
+- **Files:** `backend/src/config.ts`, `backend/src/modules/auth/sessions.ts`, `backend/src/modules/auth/routes.ts`, `backend/test/admin-auth.test.ts`, `PROJECT-DOCUMENTATION/guides/SECURITY.md`, DECISION_LOG, BUG_LOG, TESTING_LOG, CHANGELOG.
+- **Tests:** T-74 (135/135, plus the live Chrome check).
+
+**Next:**
+- Commit approval for BUG-055 to BUG-058, T-72 and D-035.
+- Rebuild the APK for the contact number now that the SDK is back.

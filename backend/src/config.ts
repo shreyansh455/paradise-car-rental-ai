@@ -20,9 +20,12 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
-  /** Staff and admin sessions end after this many hours without use (sliding), and always after STAFF_SESSION_MAX_DAYS. */
-  STAFF_SESSION_IDLE_HOURS: z.coerce.number().int().min(1).max(168).default(24),
-  STAFF_SESSION_MAX_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+  /**
+   * Staff and admin sessions end after STAFF_SESSION_IDLE_HOURS without use (sliding), and always STAFF_SESSION_MAX_HOURS
+   * after the password sign-in (owner's choice, D-035: 12 h). The web admin's cookie also ends when the browser closes.
+   */
+  STAFF_SESSION_IDLE_HOURS: z.coerce.number().int().min(1).max(168).default(12),
+  STAFF_SESSION_MAX_HOURS: z.coerce.number().int().min(1).max(720).default(12),
   /** Consecutive wrong staff passwords before the account is locked (15 min, then 1 h, then 24 h). */
   STAFF_LOCKOUT_THRESHOLD: z.coerce.number().int().min(3).max(20).default(5),
 

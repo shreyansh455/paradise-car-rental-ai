@@ -51,7 +51,10 @@ const isWebClient = (req: Request) => req.header(WEB_CLIENT_HEADER) === 'web' ||
 const cookieName = (req: Request) => (req.header(WEB_CLIENT_HEADER) === 'web-admin' ? 'paradise_admin_rt' : 'paradise_rt');
 
 function refreshCookie(req: Request, value: string, maxAgeSeconds: number): string {
-  const parts = [`${cookieName(req)}=${value}`, 'Path=/v1/auth', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAgeSeconds}`];
+  const parts = [`${cookieName(req)}=${value}`, 'Path=/v1/auth', 'HttpOnly', 'SameSite=Strict'];
+  // The web admin's cookie has no Max-Age: the browser drops it when it closes, so the next visit asks for the ID and
+  // password (D-035). The session itself still ends after 12 h. Clearing (sign out) always sends Max-Age=0.
+  if (maxAgeSeconds === 0 || req.header(WEB_CLIENT_HEADER) !== 'web-admin') parts.push(`Max-Age=${maxAgeSeconds}`);
   if (config.isProduction) parts.push('Secure');
   return parts.join('; ');
 }

@@ -1,9 +1,10 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { BarChart3, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sun, Wrench } from 'lucide-react';
+import { BarChart3, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sparkles, Sun, Wrench } from 'lucide-react';
 import type { User } from '../../../shared/api-types';
 import { onSession, restoreSession, signOut } from './api';
 import { navigate, useRoute } from './lib';
 import { Skeleton, Toasts } from './ui';
+import { haptic } from '../shared/mobile';
 import { NotificationBanner } from './NotificationBanner';
 import DriveBackdrop from '../shared/DriveBackdrop';
 import { ChangePassword, SignIn } from './pages/SignIn';
@@ -59,7 +60,7 @@ const NAV = [
   { path: '/tracking', label: 'Live', icon: Radar, perm: 'tracking:view' },
   { path: '/bookings', label: 'Bookings', icon: ReceiptText },
   { path: '/services', label: 'Service', icon: Wrench },
-  { path: '/analytics', label: 'Analytics', icon: BarChart3 },
+  { path: '/analytics', label: 'Analytics', icon: BarChart3, perm: 'reports:view' },
 ];
 
 function useTheme(): [Theme, () => void] {
@@ -190,10 +191,16 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
           <div className="brand-word">PARADISE</div>
         </div>
         <div className="row gap-xs">
+          {/* Phones: the assistant lives here instead of floating over the page (BUG-056). */}
+          {section !== 'assistant' ? (
+            <button className="icon-btn top-orb" onClick={() => window.dispatchEvent(new Event('paradise:admin-assistant'))} aria-label="Open Paradise Assistant">
+              <Sparkles size={17} />
+            </button>
+          ) : null}
           <button className="icon-btn" onClick={toggleTheme} aria-label="Switch theme">
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
           </button>
-          <button className="icon-btn" onClick={() => void signOut()} aria-label="Sign out">
+          <button className="icon-btn" onClick={() => window.confirm('Sign out of the admin panel?') && void signOut()} aria-label="Sign out">
             <LogOut size={18} />
           </button>
         </div>
@@ -203,9 +210,11 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         <Suspense fallback={<PageLoading />}>{page}</Suspense>
       </main>
 
-      <nav className="tabbar glass">
+      <nav className="tabbar glass" style={{ ['--i' as string]: Math.max(0, nav.findIndex((n) => n.path === activeNav)), ['--n' as string]: nav.length }}>
+        {/* The gold pill slides to the chosen tab, as in the app. */}
+        <span className="tab-pill" aria-hidden />
         {nav.map((n) => (
-          <a key={n.path} href={`#${n.path}`} className={activeNav === n.path ? 'on' : ''}>
+          <a key={n.path} href={`#${n.path}`} className={activeNav === n.path ? 'on' : ''} aria-current={activeNav === n.path ? 'page' : undefined} onClick={() => haptic()}>
             <n.icon size={20} />
             <span>{n.label}</span>
           </a>

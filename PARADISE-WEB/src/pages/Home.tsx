@@ -124,7 +124,8 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
       <SectionDivider />
 
       {/* Booking Form */}
-      <section className="py-24 px-6 relative z-30 -mt-24 reveal-on-scroll">
+      {/* Paused while off screen like the other sections: its gold beam otherwise re-styled the page on every frame of a scroll. */}
+      <section data-pause-offscreen className="py-24 px-6 relative z-30 -mt-24 reveal-on-scroll">
         <div className="max-w-[1200px] mx-auto">
           <GoldBeam size="md">
           <div className="p-[2px] rounded-[3.5rem] bg-gradient-to-br from-[var(--glass-border)] to-transparent shadow-3xl">
@@ -177,34 +178,30 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
             <div className="text-center mb-24 space-y-8">
                <div className="inline-flex items-center gap-3 px-6 py-3 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-500 mb-4 animate-pulse">
                   <Gift size={18} />
-                  <span className="text-xs font-black uppercase tracking-[0.2em]">Referral Protocol</span>
+                  <span className="text-xs font-black uppercase tracking-[0.2em]">Referrals · coming soon</span>
                </div>
                <h2 className="text-5xl md:text-8xl font-[900] text-[var(--text-primary)] tracking-tighter uppercase leading-none drop-shadow-xl">
-                  DRIVE FOR <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-500">FREE</span>
+                  REFER &amp; <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-500">EARN</span>
                </h2>
                <p className="text-[var(--text-secondary)] font-medium uppercase tracking-[0.2em] text-sm max-w-xl mx-auto leading-relaxed">
-                  Expand the Paradise network. Invite friends and unlock elite tier rewards.
+                  Our referral programme is on its way. Rewards will be announced when it starts.
                </p>
             </div>
 
-            <div data-reveal className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+            {/* No amounts are shown until the programme exists (the old tiers promised rewards nobody could claim). */}
+            <div data-reveal className="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">
                {[
-                  { count: '01', label: 'Friend', reward: '10% OFF', sub: 'Next Trip', icon: Users, color: 'text-[var(--text-tertiary)]' },
-                  { count: '03', label: 'Friends', reward: '₹1500', sub: 'Wallet Credit', icon: CreditCard, color: 'text-violet-400' },
-                  { count: '05', label: 'Friends', reward: 'HATCHBACK', sub: 'Free 1 Day Access', icon: Car, color: 'text-amber-500' },
-                  { count: '10', label: 'Friends', reward: 'SUV CLASS', sub: 'Free 1 Day Access', icon: ShieldCheck, color: 'text-emerald-500' },
-               ].map((tier, i) => (
-                  <div key={i} className="fx-card fx-lift glass-slab p-10 rounded-[2.5rem] border-[var(--glass-border)] relative group hover:border-amber-500/30 overflow-hidden bg-[var(--glass-card-bg)] shadow-lg">
-                     <div className="absolute -right-10 -top-10 w-32 h-32 bg-[var(--surface-elevated)] rounded-full blur-3xl group-hover:bg-amber-500/20 transition-all"></div>
-                     <div className="absolute top-8 right-8 opacity-40 group-hover:opacity-100 transition-opacity">
-                        <tier.icon size={40} className={tier.color} />
+                  { step: '01', title: 'Share your code', sub: 'Every customer gets a personal code', icon: Users },
+                  { step: '02', title: 'A friend books', sub: 'They book their first trip with your code', icon: Car },
+                  { step: '03', title: 'Both get rewarded', sub: 'Rewards are announced at launch', icon: Gift },
+               ].map((tier) => (
+                  <div key={tier.step} className="fx-card glass-slab p-8 md:p-10 rounded-[2.5rem] border-[var(--glass-border)] relative overflow-hidden bg-[var(--glass-card-bg)]">
+                     <div className="absolute top-8 right-8 opacity-50">
+                        <tier.icon size={32} className="text-amber-500" />
                      </div>
-                     <div className="text-7xl font-[900] text-[var(--text-tertiary)] opacity-20 group-hover:opacity-40 transition-colors mb-12">{tier.count}</div>
-                     <div className="relative z-10">
-                        <p className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest mb-2">{tier.label} Join</p>
-                        <p className={`text-3xl font-black uppercase tracking-tight ${tier.color} mb-2`}>{tier.reward}</p>
-                        <p className="text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-widest">{tier.sub}</p>
-                     </div>
+                     <div className="text-6xl font-[900] text-[var(--text-tertiary)] opacity-25 mb-8">{tier.step}</div>
+                     <p className="text-2xl font-black text-[var(--text-primary)] tracking-tight mb-2">{tier.title}</p>
+                     <p className="text-sm font-medium text-[var(--text-secondary)]">{tier.sub}</p>
                   </div>
                ))}
             </div>
@@ -220,10 +217,11 @@ const Home: React.FC<HomeProps> = ({ onSearch, onViewCar, onNavigate }) => {
                      </div>
                   </div>
                   <button 
-                     onClick={() => onNavigate('dashboard')}
-                     className="fx-sheen relative overflow-hidden bg-[var(--text-primary)] text-[var(--bg-deep)] px-10 py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] hover:bg-amber-500 hover:text-white transition-all shadow-xl hover:scale-105 active:scale-95"
+                     type="button"
+                     disabled
+                     className="relative overflow-hidden bg-[var(--surface-elevated)] text-[var(--text-secondary)] border border-[var(--glass-border)] px-10 py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] cursor-default"
                   >
-                     Get Referral Code
+                     Coming soon
                   </button>
                </div>
             </div>

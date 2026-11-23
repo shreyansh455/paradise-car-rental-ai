@@ -1,5 +1,5 @@
 
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles, Loader2, Cpu } from 'lucide-react';
 import { User } from './types';
 import type { Booking as ApiBooking, Vehicle } from '../../shared/api-types';
@@ -12,6 +12,8 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Home from './pages/Home';
 import NeuralAssistant from './components/NeuralAssistant';
+import AppTabBar from './components/AppTabBar';
+import { useInstallPrompt } from './shared/mobile';
 import { useScrolledPast } from './shared/motion';
 
 // Home ships with the first load; every other page is its own chunk, fetched while the browser is idle right after the
@@ -80,8 +82,8 @@ const TransactionOverlay = ({ visible }: { visible: boolean }) => (
         <div className={`absolute inset-0 border-2 border-amber-500/20 rounded-full ${visible ? 'animate-ping' : ''}`}></div>
       </div>
       <div className="space-y-4">
-        <h2 className="text-3xl font-[900] text-[var(--text-primary)] uppercase tracking-tighter">Neural Gateway Sync</h2>
-        <p className={`text-[11px] font-black text-[var(--text-secondary)] uppercase tracking-[0.8em] ${visible ? 'animate-pulse' : ''}`}>Authorizing Transaction Cluster...</p>
+        <h2 className="text-3xl font-[900] text-[var(--text-primary)] uppercase tracking-tighter">Just a moment</h2>
+        <p className={`text-[11px] font-black text-[var(--text-secondary)] uppercase tracking-[0.8em] ${visible ? 'animate-pulse' : ''}`}>Opening your car…</p>
       </div>
     </div>
   </div>
@@ -94,6 +96,9 @@ function GoToAdminPanel() {
   }, []);
   return null;
 }
+
+/** Pages reached from the tab bar on phones and tablets. */
+const TOP_PAGES: string[] = ['home', 'listings', 'dashboard'];
 
 const App: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<Page>('home');
@@ -124,6 +129,34 @@ const App: React.FC = () => {
       if (user) setCurrentUser(toSiteUser(user));
     });
   }, []);
+
+  // Back and forward move between the site's pages (the phone's Back button used to leave the site).
+  // Each page change is a history entry; after signing in, or over an open menu, the entry is replaced instead.
+  const pageRef = useRef<Page>(currentPage);
+  const fromHistory = useRef(false);
+  useEffect(() => {
+    if (!(history.state as { page?: string } | null)?.page) history.replaceState({ ...(history.state ?? {}), page: pageRef.current }, '');
+    const onPop = (e: PopStateEvent) => {
+      const st = e.state as { page?: Page; overlay?: number } | null;
+      if (!st?.page || st.overlay || st.page === pageRef.current) return;
+      fromHistory.current = true;
+      setCurrentPage(st.page);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  useEffect(() => {
+    const prev = pageRef.current;
+    pageRef.current = currentPage;
+    if (fromHistory.current) {
+      fromHistory.current = false;
+      return;
+    }
+    const st = history.state as { page?: string; overlay?: number } | null;
+    if (st?.page === currentPage && !st.overlay) return;
+    if (st?.overlay || prev === 'login') history.replaceState({ page: currentPage }, '');
+    else history.pushState({ page: currentPage }, '');
+  }, [currentPage]);
 
   // A new page starts at the top at once (smooth-scrolling up through the new page while it animates in looked
   // like a jolt).
@@ -202,9 +235,25 @@ const App: React.FC = () => {
     setCurrentPage('dashboard');
   };
 
+  // Phones and tablets: the top-level pages show the tab bar; pages slide like the app (deeper pages from the right,
+  // Back from the left, tab to tab a short rise).
+  const showTabs = TOP_PAGES.includes(currentPage);
+  // Decided once per page change: other re-renders (scrolling past the top) must not swap the class and restart an
+  // animation mid-scroll.
+  const slideFor = useRef<{ page: Page; cls: string }>({ page: currentPage, cls: 'mk-page-tab' });
+  if (slideFor.current.page !== currentPage) {
+    slideFor.current = { page: currentPage, cls: fromHistory.current ? 'mk-page-back' : TOP_PAGES.includes(pageRef.current) && showTabs ? 'mk-page-tab' : 'mk-page-forward' };
+  }
+  const slide = slideFor.current.cls;
+  useEffect(() => {
+    document.body.classList.toggle('has-tabbar', showTabs);
+    return () => document.body.classList.remove('has-tabbar');
+  }, [showTabs]);
+  const [canInstall, install] = useInstallPrompt();
+
   const renderPage = () => {
     return (
-      <div key={currentPage} className="page-transition-enter">
+      <div key={currentPage} className={`page-transition-enter ${slide}`}>
         {(() => {
           switch (currentPage) {
             case 'home':
@@ -257,17 +306,20 @@ const App: React.FC = () => {
     <div className="flex flex-col min-h-screen transition-colors duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] text-[var(--text-primary)]">
       {/* The fleet film behind every page (pages are see-through; the body keeps the background colour underneath). */}
       <DriveBackdrop zIndex={-1} strength={1.1} />
-      {!hideLayout && <AnnouncementBar visible={!scrolled} />}
-      {!hideLayout && (
-        <Navbar 
-          user={currentUser} 
-          onLogout={handleLogout} 
-          onNavigate={navigate} 
-          hasAnnouncement={!scrolled}
-          theme={theme}
-          toggleTheme={toggleTheme}
-        />
-      )}
+      {/* Phones and tablets: deeper pages (a car, the booking) have their own top bar with Back, as in the app. */}
+      <div className={showTabs ? '' : 'hidden lg:block'}>
+        {!hideLayout && <AnnouncementBar visible={!scrolled} />}
+        {!hideLayout && (
+          <Navbar 
+            user={currentUser} 
+            onLogout={handleLogout} 
+            onNavigate={navigate} 
+            hasAnnouncement={!scrolled}
+            theme={theme}
+            toggleTheme={toggleTheme}
+          />
+        )}
+      </div>
       <TransactionOverlay visible={isSyncing} />
       {currentUser && currentUser.role !== 'ADMIN' && <CustomerNotificationBanner onOpen={() => setCurrentPage('dashboard')} />}
       {carError && (
@@ -280,6 +332,18 @@ const App: React.FC = () => {
         <Suspense fallback={<PageFallback />}>{renderPage()}</Suspense>
       </main>
       {currentPage !== 'login' && <NeuralAssistant key={currentUser?.id ?? 'guest'} signedIn={Boolean(currentUser)} />}
+      {showTabs && (
+        <AppTabBar
+          page={currentPage}
+          user={currentUser}
+          onNavigate={navigate}
+          onLogout={handleLogout}
+          theme={theme}
+          toggleTheme={toggleTheme}
+          installPrompt={canInstall}
+          onInstall={install}
+        />
+      )}
       {!hideLayout && <Footer onNavigate={navigate} />}
       <style>{`
         @keyframes spin-slow {

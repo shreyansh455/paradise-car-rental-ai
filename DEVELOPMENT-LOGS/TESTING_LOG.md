@@ -1193,3 +1193,115 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
 **Checks after the fixes:** tsc ✅, lint ✅, jest 32/32 ✅, map page rebuilt.
 
 **Not covered on the phone:** TalkBack resizing, reduced motion, and a WebView renderer restart. Those are covered by code review and the headless map-page test only.
+
+## T-70 · 22 Nov 2026 · S-17 · Website scroll smoothness on phones (BUG-055)
+**Tools:**
+- **Desktop probe:** headless Chrome via CDP at 390×844 (mobile, DPR 2.75) with 4× CPU throttle. A real touch-scroll gesture through the page (`Input.synthesizeScrollGesture`); frame intervals from `requestAnimationFrame`; style, layout and task time from `Performance.getMetrics`.
+- **Phone probe:** the same probe on the real phone. Chrome on the Pixel 4a 5G, reached by `adb forward tcp:9333 localabstract:chrome_devtools_remote`, in a new tab, no throttling. A frame counts as slow above 1.5× the median frame (16.6 ms).
+- Suspects were switched off one at a time with injected CSS on the phone: video, backdrop blur, filters, shadows, all animations, reveals, the navbar transition, the beam, the pulse loops, the noise overlay.
+
+**Results:**
+
+| Page / setup | Before | After |
+|---|---|---|
+| Home, desktop probe | 87.5% smooth, 34 slow, max 467 ms, style 4.3 s | 98–99%, 1–4 slow, max 67 ms, style 2.2 s |
+| Home, real phone (dev server) | 94.0%, 26 slow, max 116 ms | 95–97%, 16–19 slow, max 66–100 ms |
+| Home, real phone (production build) | — | 95–96%, 16–21 slow, max 50–66 ms after the first run |
+| Car list, desktop probe | — | 99.7% (unchanged; already optimised) |
+| Car detail, desktop probe | — | 99.8% |
+| Home desktop 1440 px, 2× CPU | — | 99.1% |
+
+- Checked on the phone: the beam pauses while scrolling and resumes after; its glow is hidden on phones; sections are visible at once; the home page looks the same (screenshot).
+- tsc ✅; website build ✅.
+
+## T-71 · 23 Nov 2026 · S-17 · Phone audit of the website and admin panel (BUG-056)
+**Tools:**
+- **Audit scripts** (session scratchpad), headless Chrome via CDP, 390×844 mobile with touch. They create temporary STAFF (bookings, documents, vehicles, live map) and ADMIN accounts in the development database and delete them after; 0 left behind, checked.
+- **On each page, at every 700 px of scroll:**
+  - controls covered by another element (`elementFromPoint` at their centre), counting bar overlaps only at the end of the page;
+  - text spilling off the side;
+  - tap targets under 32 px;
+  - console errors and failed requests;
+  - screenshots reviewed as contact sheets.
+- **Interactions:** the website menu (open; close by ✕, an outside tap, Back, scroll), menu links, Back between pages, the chat panel, the admin assistant, the booking pop-up, and signing in on the website as staff and as admin.
+
+**After the fixes ✅:**
+- **Website menu:** opens; closes by ✕, an outside tap and Back; the URL stays on the site. Back from Cars returns to Home.
+- **Website chat:** fills the screen (390×844); Back closes it; no floating chat button on phones.
+- **Staff/admin on the website sign-in:** sent to the staff sign-in with the ID filled in and the password box focused.
+- **Admin, staff:** tabs Overview, Fleet, Live, Bookings, Service (no Analytics). **Admin, admin:** all six tabs.
+- **Admin:** no floating orb on phones; the top-bar assistant opens full screen and Back closes it; the booking pop-up sits above the tab bar.
+- No text spills sideways on any page.
+- The remaining small targets are inputs inside larger tappable boxes.
+- The only errors are the expected 401 before signing in and two car photos hot-linked from Bing (404, shown as the car icon).
+- **On the Pixel (Chrome):** the new header (assistant, theme, menu); the menu opens below the header with all items visible; ✕ closes it; Back closes it and stays on the site.
+
+**Regression suites, all passing:**
+
+| Suite | Result |
+|---|---|
+| `unified-signin` | 11/11 |
+| `signin` | 20/20 |
+| `signin-phone` | 2/2 |
+| `otp-code` | 10/10 |
+| `customer-booking` | 41/41 |
+| `live-tracking` | 52/52 |
+
+- The booking suite's approval step uses a scratchpad helper that approves through the real staff API. Its temporary approver accounts are disabled afterwards, not deleted (approved bookings reference them).
+- Two earlier interrupted runs left bookings in APPROVED; they expire with their payment window.
+- tsc ✅; website build ✅.
+
+## T-72 · 23 Nov 2026 · S-17 · App-like website on phones and tablets (customer site and admin panel)
+**Built:**
+- `src/shared/mobile.tsx` (`SlideToConfirm`, `BottomSheet`, `haptic`, `useTouch`, `useInstallPrompt`) and the "mobile kit" styles in `fx.css`.
+- **Customer site:**
+  - `AppTabBar.tsx`: a floating glass tab bar (Home · Cars · Trips · Ask · Sign in/Account) with a sliding gold pill, below 1024 px. Account opens a sheet (My bookings, Admin panel, theme, install, Sign out).
+  - Pages slide: deeper pages from the right, Back from the left, tab to tab a short rise.
+  - Deeper pages (car, booking) use their own top bar with Back on phones and tablets.
+  - Car page: a sticky "₹ / day · Book now" bar.
+  - Car list: filters in a bottom sheet with "Show N cars". The filters were also unreachable between 1024 and 1279 px (fixed).
+  - Checkout: Slide to pay on touch screens; the button with a mouse.
+- **Admin panel (phones):** a glass tab bar with a sliding gold pill and haptics; pop-ups are bottom sheets with a handle, closed by dragging down.
+- **Content (D-034):** referral section "coming soon" with no amounts; "Fully insured · Every car is covered" without "Level 5"; second phone number +91 90099 88534 everywhere (web footer, Android contact card, design preview); Studio removed from the menus.
+
+**Checks:**
+- **Phone walk-through** (headless Chrome, 390×844, touch): 12/12 ✅.
+  - Website: tab bar and labels; no old header buttons; the Cars tab moves page and pill; the filter sheet opens and closes when dragged down; the car page has no tab bar and shows the sticky Book now bar; Back returns to Cars with the slide from the left; Sign in opens sign-in with no tab bar.
+  - Admin (temporary ADMIN account, deleted): the tab pill slides; the booking opens as a bottom sheet above the tab bar with a handle; dragging it down closes it.
+- **Slide to pay:** the booking test with the successful payment made on a 390 px touch screen: 41/41 ✅. A short slide springs back without paying; a full slide pays and shows success and the rental pass (screenshots checked).
+- **Tablets:** at 768×1024 the tab bar shows; at 1024×768 the header links show instead. Filters reachable at both; no sideways spill, no covered controls.
+  - Bug found and fixed: the bar's `display: flex` in fx.css beat Tailwind's `lg:hidden`, so the tab bar would also have shown on desktops.
+- **Bug found and fixed:** the page-slide class was recalculated on every App render (scrolling past the top re-renders it), which would restart a slide mid-scroll. It is now decided once per page change.
+- **Regression suites, all passing:**
+
+  | Suite | Result |
+  |---|---|
+  | `unified-signin` | 11/11 |
+  | `signin` | 20/20 |
+  | `signin-phone` | 2/2 |
+  | `otp-code` | 10/10 |
+  | `customer-booking` | 41/41 |
+  | `live-tracking` | 52/52 |
+
+  Two reruns were needed for test conditions, not code: a sign-in code cooldown (the API answered 204 to a repeat request for the same number) and slow OpenFreeMap tiles.
+- **On the Pixel (Chrome):** the glass tab bar shows; the Cars tab moves the pill and opens Cars.
+- tsc ✅; website build ✅; Android tsc ✅ (contact-card number).
+- **Not done:** the Android APK is not rebuilt for the phone-number fix.
+
+## T-73 · App reconnects after the disk-full and SDK-removal fix (BUG-057) · 23 Nov 2026, 11:25 IST
+- **Tools:** curl, `pg_isready`, adb 37.0.3 over wireless debugging, phone screenshot (`adb exec-out screencap`).
+- `pg_isready` → accepting connections; PostgreSQL log shows clean recovery.
+- API `/health` → 200 on localhost and on the LAN address.
+- App opened on the Pixel: the API logged `GET /v1/config` 304 and `GET /v1/home` 200 from the app; the screenshot shows Home with offers and featured cars. ✅
+
+
+## T-74 · Short owner and staff sessions (BUG-058, D-035) · 23 Nov 2026, 11:50 IST
+- **Tools:** `npm run typecheck`, `npm test`, headless Chrome through CDP (`scratchpad/audit/signout.mjs`, a temporary admin account that is deleted afterwards).
+- Backend typecheck ✅. `npm test`: **135/135 pass**. Changed tests:
+  - "staff sessions … end 12 h after the password sign-in, even while in use": lifetime 12 h; a refresh 11 h in is capped at the 12 h mark; 13 h after sign-in it is refused;
+  - "the web admin keeps its session in its own HttpOnly cookie": the cookie has no Max-Age/Expires; sign-out answers 204 with Max-Age=0, and the same cookie then gets 401.
+- **Live in Chrome against the dev API:**
+  - fresh browser → asks for the password;
+  - after sign-in → panel; the cookie is session-only;
+  - after sign-out, a reload, and website → admin → each asks for the password. ✅
+- **Not tested:** a real browser restart (the session-only flag is what makes the browser drop it; checked in Chrome's cookie store).

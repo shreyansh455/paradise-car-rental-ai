@@ -3,6 +3,7 @@ import { Building2, CreditCard, FlaskConical, Loader2, QrCode, X } from 'lucide-
 import type { Booking } from '../../../shared/api-types';
 import { demoPayment, errorMessage, type DemoMethod } from '../services/rental';
 import { rupees } from '../shared/format';
+import { SlideToConfirm, haptic, useTouch } from '../shared/mobile';
 
 /*
  * TEMPORARY test checkout (D-027), as in the app (components/TestCheckout.tsx). Shown only while the API runs with
@@ -77,6 +78,8 @@ export default function TestCheckout({ booking, onClose, onResult }: { booking: 
   const [card, setCard] = useState({ number: '4111 1111 1111 1111', expiry: '12/30', cvv: '123', name: booking.customer.name });
   const [bank, setBank] = useState<string | null>(null);
   const [processing, setProcessing] = useState<null | 'SUCCESS' | 'FAILURE'>(null);
+  // Touch screens slide to pay, as in the app; a mouse keeps the button.
+  const touch = useTouch();
   const amount = rupees(booking.breakdown.payablePaise);
 
   useEffect(() => {
@@ -179,7 +182,14 @@ export default function TestCheckout({ booking, onClose, onResult }: { booking: 
           </div>
         )}
 
-        {processing ? (
+        {touch ? (
+          <div className="space-y-2">
+            <SlideToConfirm label={`Slide to pay ${amount}`} onConfirm={() => void run('SUCCESS')} disabled={!canPay} busy={processing === 'SUCCESS'} />
+            <button type="button" disabled={!canPay || Boolean(processing)} onClick={() => { haptic('warn'); void run('FAILURE'); }} className="w-full h-12 rounded-2xl font-bold text-[var(--text-secondary)] disabled:opacity-40">
+              {processing === 'FAILURE' ? 'Processing…' : 'Simulate a failed payment'}
+            </button>
+          </div>
+        ) : (processing ? (
           <div className="flex items-center justify-center gap-3 py-5 text-sm font-bold text-[var(--text-secondary)]">
             <Loader2 className="animate-spin text-amber-500" size={20} /> Processing test payment…
           </div>
@@ -192,7 +202,7 @@ export default function TestCheckout({ booking, onClose, onResult }: { booking: 
               Simulate a failed payment
             </button>
           </div>
-        )}
+        ))}
       </div>
     </div>
   );

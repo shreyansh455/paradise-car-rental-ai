@@ -358,3 +358,22 @@ Newest last. "Owner" = decided by the project owner; "Engineering" = technical c
 **Why:** one map engine for both platforms, no app rewrite (the Mappls React Native SDK does not state support for this React Native version or Expo), and the website needs a web token in any case.
 
 **Owner's choice:** "Get a web token (Recommended)".
+
+## D-034 · 23 Nov 2026 · Website content: referral, insurance, phone number, Studio
+**Owner's answers (BUG-056 audit):**
+- **Referral section on Home:** shown as "coming soon", with no promised amounts. No referral system exists yet; the old tiers promised 10% off, ₹1,500 credit and free days.
+- **Car page insurance card:** "Fully insured · Every car is covered" (owner: every car is fully insured for renters). The made-up "Security rating LEVEL 5" is removed.
+- **Second phone number:** **+91 90099 88534** is correct. It was 98534 in the website footer, the Android contact card and the design preview; all fixed. The Android fix ships with the next APK.
+- **Studio (AI image page):** removed from the customer menus. Its code stays in the project, unused, until the owner decides.
+
+
+## D-035 · 23 Nov 2026 · Owner and staff sessions: 12 hours, and closing the browser signs out
+**Question:** the owner saw the admin panel open without asking for the ID and password. The cause was a remembered session: staff sessions lasted 24 h without use, up to 7 days, and a browser that signed in at midnight was let straight in at 11:33. Sign-out itself worked.
+
+**Owner's choice:** "Short sessions (Recommended)":
+- every owner and staff session ends **12 hours after the password sign-in**, even while in use (`STAFF_SESSION_MAX_HOURS=12`, `STAFF_SESSION_IDLE_HOURS=12`). This applies to the web admin and the Android app;
+- the web admin's cookie has no expiry date, so **closing the browser ends it**. The next visit asks for the ID and password.
+- One caveat: Chrome's "Continue where you left off" can restore such cookies, but the 12 hour limit still applies.
+- Customers keep 30 days.
+
+The owner also asked to sign the owner account out everywhere. 7 open sessions were revoked (`logout_all`) on 23 Nov at about 11:45 IST.

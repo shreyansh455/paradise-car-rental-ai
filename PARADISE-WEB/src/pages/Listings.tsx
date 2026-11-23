@@ -1,6 +1,7 @@
 
 import { GoldBeam } from '../shared/GoldBeam';
-import React, { useState, useMemo, useEffect, memo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, memo } from 'react';
+import { BottomSheet } from '../shared/mobile';
 import { Search, SlidersHorizontal, Users, Zap, ChevronRight, Disc, X, Filter, CalendarClock } from 'lucide-react';
 import type { City as ApiCity, VehicleCategory, VehicleSummary } from '../../../shared/api-types';
 import type { Trip } from '../App';
@@ -112,6 +113,7 @@ const Listings: React.FC<ListingsProps> = ({ trip, onTripChange, onViewCar, onBo
   const [maxPrice, setMaxPrice] = useState(15000);
   const [searchQuery, setSearchQuery] = useState('');
   const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const closeFilters = useCallback(() => setShowMobileFilters(false), []);
   const [cities, setCities] = useState<ApiCity[]>([]);
   const [cars, setCars] = useState<VehicleSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -216,31 +218,22 @@ const Listings: React.FC<ListingsProps> = ({ trip, onTripChange, onViewCar, onBo
 
   return (
     <div className="min-h-screen pt-36 md:pt-48 pb-32 md:pb-48 px-4 md:px-10 relative">
-      {/* Mobile Filters Modal */}
-      {showMobileFilters && (
-        <div className="fx-solid-on-film fixed inset-0 z-[100] bg-[var(--bg-deep)]/95 backdrop-blur-2xl p-6 overflow-y-auto animate-in fade-in slide-in-from-bottom-10 lg:hidden flex flex-col">
-          <div className="flex justify-between items-center mb-10">
-            <h2 className="text-3xl font-[900] text-[var(--text-primary)] uppercase tracking-tight flex items-center gap-3">
-              <Filter className="text-amber-500" /> Filters
-            </h2>
-            <button 
-              onClick={() => setShowMobileFilters(false)}
-              className="w-14 h-14 rounded-full bg-[var(--surface-elevated)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] shadow-lg"
-            >
-              <X size={28} />
-            </button>
-          </div>
-          <div className="flex-1">
-            {filterContent}
-          </div>
-          <button 
-            onClick={() => setShowMobileFilters(false)}
-            className="w-full py-6 bg-[var(--text-primary)] text-[var(--bg-deep)] font-black text-sm uppercase tracking-widest rounded-2xl mt-8 shadow-xl"
-          >
-            Apply Filters
-          </button>
-        </div>
-      )}
+      {/* Phones and tablets: filters in a bottom sheet (drag down, tap outside or Back to close), as in the app. */}
+      <BottomSheet
+        open={showMobileFilters}
+        onClose={closeFilters}
+        label="Filters"
+        title={
+          <span className="flex items-center gap-2">
+            <Filter size={18} className="text-amber-500" /> Filters
+          </span>
+        }
+      >
+        <div className="pt-2">{filterContent}</div>
+        <button type="button" onClick={closeFilters} className="w-full h-14 bg-[var(--text-primary)] text-[var(--bg-deep)] font-black text-sm uppercase tracking-widest rounded-2xl mt-6">
+          Show {filteredCars.length} {filteredCars.length === 1 ? 'car' : 'cars'}
+        </button>
+      </BottomSheet>
 
       <div className="max-w-[1440px] mx-auto">
         <header className="mb-12 md:mb-24 flex flex-col lg:flex-row lg:items-end justify-between gap-8 md:gap-16 border-b border-[var(--glass-border)] pb-12 md:pb-20 px-2 md:px-4">
@@ -261,7 +254,7 @@ const Listings: React.FC<ListingsProps> = ({ trip, onTripChange, onViewCar, onBo
               <Search className="text-amber-500" size={28} />
               <input 
                 type="text" 
-                placeholder="Search unit..." 
+                placeholder="Search cars" 
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="bg-transparent border-none outline-none text-xl font-bold text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] w-full tracking-wider uppercase"
@@ -269,10 +262,10 @@ const Listings: React.FC<ListingsProps> = ({ trip, onTripChange, onViewCar, onBo
             </div>
             <button 
               onClick={() => setShowMobileFilters(true)}
-              className="lg:hidden flex items-center justify-center gap-3 bg-[var(--surface-elevated)] border border-[var(--glass-border)] rounded-[1.5rem] py-6 text-xs font-black text-[var(--text-primary)] uppercase tracking-widest active:scale-95 transition-all hover:bg-[var(--surface-hover)] shadow-lg"
+              className="xl:hidden flex items-center justify-center gap-3 bg-[var(--surface-elevated)] border border-[var(--glass-border)] rounded-[1.5rem] py-6 text-xs font-black text-[var(--text-primary)] uppercase tracking-widest active:scale-95 transition-all hover:bg-[var(--surface-hover)] shadow-lg"
             >
               <SlidersHorizontal size={20} className="text-amber-500" />
-              Toggle Filters
+              Filters
             </button>
           </div>
         </header>
