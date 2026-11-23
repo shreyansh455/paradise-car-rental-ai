@@ -500,3 +500,65 @@ No new dependency and no native rebuild.
   - Sidebar: "Paradise customer", **All bookings**, **Past trips**, **Sign out**.
   - Removed the Rewards, Identity and Systems tabs and the unused imports. The booking cards were already in plain words.
 - **Test:** website `tsc` ✅ and build ✅. Checked in headless Chrome at 1440×900 with a temporary customer (blocked after): none of the old words remain, and the screenshot shows the same layout.
+
+## BUG-064 · The website stops working when the laptop changes network (hotspot, office) · 23 Nov 2026 · ✅ Fixed
+- **Seen by:** the owner: "make it run on the mobile's hotspot also".
+- **Cause:** the API's CORS allowed only three fixed origins (localhost, 192.168.29.78, 10.128.133.13). On a new network the pages loaded but every API call was refused.
+- **Fix:**
+  - New `backend/src/lib/origins.ts`. In development (`CORS_ALLOW_OWN_HOST`, on by default, refused in production), the API also allows any page served by this computer at its current addresses (IPv4, IPv6, `<name>.local`), re-read every 5 s.
+  - Other sites are still refused, and production still uses only `CORS_ORIGINS`.
+- **Test:** `test/origins.test.ts`. The live server answered 204 for `shreyanshs-MacBook-Air.local:3000` and 403 for evil.example. The macOS firewall is off.
+- **Limitation:** devices that are both clients of the same hotspot cannot reach each other (client isolation). Use the phone that shares the hotspot. The Android app still needs adb (USB or wireless) for `localhost:4000`.
+
+## BUG-065 · The owner could not find staff sign-in in the app ("incorrect password") · 23 Nov 2026 · ✅ Fixed
+- **Seen by:** the owner. The correct owner password showed "incorrect".
+- **Cause:** the password was typed into the app's customer "Email & password" sign-in (8 tries, seen in the rate-limit keys). Since BUG-060, customer forms answer staff accounts like a wrong password, and the app's staff sign-in was hidden behind a long press on the logo.
+- **Fix:**
+  - A visible **"Owner or staff? Sign in here"** button on the app's sign-in screen.
+  - **"Owner or staff? Use staff sign-in"** on the email screen, highlighted after a failed try.
+  - The website already had such a link.
+  - Separately, the owner's dev password was set at their request, outside the repo.
+- **Test:** tsc ✅, lint ✅, jest 32/32 ✅. In the APK, seen on the Pixel (T-87).
+
+## BUG-066 · Live page heavy and cluttered (web admin and app) · 23 Nov 2026 · ✅ Fixed
+- **Owner's request:** make the Location/Live page faster and more efficient, and its UI simpler and more effective.
+- **Measured** (web, T-86): while just open, the page used **910 ms of main-thread work per 10 s**, from **12 endless animations**:
+  - a pulse on every moving pin;
+  - the live dot;
+  - the assistant orb's layers.
+
+  It also fetched every 10 s although the GPS syncs every 30 s.
+- **UI before:**
+  - the counts appeared twice ("11/14 online · 7 moving" and Online/Moving/Offline chips);
+  - there were two filter rows and a city dropdown;
+  - every row said "No registration" and "Available";
+  - a full-width "Test data" banner;
+  - two "fit all" buttons.
+- **Fix, web** (`Tracking.tsx`, `admin.css`):
+  - **Header:** "Live · 14 cars".
+  - **One row of filters with counts:** All · Moving · Parked · Offline · On trip · Workshop (empty ones hidden); search and city on one line.
+  - **Rows:**
+    - the name or registration, with the city when there is no plate;
+    - a state word only when it is not "Available";
+    - the speed in gold while moving, otherwise "Parked · 3 min" or "Offline · 3 h".
+  - The test-data banner is a small "Test GPS" tag beside "Synced …"; the duplicate fit button is removed.
+  - Fetching right after each GPS sync, using the server's `pollSeconds` (10–60 s), and nothing while the tab is hidden.
+  - **No endless animations:** only the chosen car's pin pulses; the live dot is still; the assistant orb moves only on hover.
+- **Fix, app** (`LiveFleet.tsx`, `lib/tracking.ts`, `hooks.ts`, `map-src/fleet-map.css`):
+  - The counts over the map are now **Moving / Parked / Offline**; the list chips are **All / On trip / Workshop**, so nothing repeats.
+  - A "Test GPS" tag; the city instead of "No registration".
+  - Fetching after each sync.
+  - The map pulse is only on the chosen car; the live dot rings twice, then stays still.
+  - The map rebuilt (1.70 → 1.63 MB).
+- **Rule kept:** a car without a tracker is not counted as "Offline", on both web and app.
+- **Test:** T-86.
+
+## BUG-067 · "Something went wrong" after the staff password on the owner's Samsung (Galaxy A01) · 23 Nov 2026 · ⏸ On hold (owner: Pixel only for now); fix APK ready
+- **Seen by:** the owner, first as "password incorrect", then as "something went wrong".
+- **Found:**
+  - At 19:56 there were two tries in the customer email form, which answers staff accounts like a wrong password (BUG-060, BUG-065).
+  - At 19:57, 19:57 and 19:59 the server accepted the staff password (`auth.staff_password_ok`) and sent the code step. The code was never submitted (challenge attempts 0, no `staff-2fa` rate key).
+  - The same request from the Mac returns a correct `{twoFactor:{mode:"otp",…}}` (HTTP 200). The current app handles it.
+- **Likely cause:** the Samsung has an app from before the two-step sign-in (D-036). That app treats the reply as a finished sign-in, fails, and shows the generic "Something went wrong" (`errorMessage` for non-API errors).
+- **Fix:** a fresh APK with every change so far (API `http://192.168.29.78:4000`, same signing key, so it installs as an update) at `http://192.168.29.78:3000/paradise.apk`.
+- **Waiting:** the owner installs it and signs in. Not ✅ until confirmed.

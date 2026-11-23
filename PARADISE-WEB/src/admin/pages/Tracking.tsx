@@ -21,7 +21,6 @@ import { toast } from '../ui';
 
 maplibregl.setWorkerUrl(mapWorkerUrl);
 
-const REFRESH_MS = 10_000;
 /** Map types (Mappls and satellite types join this list once the Mappls keys are set up). `auto` follows the theme. */
 type MapType = 'auto' | 'dark' | 'light' | 'streets';
 const STYLE_URL = {
@@ -47,14 +46,15 @@ const readMapType = (): MapType => {
 const styleFor = (t: MapType) => STYLE_URL[t === 'auto' ? theme() : t];
 const HOME: [number, number] = [81.28, 21.18]; // Bhilai–Durg
 
-/** `online` and `moving` come from the count chips; the rest are the filter chips. */
-type Filter = 'all' | 'available' | 'rented' | 'maintenance' | 'offline' | 'online' | 'moving';
+/** One row of filters (BUG-066): by movement and signal, then by booking state. */
+type Filter = 'all' | 'moving' | 'parked' | 'offline' | 'rented' | 'maintenance';
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'available', label: 'Available' },
-  { key: 'rented', label: 'Rented' },
-  { key: 'maintenance', label: 'Maintenance' },
+  { key: 'moving', label: 'Moving' },
+  { key: 'parked', label: 'Parked' },
   { key: 'offline', label: 'Offline' },
+  { key: 'rented', label: 'On trip' },
+  { key: 'maintenance', label: 'Workshop' },
 ];
 
 const CONNECTION: Record<TrackerConnection, { label: string; tone: 'good' | 'bad' | 'warn' | 'muted' }> = {
@@ -69,12 +69,12 @@ const theme = (): 'dark' | 'light' => (document.documentElement.dataset.theme ==
 
 function matches(v: TrackedVehicle, f: Filter): boolean {
   if (f === 'all') return true;
-  if (f === 'available') return v.state === 'AVAILABLE' || v.state === 'BOOKED';
-  if (f === 'rented') return v.state === 'ON_RENT' || v.state === 'OVERDUE';
-  if (f === 'maintenance') return v.state === 'MAINTENANCE';
-  if (f === 'online') return v.connection === 'ONLINE';
   if (f === 'moving') return moving(v);
-  return v.connection === 'OFFLINE' || v.connection === 'NO_SIGNAL';
+  if (f === 'parked') return v.connection === 'ONLINE' && !moving(v);
+  // A car without a tracker is not "offline": it has nothing to go offline.
+  if (f === 'offline') return v.connection === 'OFFLINE' || v.connection === 'NO_SIGNAL';
+  if (f === 'rented') return v.state === 'ON_RENT' || v.state === 'OVERDUE';
+  return v.state === 'MAINTENANCE';
 }
 
 function ago(iso: string | null, now: number): string {
@@ -128,20 +128,32 @@ function useFleet(enabled: boolean) {
       inFlight.current = false;
     }
   }, []);
+  // Fetch right after each GPS sync instead of on a blind timer (BUG-066): the server syncs every `pollSeconds`, so the
+  // next fetch is planned for just after the next sync (10–60 s). Nothing is fetched while the tab is hidden.
+  const plan = useRef<number | undefined>(undefined);
+  const latest = useRef<FleetTrackingResponse | undefined>(undefined);
+  latest.current = data;
   useEffect(() => {
     if (!enabled) return;
-    void load();
-    let timer = window.setInterval(() => void load(), REFRESH_MS);
+    let live = true;
+    const schedule = () => {
+      window.clearTimeout(plan.current);
+      if (!live || document.visibilityState !== 'visible') return;
+      const d = latest.current;
+      const every = Math.min(60, Math.max(10, d?.pollSeconds ?? 15)) * 1000;
+      const nextSync = d?.lastSyncAt ? Date.parse(d.lastSyncAt) + every + 1500 : NaN;
+      const wait = Number.isFinite(nextSync) && nextSync - Date.now() > 3000 ? Math.min(every, nextSync - Date.now()) : every;
+      plan.current = window.setTimeout(() => void load().finally(schedule), wait);
+    };
+    void load().finally(schedule);
     const onVis = () => {
-      window.clearInterval(timer);
-      if (document.visibilityState === 'visible') {
-        void load();
-        timer = window.setInterval(() => void load(), REFRESH_MS);
-      }
+      if (document.visibilityState === 'visible') void load().finally(schedule);
+      else window.clearTimeout(plan.current);
     };
     document.addEventListener('visibilitychange', onVis);
     return () => {
-      window.clearInterval(timer);
+      live = false;
+      window.clearTimeout(plan.current);
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [enabled, load]);
@@ -574,7 +586,7 @@ function Detail({
   onFocus: () => void;
   onChanged: () => void;
 }) {
-  const now = useNow(5000);
+  const now = useNow(10_000);
   const st = STATE[v.state];
   const conn = CONNECTION[v.connection];
   const pos = v.position;
@@ -981,7 +993,7 @@ export function Tracking({ user, unitParam }: { user: User; unitParam?: string }
       /* private mode */
     }
   };
-  const now = useNow(5000);
+  const now = useNow(10_000);
 
   // Browser back/forward between cars: start each car in its live view.
   useEffect(() => {
@@ -1003,7 +1015,7 @@ export function Tracking({ user, unitParam }: { user: User; unitParam?: string }
   const mapVehicles = useMemo(() => (selected && !shown.includes(selected) ? [...shown, selected] : shown), [shown, selected]);
   const counts = useMemo(() => {
     const vs = data?.vehicles ?? [];
-    return { online: vs.filter((v) => v.connection === 'ONLINE').length, moving: vs.filter(moving).length, offline: vs.filter((v) => v.connection === 'OFFLINE' || v.connection === 'NO_SIGNAL').length, total: vs.length };
+    return Object.fromEntries(FILTERS.map((f) => [f.key, vs.filter((v) => matches(v, f.key)).length])) as Record<Filter, number>;
   }, [data]);
 
   const select = useCallback((id: string) => {
@@ -1079,49 +1091,31 @@ export function Tracking({ user, unitParam }: { user: User; unitParam?: string }
     <div className={`page trk ${error && data ? 'is-stale' : ''}`}>
       <aside className="trk-side glass">
         <div className="trk-title">
-          <div>
-            <div className="eyebrow">Live fleet tracking</div>
-            <div className="trk-count">
-              <span className="trk-live-dot" /> {counts.online}/{counts.total} online · {counts.moving} moving
-            </div>
-            <div className="trk-stats">
-              <button className={`trk-stat ${filter === 'online' ? 'on' : ''}`} aria-pressed={filter === 'online'} onClick={() => setFilter(filter === 'online' ? 'all' : 'online')}>
-                <i className="g" />
-                <b className="num">{counts.online}</b> Online
-              </button>
-              <button className={`trk-stat ${filter === 'moving' ? 'on' : ''}`} aria-pressed={filter === 'moving'} onClick={() => setFilter(filter === 'moving' ? 'all' : 'moving')}>
-                <i className="m" />
-                <b className="num">{counts.moving}</b> Moving
-              </button>
-              <button className={`trk-stat ${filter === 'offline' ? 'on' : ''}`} aria-pressed={filter === 'offline'} onClick={() => setFilter(filter === 'offline' ? 'all' : 'offline')}>
-                <i className="r" />
-                <b className="num">{counts.offline}</b> Offline
-              </button>
-            </div>
-          </div>
-          <button className="icon-btn" title="Fit all cars on the map" aria-label="Fit all cars" onClick={() => setFitSignal((n) => n + 1)}>
-            <LocateFixed size={18} />
-          </button>
+          <div className="eyebrow">Live</div>
+          <div className="trk-count num">{data ? `${counts.all} ${counts.all === 1 ? 'car' : 'cars'}` : '…'}</div>
         </div>
-        <label className="trk-search">
-          <Search size={16} />
-          <input placeholder="Search registration or car" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search vehicles" />
-        </label>
-        <div className="trk-filters">
-          {FILTERS.map((f) => (
-            <button key={f.key} className={`chip ${filter === f.key ? 'on' : ''}`} onClick={() => setFilter(f.key)}>
-              {f.label}
+        <div className="trk-filters" role="group" aria-label="Show">
+          {FILTERS.filter((f) => f.key === 'all' || f.key === filter || counts[f.key] > 0).map((f) => (
+            <button key={f.key} className={`chip trk-chip k-${f.key} ${filter === f.key ? 'on' : ''}`} aria-pressed={filter === f.key} onClick={() => setFilter(filter === f.key ? 'all' : f.key)}>
+              {f.key !== 'all' && f.key !== 'rented' && f.key !== 'maintenance' ? <i /> : null}
+              {f.label} <b className="num">{counts[f.key]}</b>
             </button>
           ))}
         </div>
-        <Select value={city} onChange={(e) => setCity(e.target.value)} aria-label="City">
-          <option value="">All cities</option>
-          {CITIES.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.name}
-            </option>
-          ))}
-        </Select>
+        <div className="trk-find">
+          <label className="trk-search">
+            <Search size={16} />
+            <input placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search vehicles" />
+          </label>
+          <Select value={city} onChange={(e) => setCity(e.target.value)} aria-label="City">
+            <option value="">All cities</option>
+            {CITIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+        </div>
         <div className="trk-list">
           {!data && !error
             ? [0, 1, 2, 3, 4].map((i) => <Skeleton key={i} h={64} />)
@@ -1130,12 +1124,16 @@ export function Tracking({ user, unitParam }: { user: User; unitParam?: string }
                   <span className={`trk-led c-${v.connection.toLowerCase()} ${moving(v) ? 'is-moving' : ''}`} />
                   <div className="trk-row-text">
                     <div className="strong small trk-row-reg truncate">{v.registrationNumber ?? v.name}</div>
-                    <div className="muted small truncate">{v.registrationNumber ? v.name : 'No registration'}</div>
+                    <div className="muted small truncate">{v.registrationNumber ? v.name : (CITIES.find((c) => c.code === v.homeCity)?.name ?? '')}</div>
                   </div>
                   <div className="trk-row-meta">
-                    <span className={`small ${STATE[v.state].tone}-text`}>{STATE[v.state].label}</span>
-                    <span className="muted small">
-                      {v.position ? (moving(v) ? `${Math.round(v.position.speedKmh ?? 0)} km/h` : ago(v.position.fixAt, now)) : CONNECTION[v.connection].label}
+                    {v.state !== 'AVAILABLE' ? <span className={`small ${STATE[v.state].tone}-text`}>{STATE[v.state].label}</span> : null}
+                    <span className={`small ${moving(v) ? 'trk-speed' : 'muted'}`}>
+                      {moving(v)
+                        ? `${Math.round(v.position?.speedKmh ?? 0)} km/h`
+                        : v.connection === 'ONLINE'
+                          ? `Parked${v.position ? ` · ${ago(v.position.fixAt, now)}` : ''}`
+                          : `${CONNECTION[v.connection].label}${v.position ? ` · ${ago(v.position.fixAt, now)}` : ''}`}
                     </span>
                   </div>
                 </button>
@@ -1196,11 +1194,6 @@ export function Tracking({ user, unitParam }: { user: User; unitParam?: string }
           ) : null}
         </div>
         <div className="trk-banners">
-          {data?.simulated ? (
-            <div className="trk-banner test">
-              <Radio size={15} /> Test data: these positions are simulated until the Pinpoint GPS connection is set up.
-            </div>
-          ) : null}
           {data?.syncError ? (
             <div className="trk-banner warn">
               <SignalZero size={15} /> {data.syncError}
@@ -1217,8 +1210,13 @@ export function Tracking({ user, unitParam }: { user: User; unitParam?: string }
             </div>
           ) : null}
           {data?.lastSyncAt && !data.syncError ? (
-            <div className="trk-banner quiet">
+            <div className="trk-banner quiet" title={data.simulated ? 'Test data: positions are simulated until the Pinpoint GPS connection is set up.' : undefined}>
               <span className="trk-live-dot" /> Synced {ago(data.lastSyncAt, now)}
+              {data.simulated ? (
+                <span className="trk-test">
+                  <Radio size={13} /> Test GPS
+                </span>
+              ) : null}
             </div>
           ) : null}
         </div>

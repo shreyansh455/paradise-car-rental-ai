@@ -62,7 +62,8 @@ html[data-theme='light'] #map {
   background: #d9bc86;
   opacity: 0;
 }
-.trk-pin.is-moving .trk-pulse {
+/* Only the chosen car pulses; a pulse on every moving car kept the WebView repainting all the time (BUG-066). */
+.trk-pin.is-selected .trk-pulse {
   animation: trk-pulse 2.2s ease-out infinite;
 }
 @keyframes trk-pulse {

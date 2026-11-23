@@ -27,17 +27,19 @@ describe('Live fleet helpers', () => {
   });
 
   it('filters: available includes booked, rented includes overdue, offline includes never-seen trackers', () => {
-    expect(matches(vehicle({ state: 'BOOKED' }), 'available')).toBe(true);
+    expect(matches(vehicle({ state: 'BOOKED' }), 'all')).toBe(true);
     expect(matches(vehicle({ state: 'OVERDUE' }), 'rented')).toBe(true);
     expect(matches(vehicle({ connection: 'NO_SIGNAL' }), 'offline')).toBe(true);
     expect(matches(vehicle({ connection: 'NO_TRACKER' }), 'offline')).toBe(false);
-    expect(matches(vehicle({ state: 'MAINTENANCE' }), 'available')).toBe(false);
+    expect(matches(vehicle({ state: 'MAINTENANCE' }), 'maintenance')).toBe(true);
+    expect(matches(vehicle({ state: 'AVAILABLE' }), 'maintenance')).toBe(false);
   });
 
   it('count chips filter: online is a fresh tracker, moving is online at 5 km/h or more', () => {
     const at = (speedKmh: number | null) => ({ lat: 21.2, lng: 81.3, fixAt: '2026-11-22T10:00:00Z', speedKmh, heading: null, ignition: true });
-    expect(matches(vehicle({ connection: 'ONLINE', position: at(0) }), 'online')).toBe(true);
-    expect(matches(vehicle({ connection: 'OFFLINE', position: at(40) }), 'online')).toBe(false);
+    expect(matches(vehicle({ connection: 'ONLINE', position: at(0) }), 'parked')).toBe(true);
+    expect(matches(vehicle({ connection: 'ONLINE', position: at(32) }), 'parked')).toBe(false);
+    expect(matches(vehicle({ connection: 'OFFLINE', position: at(40) }), 'parked')).toBe(false);
     expect(matches(vehicle({ connection: 'ONLINE', position: at(32) }), 'moving')).toBe(true);
     expect(matches(vehicle({ connection: 'ONLINE', position: at(3) }), 'moving')).toBe(false);
     // A stale tracker that last reported speed is not "moving".

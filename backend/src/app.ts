@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
 import multer from 'multer';
 import { config } from './config.ts';
+import { originAllowed } from './lib/origins.ts';
 import { pool } from './db/pool.ts';
 import { AppError } from './lib/errors.ts';
 import { log } from './lib/logger.ts';
@@ -41,7 +42,7 @@ export function createApp() {
   // CORS for the website and admin only; mobile apps are not browsers and do not need it.
   app.use((req, res, next) => {
     const origin = req.headers.origin;
-    if (origin && config.corsOrigins.includes(origin)) {
+    if (originAllowed(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key, X-Paradise-Client');
@@ -51,7 +52,7 @@ export function createApp() {
       res.setHeader('Access-Control-Max-Age', '600');
     }
     if (req.method === 'OPTIONS') {
-      res.status(origin && config.corsOrigins.includes(origin) ? 204 : 403).end();
+      res.status(originAllowed(origin) ? 204 : 403).end();
       return;
     }
     next();

@@ -1432,3 +1432,48 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
 - **Measured** (`scratchpad/audit/navperf.mjs`, 1440×900, normal motion):
   - **Script per switch, dev → built:** Fleet 94–168 → **28 ms**; Bookings 46 → **8 ms**; the other pages 41–116 → **6–18 ms**.
   - **Worst frame, built:** 17–67 ms at normal CPU; ≤ 100 ms with the CPU slowed 4×.
+
+## T-86 · Live page performance and layout (BUG-066) · 23 Nov 2026, 19:00 IST
+- **Tool:** headless Chrome through CDP, 1440×900, temporary admin deleted after (`scratchpad/audit/liveperf.mjs`).
+- **Website:**
+
+| | Before | After |
+|---|---|---|
+| Map ready after opening Live | 1,030 ms | 1,033 ms |
+| Main-thread work per 10 s while open | **910 ms** (about 9 %) | **16 ms** |
+| Style recalculation per 10 s | 203 ms | 0 ms |
+| Endless animations running | 12 | **0** |
+| Data fetches | every 10 s | after each GPS sync (30 s here) |
+
+- **Screenshot after:** a single filter row with counts, compact rows, a small "Test GPS" tag; nothing overlaps.
+- Website `tsc` ✅, build ✅.
+- **App:** `tsc` ✅, lint ✅, jest **32/32** ✅ (filter tests updated: parked, maintenance, offline without tracker).
+
+## T-87 · Network CORS, staff link and Live page on the API and the Pixel (BUG-064 to BUG-066) · 23 Nov 2026, 19:44 IST
+- **API:** `npm run typecheck` ✅; `npm test` **159/159** ✅ (includes the new `test/origins.test.ts`: own IPv4, IPv6 and `.local` preflights 204; evil.example, 203.0.113.5, `localhost.evil.example` and `null` 403).
+- **Android build:** `./gradlew assembleRelease --max-workers=2` ✅ (1 min 28 s, `apiUrl` `http://localhost:4000`); installed on the Pixel over wireless adb (through a local relay) ✅; `adb reverse tcp:4000` ✅.
+- **Pixel screenshot (adb `screencap`):** the sign-in screen shows **"Owner or staff? Sign in here"** under the Email and Create account cards ✅.
+- **Not checked:** the app's Live tab as staff on the phone (needs the owner's staff sign-in and code).
+
+## T-88 · App Live tab on the Pixel as admin (BUG-066 follow-up) · 23 Nov 2026, 20:12 IST
+- **Tool:** adb `screencap` over wireless adb (local relay), owner already signed in as admin on the Pixel.
+- **Build installed at 19:41:** the Live tab shows the "7 Moving · 4 Parked · 2 Offline" chips, the small "Test GPS" tag, the All / On trip / Workshop filters, and speeds on moving cars ✅. It still showed "Available" on every row.
+- **Follow-up change:** rows hide "Available" (only exceptions such as Booked, Rented or Maintenance are labelled), and parked or offline rows read "Parked · 3 h ago" / "Offline · 3 h ago", as on the website.
+- **Checks:** `tsc` ✅, lint ✅, jest **32/32** ✅. APK built (`apiUrl` `http://localhost:4000`) and installed on the Pixel (`Success`) ✅.
+- **Not seen yet:** the phone locked during the install, so the new rows are waiting for the owner to unlock the phone.
+
+## T-89 · Supabase database set-up (D-040) · 23 Nov 2026, 20:40 IST
+- **Tool:** Supabase CLI 3.3.0, curl, Node.
+- **Project:** created in Mumbai; `supabase link` (scratch folder) gave the session-pooler address.
+- **TLS:** `openssl s_client -starttls postgres` against the pooler with `certs/supabase-ca.crt` gives verify code 0 (ok). `test/db-ssl.test.ts` 1/1 ✅.
+- **Migrations 001–011** applied to Supabase ✅ (btree_gist, citext and the overlap guard included).
+- **Data API exposure:**
+  - Before: `GET /rest/v1/users|sessions|staff_backup_codes` with the anon key gave **HTTP 200** ❌ (tables empty, nothing leaked).
+  - After migration 012: `users`, `sessions`, `staff_backup_codes`, `bookings`, `vehicles` all give `42501 permission denied` ✅. GraphQL: extension off. No grants left for anon, authenticated or PUBLIC on the 39 tables ✅.
+- **Seed:** cities, 14 cars, dev test customer ✅ (no admin, on purpose).
+- **Live API on Supabase** (port 4100, jobs off):
+  - `/health` ok ✅;
+  - `/v1/vehicles` 14 cars in 170 ms ✅;
+  - customer OTP request, verify and `/v1/me` ✅ (writes `otp_challenges`, `sessions`).
+  - The check script printed the test session's access token by mistake; that session was revoked at once. No errors in the server log.
+- **Local:** typecheck ✅, `npm test` **160/160** ✅; migration 012 applied to `paradise_dev` (no effect, as designed).

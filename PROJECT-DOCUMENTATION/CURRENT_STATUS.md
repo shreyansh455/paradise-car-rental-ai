@@ -1,15 +1,15 @@
 # Current status
 
-> **Updated:** 23 Nov 2026, 17:00 IST, session S-17 (committed: two-step sign-in, refund approval, Paradise Assistant on Claude, security fixes, admin page transitions, plain My Trips page)
+> **Updated:** 23 Nov 2026, 19:45 IST, session S-17 (Supabase database D-040, lighter Live page BUG-066, staff link BUG-065, any-network development CORS BUG-064; not committed yet)
 
 ## Right now
 
 | | |
 |---|---|
 | **Active project** | **AI + BACKEND + WEB + ANDROID:** Paradise Assistant on Claude (AI-03) |
-| **Last modification** | S-17 afternoon and evening work, committed after `81309bf`. Port 3000 serves the production build (`vite preview`) |
-| **Tests** | T-75 to T-82: API 158/158 · browser: two-step 13/13, refunds 13/13, OTP step 6/6 · app tsc, lint, jest 32/32 · APK installed |
-| **Next task** | The owner adds `ANTHROPIC_API_KEY` to `backend/.env`, then a live assistant check on the phone. SEC-06 decisions, MAP-01 (Mappls token), GPS-02 (Pinpoint) |
+| **Last modification** | BUG-064 to BUG-066 (uncommitted, after `90562d9`). Port 3000 serves the production build (`vite preview`) |
+| **Tests** | T-89: Supabase set up and locked down, API 160/160 · T-86 to T-88: Live page idle work 910 → 16 ms per 10 s, staff link seen on the Pixel · earlier T-75 to T-82: API 158/158 · browser: two-step 13/13, refunds 13/13, OTP step 6/6 · app tsc, lint, jest 32/32 · APK installed |
+| **Next task** | Owner approves the commit of BUG-064 to BUG-066. Then the owner adds `ANTHROPIC_API_KEY` to `backend/.env`, then a live assistant check on the phone. SEC-06 decisions, MAP-01 (Mappls token), GPS-02 (Pinpoint) |
 | **Waiting on the owner** | Anthropic API key (`ANTHROPIC_API_KEY`) · two-step set-up · SEC-06 decisions · Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
 
 **Earlier status (21 Nov):** the secure admin system, fleet finance, the web admin panel and the admin assistant (D-023); walk-in booking ADMIN-09 (T-38). The Super Admin `owner@paradise.local` has a simple development password (told to the owner directly) that **must be replaced before launch**.

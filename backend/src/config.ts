@@ -15,6 +15,11 @@ const schema = z.object({
   DEV_SIGN_IN: z.enum(['true', 'false']).default('false'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   DATABASE_SSL: z.enum(['true', 'false']).default('false'),
+  /**
+   * Certificate authority for DATABASE_SSL when the database uses its own CA (Supabase: Project Settings → Database →
+   * SSL certificate). A path to a PEM file, or the PEM text itself (\\n escapes allowed, for hosts that take one-line values).
+   */
+  DATABASE_SSL_CA: optional,
 
   /** HMAC secret for access tokens. Generate with: openssl rand -base64 48 */
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
@@ -55,6 +60,7 @@ const schema = z.object({
 
   /** Comma-separated list of browser origins allowed to call the API. Mobile apps do not need CORS. */
   CORS_ORIGINS: z.string().default(''),
+  CORS_ALLOW_OWN_HOST: z.enum(['true', 'false']).optional(),
   /**
    * The web admin panel's own origin(s), e.g. https://admin.example.com (also listed in CORS_ORIGINS). When set, the
    * staff web session (X-Paradise-Client: web-admin) is only issued to and refreshed from these origins, so a script on
@@ -132,6 +138,8 @@ const schema = z.object({
 
 export type Config = z.infer<typeof schema> & {
   corsOrigins: string[];
+  /** Development: also allow pages served by this computer at any of its current addresses (lib/origins.ts). */
+  corsOwnHost: boolean;
   adminOrigins: string[];
   devSignIn: boolean;
   isProduction: boolean;
@@ -160,6 +168,7 @@ function load(): Config {
   const config: Config = {
     ...env,
     corsOrigins,
+    corsOwnHost: env.NODE_ENV !== 'production' && env.CORS_ALLOW_OWN_HOST !== 'false',
     adminOrigins: env.ADMIN_ORIGINS.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean),
     isProduction: env.NODE_ENV === 'production',
     isTest: env.NODE_ENV === 'test',
@@ -190,6 +199,7 @@ function load(): Config {
     if (env.RAZORPAY_API_BASE !== 'https://api.razorpay.com') fatal.push('RAZORPAY_API_BASE must not be overridden in production.');
     if (env.GOOGLE_JWKS_URL !== 'https://www.googleapis.com/oauth2/v3/certs') fatal.push('GOOGLE_JWKS_URL must not be overridden in production.');
     if (corsOrigins.includes('*')) fatal.push('CORS_ORIGINS must list exact origins, not *.');
+    if (env.CORS_ALLOW_OWN_HOST === 'true') fatal.push('CORS_ALLOW_OWN_HOST is for development only.');
     if (!config.adminOrigins.length) fatal.push('ADMIN_ORIGINS must name the web admin panel\'s own origin (a separate host from the website).');
     if (config.devSignIn || env.DEV_SIGN_IN === 'true') fatal.push('DEV_SIGN_IN (codes returned in responses) is not allowed in production.');
     if (fatal.length) throw new Error(`Refusing to start in production:\n  - ${fatal.join('\n  - ')}`);

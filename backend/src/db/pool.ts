@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { config } from '../config.ts';
 import { log } from '../lib/logger.ts';
+import { databaseSsl } from './ssl.ts';
 
 // Return BIGINT/COUNT as numbers (values here never exceed 2^53) and keep timestamps as Date.
 pg.types.setTypeParser(20, (v) => Number(v));
@@ -9,7 +10,7 @@ pg.types.setTypeParser(1082, (v) => v);
 
 export const pool = new pg.Pool({
   connectionString: config.DATABASE_URL,
-  ssl: config.DATABASE_SSL === 'true' ? { rejectUnauthorized: true } : undefined,
+  ssl: databaseSsl(config.DATABASE_SSL === 'true', config.DATABASE_SSL_CA),
   max: 10,
   idleTimeoutMillis: 30_000,
   statement_timeout: 15_000,

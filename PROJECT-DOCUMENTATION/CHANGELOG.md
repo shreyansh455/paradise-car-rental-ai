@@ -2,6 +2,26 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-11-23 · S-17 (night, later): Supabase database
+
+### Added
+- **Supabase hosts the test database (D-040).** The project is in Mumbai, the connection is verified over TLS (new `DATABASE_SSL_CA` setting), and the tables and starter data are in place. The API stays the only client. See `guides/SUPABASE.md`.
+
+### Security
+- **Migration 012:** Supabase's public key gets no access to our tables. Before the fix it could read and write them.
+
+## 2026-11-23 · S-17 (night): lighter Live page, staff link in the app, any network in development
+
+### Changed
+- **Live page (web admin and app) is lighter and simpler (BUG-066).**
+  - **Filters:** one row with counts: All, Moving, Parked, Offline, On trip, Workshop.
+  - **Layout:** compact rows and a small "Test GPS" tag.
+  - **Lighter:** no endless animations, and data refreshes after each GPS sync. The web page's idle work fell from 910 to 16 ms per 10 s.
+- **App sign-in shows "Owner or staff? Sign in here" (BUG-065).**
+
+### Fixed
+- **Development only:** the website keeps working when the laptop changes network, for example a phone hotspot (BUG-064). Production still allows only `CORS_ORIGINS`.
+
 ## 2026-11-23 · S-17 (evening, last): smooth admin page changes, plain customer "My Trips"
 
 ### Changed

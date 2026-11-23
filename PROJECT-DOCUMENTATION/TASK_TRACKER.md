@@ -32,6 +32,8 @@ Last updated: 23 Nov 2026, session S-17.
 | WEB-14 | Phone top bar stays frosted glass; broken colour-with-opacity classes fixed (BUG-059) | ✅ | T-75 |
 | WEB-15 | Admin page transitions and data kept per page; no lag on page changes (BUG-062) | ✅ | T-83, T-84: worst frame 50–83 ms at the click only (was 933 ms) |
 | WEB-16 | Customer My Trips page: plain text, real counts, fake content removed (BUG-063) | ✅ | Build ✅; Chrome check, no old words left |
+| WEB-17 | Live page lighter and simpler in the web admin and app: one filter row with counts, compact rows, no endless animations, refresh after each GPS sync (BUG-066) | ✅ | T-86: idle work 910 → 16 ms per 10 s; app jest 32/32. App Live tab not yet checked as staff on the phone |
+| WEB-18 | Development: website works on any network the laptop joins (BUG-064); visible staff sign-in link in the app (BUG-065) | ✅ | T-87: API 159/159; link seen on the Pixel |
 
 ## ANDROID: `PARADISE-ANDROID/`
 
@@ -131,6 +133,7 @@ Last updated: 23 Nov 2026, session S-17.
 | SEC-08 | Staff second step as a sent code, like customer OTP, for now (D-038); real protection needs SMS (BE-02) | ✅ | T-81: API 151/151, browser 6/6, APK installed |
 | AI-03 | Paradise Assistant (admin) on Claude: voice and text fleet and inventory changes with one-tap confirm (D-039) | 🟡 | T-82: API 158/158 against a scripted Claude stand-in. Live check waits for the owner's ANTHROPIC_API_KEY |
 | DEPLOY-01 | Free test deployment on Render (API + PostgreSQL, `render.yaml`) so testers can use the app; APK built against the Render https address | 🟡 | Prepared and tested locally (T-64). Needs the owner's commit/push approval and a Render account |
+| DB-01 | Supabase as the hosted PostgreSQL (D-040): project in Mumbai, verified TLS (`DATABASE_SSL_CA`), migrations 001–012, Data API locked out, guide `guides/SUPABASE.md` | ✅ | T-89: migrations applied, anon key refused (42501), live API check on Supabase, API 160/160 |
 | GPS-01 | Live fleet tracking: backend GPS service, web admin Live page, Android admin Live tab, RBAC + audit, tracker linking, history/trips, map types, full-screen map (`guides/FLEET_TRACKING.md`) | 🟡 | Built and tested with labelled test data (T-66, T-67, T-68: API 135/135, web e2e 52/52, app map page 9/9, app jest 32/32). Android Live tab checked on the phone (T-69). Waiting for GPS-02 (real Pinpoint data) before ✅ |
 | GPS-02 | Connect the Pinpoint API (`pinpointProvider` in `backend/src/modules/tracking/providers.ts`), contract test, link real trackers, verify real fixes against the vendor's app | ⛔ | Waiting for the vendor's API documentation and credentials (owner requested them 22 Nov 2026) |
 | MAP-01 | Mappls map types (satellite, hybrid, Mappls streets) on web and Android through a backend-held web token (D-033) | ⛔ | Waiting for the owner's Mappls web token in `backend/.env` (`MAPPLS_WEB_TOKEN`) |

@@ -5,16 +5,17 @@ import type { TrackedVehicle, TrackingHistoryResponse } from '@shared/api-types'
 export const dayIst = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 
 /** `online` and `moving` come from the count chips; the rest are the filter chips. */
-export type Filter = 'all' | 'available' | 'rented' | 'maintenance' | 'offline' | 'online' | 'moving';
+/** Movement and signal (the counts over the map) and booking state (the list's own chips) (BUG-066). */
+export type Filter = 'all' | 'moving' | 'parked' | 'offline' | 'rented' | 'maintenance';
 
 export const moving = (v: TrackedVehicle) => v.connection === 'ONLINE' && (v.position?.speedKmh ?? 0) >= 5;
 export function matches(v: TrackedVehicle, f: Filter) {
   if (f === 'all') return true;
-  if (f === 'available') return v.state === 'AVAILABLE' || v.state === 'BOOKED';
+  if (f === 'moving') return moving(v);
+  if (f === 'parked') return v.connection === 'ONLINE' && !moving(v);
   if (f === 'rented') return v.state === 'ON_RENT' || v.state === 'OVERDUE';
   if (f === 'maintenance') return v.state === 'MAINTENANCE';
-  if (f === 'online') return v.connection === 'ONLINE';
-  if (f === 'moving') return moving(v);
+  // A car without a tracker is not "offline": it has nothing to go offline.
   return v.connection === 'OFFLINE' || v.connection === 'NO_SIGNAL';
 }
 export function ago(iso: string | null, now: number) {

@@ -963,3 +963,85 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
   - admin page transitions (BUG-062);
   - the plain My Trips page (BUG-063).
 - **Next:** the owner's `ANTHROPIC_API_KEY`, then a live assistant check; SEC-06 decisions; MAP-01; GPS-02.
+
+### Update 19:45 (IST, 23 Nov) · BACKEND + WEB + ANDROID · BUG-064 to BUG-066
+- **Owner's requests:** run the website and app on other networks (mobile hotspot) and wirelessly on the phone; the owner's password looked "incorrect" in the app; then make the Live (location) page faster, lighter and simpler.
+- **Files:**
+  - backend: new `src/lib/origins.ts` and `test/origins.test.ts`; `src/app.ts`, `src/config.ts`;
+  - web: `src/admin/pages/Tracking.tsx`, `src/admin/admin.css`;
+  - app: `src/app/(auth)/sign-in.tsx`, `src/app/(auth)/email.tsx`, `src/lib/tracking.ts`, `src/__tests__/tracking.test.ts`, `src/components/fleet-map/LiveFleet.tsx`, `src/api/hooks.ts`, `map-src/fleet-map.css`, regenerated `mapHtml.generated.ts`.
+- **Done:**
+  - **BUG-064:** in development the API also allows pages served by this computer at its current addresses, so the website works on any network. Production is unchanged.
+  - **BUG-065:** visible "Owner or staff? Sign in here" links in the app. The owner had been typing into the customer form.
+  - **BUG-066, web Live page:**
+    - one row of filters with counts (All, Moving, Parked, Offline, On trip, Workshop);
+    - compact rows and a small "Test GPS" tag;
+    - no endless animations; data fetched after each GPS sync, paused while the tab is hidden.
+  - **BUG-066, app Live tab:** the same filters, smart refresh timing, the pulse only on the selected car.
+- **Errors found and fixed:**
+  - adb couldn't reach the phone ("No route to host", the macOS Local Network permission), so a local TCP relay was used.
+  - The Samsung hotspot can't do wireless debugging (it pairs over IPv6 only).
+  - The quick internet tunnels died when the Mac changed network.
+  - The log dates were wrong (24 → 23 Nov).
+- **Tests:** T-86 (web idle work 910 → 16 ms per 10 s, endless animations 12 → 0); T-87 (API 159/159, APK built and installed on the Pixel, staff link seen on the screen). App: tsc, lint, jest 32/32.
+- **Pending:** the app Live tab checked as staff on the phone; owner's commit approval. Not committed.
+- **Next task:** owner's approval to commit BUG-064 to BUG-066; then `ANTHROPIC_API_KEY`, SEC-06, MAP-01, GPS-02.
+
+### Update 20:05 (IST, 23 Nov) · BACKEND · DB-SUPABASE (started)
+- **Owner's request:** use Supabase (through the Supabase CLI) as the hosted PostgreSQL. Only the database: our API keeps all business rules; no Supabase Auth and no direct database access from the website or app.
+- **Done:**
+  - Supabase CLI 3.3.0 installed (Homebrew).
+  - New setting `DATABASE_SSL_CA` (a PEM file path or the PEM text): `src/db/ssl.ts`, `src/config.ts`, `src/db/pool.ts`, `.env.example`. It's needed because Supabase signs with its own certificate authority, and we keep full certificate checks.
+  - New `test/db-ssl.test.ts`: 1/1 ✅, typecheck ✅.
+- **Waiting:** the owner runs `supabase login` in their own terminal (browser sign-in; the key stays on the Mac).
+- **Next:** create the project (Mumbai region) with the CLI and a password generated on the Mac and never printed; write the session-pooler address into a git-ignored file; run our migrations; run the tests against it.
+
+### Update 20:10 (IST, 23 Nov) · ANDROID · BUG-067
+- **Owner's report:** the Samsung said "incorrect", then "something went wrong" at admin sign-in.
+- **Found:** the password is correct (accepted 3 times), and the server's code step is correct. The Samsung most likely has an app older than the two-step sign-in.
+- **Done:** built a fresh home-Wi-Fi APK (`./gradlew assembleRelease --max-workers=2`, Gradle stopped after; `apiUrl` checked; "Test GPS" present; same signer SHA-256 `5e01…5b71`) and put it at `http://192.168.29.78:3000/paradise.apk`.
+- **Next:** the owner installs it on the Samsung and signs in through "Owner or staff? Sign in here"; then Supabase after `supabase login`.
+
+### Update 20:13 (IST, 23 Nov) · ANDROID · BUG-066 follow-up (Pixel only, owner's choice)
+- **Owner:** focus on the Pixel for now, not the Samsung. BUG-067 is on hold.
+- **Done:**
+  - Checked the app Live tab on the Pixel as admin (T-88).
+  - `LiveFleet.tsx` rows: "Available" hidden, and "Parked · ago" / "Offline · ago" wording, as on the web.
+  - Rebuilt the app and installed it on the Pixel.
+- **Next:** the owner unlocks the Pixel, then a screenshot check of the new rows; Supabase after `supabase login`; commit approval.
+
+### Update 20:40 (IST, 23 Nov) · BACKEND · D-040 Supabase database
+- **Owner's request:** "set up supabase" with the Supabase CLI.
+- **Files:**
+  - new: `backend/src/db/ssl.ts`, `backend/test/db-ssl.test.ts`, `backend/src/db/migrations/012_supabase_lockdown.sql`, `backend/certs/supabase-ca.crt` (public CA), `PROJECT-DOCUMENTATION/guides/SUPABASE.md`, git-ignored `backend/.env.supabase`;
+  - modified: `backend/src/config.ts`, `backend/src/db/pool.ts`, `backend/.env.example`, DECISION_LOG (D-040).
+- **Done:**
+  - Organisation and project created in Mumbai.
+  - Password generated privately; session pooler with verified TLS.
+  - Migrations 001–012 and starter data on Supabase.
+  - Closed Supabase's public Data API access to our tables.
+  - Live API check on Supabase passed.
+- **Errors found and fixed:** the public anon key could read and write all tables (fixed by migration 012). A check printed a test session token (session revoked).
+- **Tests:** T-89; API 160/160.
+- **Pending:**
+  - an admin account on Supabase when the test site goes live;
+  - pointing DEPLOY-01 (Render) at Supabase;
+  - whether to copy the local fleet data;
+  - commit approval (BUG-064 to BUG-066 and D-040 are uncommitted).
+
+### Update 20:50 (IST, 23 Nov) · TOOLING · Supabase MCP server
+- **Owner pasted Supabase's MCP set-up.** The `claude` CLI isn't on this shell's PATH, so the project-scope config was written directly to `.mcp.json` with the same server and URL as `claude mcp add --scope project`. JSON is valid; documented in `guides/SUPABASE.md`.
+- **Waiting:** the owner signs in to the MCP server from a regular terminal (`claude` → `/mcp` → supabase → Authenticate). Agent Skills (`npx skills add supabase/agent-skills`) not installed (optional).
+
+### Update 21:05 (IST, 23 Nov) · DEPLOY-01 · online test deploy (in progress)
+- **Owner's request:** deploy safely so other people can use the app without home Wi-Fi.
+- **Done:**
+  - Render CLI 2.38 installed.
+  - `render.yaml`: API on Supabase (`DATABASE_URL` secret, `DATABASE_SSL`, `DATABASE_SSL_CA`, `CORS_ORIGINS`) and the website as a static site. `/v1/*` will be rewritten to the API, so the website's sign-in cookie stays first-party.
+  - Web build checked with an online API address.
+  - All changes staged; secret scan clean.
+- **Blocked:** the commit and push needs the owner's explicit OK (the safety check refused it); `render login` not done yet.
+- **Plan after that:**
+  1. Create the API and website on Render (free, Singapore), with a strong generated admin password saved to a private file on the Mac.
+  2. Build the APK against the https API.
+  3. Publish it at a public download link (the code repo is private).

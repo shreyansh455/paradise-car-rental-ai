@@ -551,13 +551,23 @@ export function useCreateManualBooking() {
 
 // ------------------------------------------------------------------ fleet GPS tracking (GPS-01)
 
-/** Live positions of every car (staff with tracking:view). Refreshes every 10 s while the screen is open. */
+/**
+ * Live positions of every car (staff with tracking:view). Fetched just after each GPS sync (the server syncs every
+ * `pollSeconds`), 10–60 s apart, only while the screen is open and the app is in front (BUG-066).
+ */
 export const useFleetTracking = (enabled = true) =>
   useQuery({
     queryKey: ['tracking', 'fleet'],
     enabled,
     queryFn: () => api.get<FleetTrackingResponse>('/v1/staff/tracking/fleet'),
-    refetchInterval: enabled ? 10_000 : false,
+    refetchInterval: (q) => {
+      if (!enabled) return false;
+      const d = q.state.data;
+      const every = Math.min(60, Math.max(10, d?.pollSeconds ?? 15)) * 1000;
+      const nextSync = d?.lastSyncAt ? Date.parse(d.lastSyncAt) + every + 1500 : NaN;
+      const wait = nextSync - Date.now();
+      return Number.isFinite(wait) && wait > 3000 ? Math.min(every, wait) : every;
+    },
     refetchIntervalInBackground: false,
   });
 

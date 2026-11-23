@@ -3907,3 +3907,88 @@ html.vt-page .main {
     }
   }
 }
+
+/* ================================================================== Live page, simpler and lighter (BUG-066) */
+/* One row of filters with counts; the coloured dot matches the car's dot on the list and the map. */
+.trk-count {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text);
+  margin-top: 2px;
+}
+.trk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.trk-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.trk-chip.k-moving i {
+  background: var(--gold);
+}
+.trk-chip.k-parked i {
+  background: var(--good);
+}
+.trk-chip.k-offline i {
+  background: var(--bad);
+}
+.trk-chip b {
+  font-weight: 700;
+  opacity: 0.75;
+}
+.trk-find {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.trk-find .input {
+  width: auto;
+  min-width: 0;
+  max-width: 140px;
+}
+.trk-speed {
+  color: var(--gold);
+  font-weight: 700;
+}
+.trk-test {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+/* No animation that runs for ever: the live dot is still, and only the chosen car's pin pulses. Idle CPU dropped from
+   ~9% to near zero in the measurement (T-86). */
+.trk-live-dot {
+  animation: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent);
+}
+.trk-pin.is-moving .trk-pulse {
+  animation: none;
+}
+.trk-pin.is-selected .trk-pulse {
+  animation: trk-pulse 2.2s ease-out infinite;
+}
+.trk-led.c-online.is-moving {
+  box-shadow: none;
+}
+/* The assistant's floating orb (every page) moves only when pointed at, not all the time. */
+.fab .orb-l,
+.fab .orb-glow {
+  animation-play-state: paused;
+}
+.fab:hover .orb-l,
+.fab:hover .orb-glow,
+.fab:focus-visible .orb-l,
+.fab:focus-visible .orb-glow {
+  animation-play-state: running;
+}

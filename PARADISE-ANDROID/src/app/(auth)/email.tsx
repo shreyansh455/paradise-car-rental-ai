@@ -76,6 +76,12 @@ export default function EmailSignIn() {
           Forgot password?
         </Text>
       </Pressable>
+      {/* Staff accounts are refused here with the same answer as a wrong password (BUG-060): show the way (BUG-065). */}
+      <Pressable accessibilityRole="button" onPress={() => router.push('/staff-sign-in')} style={{ alignSelf: 'center', paddingVertical: 12 }} hitSlop={8}>
+        <Text variant="small" tone={error ? 'accent' : 'tertiary'} weight={error ? 'bold' : undefined}>
+          Owner or staff? Use staff sign-in
+        </Text>
+      </Pressable>
     </Screen>
   );
 }

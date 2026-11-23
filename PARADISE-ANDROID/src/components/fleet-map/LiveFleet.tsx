@@ -29,12 +29,11 @@ import type { FleetUnitState, TrackedVehicle, TrackerConnection, TrackingHistory
  * vendor). Positions are labelled as test data while the Pinpoint connection is pending.
  */
 
+// The counts over the map filter by movement and signal; these chips by booking state, so nothing repeats (BUG-066).
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'available', label: 'Available' },
-  { key: 'rented', label: 'Rented' },
-  { key: 'maintenance', label: 'Maintenance' },
-  { key: 'offline', label: 'Offline' },
+  { key: 'rented', label: 'On trip' },
+  { key: 'maintenance', label: 'Workshop' },
 ];
 const CITIES = [
   { code: '', name: 'All cities' },
@@ -144,12 +143,7 @@ export function LiveFleet({ inTab = false }: { inTab?: boolean }) {
   }, [data, query, city, filter]);
   const counts = useMemo(() => {
     const vs = data?.vehicles ?? [];
-    return {
-      online: vs.filter((v) => v.connection === 'ONLINE').length,
-      moving: vs.filter(moving).length,
-      offline: vs.filter((v) => v.connection === 'OFFLINE' || v.connection === 'NO_SIGNAL').length,
-      total: vs.length,
-    };
+    return { moving: vs.filter((v) => matches(v, 'moving')).length, parked: vs.filter((v) => matches(v, 'parked')).length, offline: vs.filter((v) => matches(v, 'offline')).length, total: vs.length };
   }, [data]);
 
   // ---- bottom sheet (three heights: peek, half, full), dragged by its handle
@@ -413,8 +407,8 @@ export function LiveFleet({ inTab = false }: { inTab?: boolean }) {
             </Animated.View>
           </View>
           <Animated.View entering={reduce ? undefined : FadeInDown.delay(80).duration(380)} style={[styles.stats, { top: insets.top + 62 }]} pointerEvents="box-none">
-            <StatChip color={c.success} label="Online" value={data ? counts.online : null} on={filter === 'online'} onPress={() => setFilter(filter === 'online' ? 'all' : 'online')} />
-            <StatChip color={c.accent} glow label="Moving" value={data ? counts.moving : null} on={filter === 'moving'} onPress={() => setFilter(filter === 'moving' ? 'all' : 'moving')} />
+            <StatChip color={c.accent} label="Moving" value={data ? counts.moving : null} on={filter === 'moving'} onPress={() => setFilter(filter === 'moving' ? 'all' : 'moving')} />
+            <StatChip color={c.success} label="Parked" value={data ? counts.parked : null} on={filter === 'parked'} onPress={() => setFilter(filter === 'parked' ? 'all' : 'parked')} />
             <StatChip color={c.danger} label="Offline" value={data ? counts.offline : null} on={filter === 'offline'} onPress={() => setFilter(filter === 'offline' ? 'all' : 'offline')} />
           </Animated.View>
         </>
@@ -423,8 +417,8 @@ export function LiveFleet({ inTab = false }: { inTab?: boolean }) {
         {data?.simulated ? (
           <Animated.View entering={reduce ? undefined : FadeIn.delay(200)} style={[styles.banner, { backgroundColor: c.glass, borderColor: c.accent }]}>
             <Ionicons name="radio-outline" size={14} color={c.accentText} />
-            <Text variant="caption" tone="accent" style={{ flexShrink: 1 }}>
-              Test data until the Pinpoint GPS connection is set up
+            <Text variant="caption" tone="accent" weight="bold" style={{ flexShrink: 1 }}>
+              Test GPS
             </Text>
           </Animated.View>
         ) : null}
@@ -644,9 +638,10 @@ function CarCard({ v, now, bottom, onClose, onOpen }: { v: TrackedVehicle; now: 
 function LivePulse({ color }: { color: string }) {
   const reduce = useReduceMotion();
   const t = useSharedValue(0);
+  // One ring when the screen opens, then still: an endless loop kept the UI thread busy for nothing (BUG-066).
   useEffect(() => {
     if (reduce) return;
-    t.set(withRepeat(withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }), -1, false));
+    t.set(withRepeat(withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }), 2, false));
   }, [reduce, t]);
   const ring = useAnimatedStyle(() => ({
     opacity: 0.55 * (1 - t.value),
@@ -983,9 +978,11 @@ function VehicleRow({ v, now, onPress }: { v: TrackedVehicle; now: number; onPre
             <Text variant="bodyStrong" numberOfLines={1}>
               {v.name}
             </Text>
-            <Text variant="caption" tone="tertiary" numberOfLines={1}>
-              No registration
-            </Text>
+            {CITIES.find((x) => x.code && x.code === v.homeCity) ? (
+              <Text variant="caption" tone="tertiary" numberOfLines={1}>
+                {CITIES.find((x) => x.code === v.homeCity)!.name}
+              </Text>
+            ) : null}
           </>
         )}
       </View>
@@ -999,12 +996,16 @@ function VehicleRow({ v, now, onPress }: { v: TrackedVehicle; now: number; onPre
           </View>
         ) : (
           <Text variant="caption" tone="tertiary">
-            {v.position ? ago(v.position.fixAt, now) : CONNECTION[v.connection].label}
+            {/* Same wording as the web Live page: "Parked · 5 min ago", "Offline · 3 h ago", or the tracker state. */}
+            {v.position ? `${v.connection === 'ONLINE' ? 'Parked' : CONNECTION[v.connection].label} · ${ago(v.position.fixAt, now)}` : CONNECTION[v.connection].label}
           </Text>
         )}
-        <Text variant="caption" tone={st.tone === 'success' ? 'success' : st.tone === 'danger' ? 'danger' : st.tone === 'warning' ? 'warning' : st.tone === 'accent' ? 'accent' : 'secondary'}>
-          {st.label}
-        </Text>
+        {/* Most cars are Available, so only the exceptions (booked, on trip, workshop…) are labelled. */}
+        {v.state !== 'AVAILABLE' ? (
+          <Text variant="caption" tone={st.tone === 'success' ? 'success' : st.tone === 'danger' ? 'danger' : st.tone === 'warning' ? 'warning' : st.tone === 'accent' ? 'accent' : 'secondary'}>
+            {st.label}
+          </Text>
+        ) : null}
       </View>
     </PressableScale>
   );

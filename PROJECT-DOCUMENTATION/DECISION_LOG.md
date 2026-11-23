@@ -472,3 +472,24 @@ The owner also asked to sign the owner account out everywhere. 7 open sessions w
 **Still needed from the owner:** an Anthropic API key in `backend/.env` (`ANTHROPIC_API_KEY=…`). It is billed per use by Anthropic.
 
 **The customer chat assistant** on the website still uses Google Gemini (not changed).
+
+## D-040 · 23 Nov 2026 · Supabase hosts the test PostgreSQL database (database only)
+**Decision (owner: "use Supabase", "use Supabase CLI"):** the hosted database for the tester deployment is a Supabase project, `paradise-car-rental` (ref `zrhgiodmzyteqvfwmtii`, organisation "Paradise Car Rental", region `ap-south-1` Mumbai, free plan, PostgreSQL 17). It replaces Render's free database in DEPLOY-01, which expires; Supabase's free database doesn't expire, though it pauses after about a week without use.
+
+**What stays the same:**
+- Our API (`backend/`) remains the only client and keeps every business rule.
+- No Supabase Auth, Storage or Data API, and the website and app never talk to Supabase directly.
+- Schema changes still go through our own migrations (`src/db/migrations`, `npm run migrate`), not `supabase db push`.
+
+**How it connects:**
+- Session pooler, `aws-0-ap-south-1.pooler.supabase.com:5432`, user `postgres.<ref>`. Session mode is needed because the migration runner holds an advisory lock; it is also reachable over IPv4.
+- TLS is fully verified: `DATABASE_SSL=true`, `DATABASE_SSL_CA=./certs/supabase-ca.crt` (Supabase Root 2021 CA, public, checked against the live server).
+- The settings live in the git-ignored `backend/.env.supabase` (mode 600). The password was generated on the Mac and never shown.
+
+**Security:**
+- Supabase publishes the `public` schema to its public `anon` key. Before the fix, the tables answered HTTP 200 to that key.
+- Migration `012_supabase_lockdown.sql` removes all access for `anon` and `authenticated`, for today's tables and future ones. It does nothing where those roles don't exist (local, Render).
+
+**Not done (on purpose):**
+- The full test suite is not run against Supabase, because it drops and recreates the `public` schema.
+- No admin account yet: the `.env` bootstrap password is outdated. Create the admin with the setup command when the test site goes live.

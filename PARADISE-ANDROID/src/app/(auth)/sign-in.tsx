@@ -141,6 +141,11 @@ export default function SignIn() {
           </Text>
         </Card>
       </Animated.View>
+      {/* Owners and staff sign in on their own screen (customer forms refuse staff accounts, BUG-060). Visible now, as on
+          the website: the owner could not find the hidden long-press (BUG-065). */}
+      <Animated.View entering={enter(6)} style={{ alignItems: 'center' }}>
+        <Button label="Owner or staff? Sign in here" variant="ghost" size="sm" icon="shield-checkmark-outline" fullWidth={false} onPress={() => router.push('/staff-sign-in')} />
+      </Animated.View>
     </Screen>
   );
 }
