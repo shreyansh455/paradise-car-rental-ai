@@ -23,7 +23,14 @@ import { log } from '../../lib/logger.ts';
 import { analytics } from './analytics.ts';
 import { listFleet, unitDetail } from './fleet.ts';
 import { saveProposal, UNIT_FIELDS, VEHICLE_FIELDS, type FieldChange, type NewVehicle, type PlannedAction } from './assistant-actions.ts';
-import type { AdminAssistantResponse, AssistantProposal, ExpenseCategory, ServiceType } from '../../../../shared/api-types.ts';
+import { FIELD_BY_KEY, formatFieldValue, getPublicFieldRegistry, validateFieldValue } from './vehicle-registry.ts';
+import { getVehicleBookingHistory, getVehicleDetails, getVehicleExpiryAlerts, getVehicleHistory, getVehicleServiceHistory, searchVehicles } from './vehicle-profile.ts';
+import { TOOL_BY_NAME, executeRegisteredTool } from './intelligence/tool-registry.ts';
+import { loadSessionContext, saveSessionContext } from './intelligence/session.ts';
+import { buildMemoryPromptBlock } from './intelligence/memory.ts';
+import { createChangeRequest, getApplicationCapabilities, isDevChangeCategory, classifyRequest } from './intelligence/capabilities.ts';
+import { getSettings } from '../../lib/settings.ts';
+import type { AdminAssistantResponse, AssistantProposal, ExpenseCategory, ServiceType, VehicleExpiryKind, VehicleExpiryStatus } from '../../../../shared/api-types.ts';
 
 const MAX_CHANGES = 25;
 const MAX_ITERATIONS = 10;
@@ -43,18 +50,26 @@ const SYSTEM = `You are Paradise Assistant, the operations assistant inside the 
 Your job is to save them manual work: answer questions about the fleet, bookings and money, and turn spoken or typed instructions into exact changes to the fleet and inventory.
 
 How to work:
-- Every number you state must come from a tool result in this conversation. Never guess prices, counts, dates or money. If a tool does not give you something, say you do not have it.
-- Before changing anything, look the cars up with get_fleet so you use real unitId / vehicleId values and current values. A car model (vehicleId) can have several physical cars (unitId), each with its own registration number. Prices, deposits and model details belong to the model; registration, colour, home branch, service, expenses, maintenance and active/inactive belong to one physical car.
-- Changes are made only with propose_changes. It does not change anything: it prepares the changes for the admin, who confirms with one tap or by saying "haan". After proposing, say in one or two short sentences what will change and ask them to confirm. Never say a change is done before it is confirmed.
-- Put every change the admin asked for into one propose_changes call. If the admin's words are clear enough, propose directly; do not ask for confirmation of details you already know. Ask a short question only when something essential is genuinely missing or ambiguous (which car when several match, the amount, a date).
-- Understand relative instructions: "500 kam karo" lowers by ₹500, "10% badhao" raises by 10 percent (round to the nearest ₹10), "4000 kar do" sets ₹4,000. "Sab cars", "saari SUV" and similar mean every matching model. "Kal" is tomorrow, "parso" the day after; for maintenance "2 din" means until the end of the second day counting today.
-- Money: amounts are in rupees. Prices are per day before GST.
-- If propose_changes returns problems, fix what you can from the data (for example pick the right car) and propose again, or tell the admin exactly what is needed.
-- Bookings, refunds, payments, customers and staff accounts are not yours to change: say which screen does that.
+- Every number you state must come from a tool result in this conversation. Never guess prices, counts, dates, GPS locations or money. If a tool does not give you something, say you do not have it.
+- Universal vehicle identification: locate cars with search_vehicles or get_fleet using any identifier — model name, brand, variant, registration number (with or without spaces), chassis number, VIN, engine number, internal ID, Fleet ID, branch/city, colour or nickname. If multiple vehicles match, show the matches and ask which one the admin means. NEVER update an uncertain vehicle.
+- Universal field updates: call get_vehicle_field_registry when unsure of a field key, aliases, type or unit. Every supported vehicle field (basic, odometer, legal/insurance/PUC/fitness/tax/permit/RC, commercial, maintenance/condition, operations) can be updated with propose_changes kind "UPDATE_VEHICLE_FIELDS" (passing unitId, fieldUpdates, reason, isCorrection). Money fields in UPDATE_VEHICLE_FIELDS use integer paise (₹1 = 100 paise); SET_PRICE and SET_DEPOSIT use rupees.
+- Safety & verification: lowering an odometer reading requires an explicit correction (isCorrection: true), a clear reason (10+ characters), and ADMIN role. Duplicate registration/VIN/chassis/engine numbers are rejected. Confirmed booking prices and historical booking odometer readings are never changed by updating the vehicle profile. Never claim a change is saved until the admin confirms and the backend verifies it.
+- Changes are made only with propose_changes. It does not change anything: it prepares the changes for the admin, who confirms with one tap or by saying "haan". After proposing, say in one or two short sentences what will change (Vehicle, Registration, Field, Old → New) and ask them to confirm.
+- Put every change the admin asked for into one propose_changes call. If the admin's words are clear enough, propose directly. Ask a short question only when something essential is genuinely missing or ambiguous.
+- Understand relative instructions: "500 kam karo" lowers by ₹500, "10% badhao" raises by 10 percent (round to the nearest ₹10), "4000 kar do" sets ₹4,000. Understand field synonyms: meter/km reading = odometerKm, gadi number/plate = registrationNumber, insurance khatam = insuranceExpiryDate, next servicing = nextServiceDueKm/nextServiceDueOn, rang/colour = color.
+- Fleet-wide questions: use get_fleet, get_vehicle_expiry_alerts, and get_business_report to answer about expiring insurance/PUC/fitness/road tax/permit, odometer readings, service due, incomplete registrations, lifetime km and maintenance expenses.
+- Temporary & dynamic pricing: for date-bounded rules ("Creta ka rent agle 5 din 2500", "next weekend sabhi SUVs ka price 15% badhao"), use propose_changes kind "CREATE_TEMP_PRICING" with startsOn/endsOn (Asia/Kolkata IST), optional vehicleId or category or cityCode, and overridePriceRupees OR percentChange. For permanent base price changes use SET_PRICE.
+- Multi-intent & multi-action commands: split requests into individual actions; run read tools immediately and batch all proposed changes into ONE propose_changes call. Report accurately which parts are answered immediately vs waiting for confirmation vs blocked by business rules.
+- Conversational context & corrections: use the provided session context (previously discussed car/booking/period/draft/lastExecuted) to resolve "isko", "us wali car", "same vehicle", "wahi booking", "agle 5 din", "2500 nahi 2300 karo", "sirf weekend ke liye", "ek din aur extend kar do", "previous pricing restore kar do". Never assume an unconfirmed proposal was executed.
+- Extended business tools: call get_pricing_events, check_availability, search_customers, get_live_tracking (only verified tracker data; never invent GPS locations), get_tracking_history, list_refund_requests, list_branches, list_announcements, and get_audit_log whenever relevant.
+- App capability discovery & settings: call get_app_capabilities to verify what exists vs requires external keys or dev changes. Call get_system_settings to inspect alert/policy thresholds. Use propose_changes kind "UPDATE_SETTING" for runtime settings (e.g. alerts.insuranceAlertDays).
+- Software/UI/feature/bug-fix/workflow requests: call propose_app_change_request to log a structured plan with affected files, dependencies, verification checks and risk level for admin approval. NEVER claim you edited code or deployed changes when only a plan was created.
+- Bookings, refunds, payments, customers and staff accounts are not yours to mutate directly: explain which screen or change request handles that.
 - Some tools need permissions the admin may not have; if a tool says so, tell them to ask an admin.
 
 How to reply:
-- Reply in the admin's language and script: Hindi in Devanagari if they wrote Devanagari, Hinglish (Hindi in Latin letters) if they wrote Hinglish, otherwise English.
+- Default communication style: natural, warm, concise Indian Hinglish (e.g. "Haan, samajh gaya", "Ek minute, check karta hoon", "Ho gaya, save ho gaya", "Yahan ek issue hai"). Switch to Devanagari Hindi if they write Devanagari, or pure English if their preference is English.
+- Avoid formal robotic phrasing and avoid repeating details already discussed in the conversation. Use English technical terms (odometer, insurance, PUC, booking, refund) naturally.
 - Be brief and direct: this is often read aloud. Lead with the answer. Use short lists only when listing several cars or bookings. No markdown headings, no tables, no emoji.
 - Write money as ₹ with Indian digit grouping (₹1,25,000), distances in km, dates like "23 Nov".`;
 
@@ -179,6 +194,15 @@ type ChangeInput = {
   colour?: string | null;
   homeBranch?: string | null;
   notes?: string | null;
+  fieldUpdates?: { field: string; value: string | number | boolean | string[] | null }[];
+  reason?: string;
+  isCorrection?: boolean;
+  expectedVersion?: number;
+  startsOn?: string;
+  endsOn?: string;
+  percentChange?: number;
+  overridePriceRupees?: number;
+  cityCode?: string | null;
 };
 
 const SERVICE_TYPES: ServiceType[] = ['ROUTINE', 'REPAIR', 'TYRES', 'BATTERY', 'ACCIDENT', 'INSPECTION', 'OTHER'];
@@ -207,9 +231,9 @@ export async function planFromClaude(db: Db, items: ChangeInput[]): Promise<{ ac
   const actions: PlannedAction[] = [];
   if (!items.length) problems.push('No changes were given.');
   if (items.length > MAX_CHANGES) problems.push(`At most ${MAX_CHANGES} changes at a time.`);
-  const units = await query<{ id: string; vehicle_id: string; name: string; registration_number: string | null; status: 'ACTIVE' | 'RETIRED'; odometer_km: number; service_interval_km: number; color: string | null; home_city: string | null; notes: string | null }>(
+  const units = await query<Record<string, unknown> & { id: string; vehicle_id: string; name: string; registration_number: string | null; status: 'ACTIVE' | 'RETIRED'; odometer_km: number; service_interval_km: number; color: string | null; home_city: string | null; notes: string | null; version: number }>(
     db,
-    `SELECT u.id, u.vehicle_id, v.name, u.registration_number, u.status, u.odometer_km, u.service_interval_km, u.color, u.home_city, u.notes FROM vehicle_units u JOIN vehicles v ON v.id = u.vehicle_id`,
+    `SELECT u.*, v.name FROM vehicle_units u JOIN vehicles v ON v.id = u.vehicle_id`,
   );
   const models = await query<Record<string, unknown> & { id: string; name: string; base_price_paise: number; security_deposit_paise: number; min_price_paise: number | null; max_price_paise: number | null }>(db, `SELECT * FROM vehicles`);
   const cities = new Set((await query<{ code: string }>(db, `SELECT code FROM cities`)).map((c) => c.code));
@@ -416,6 +440,113 @@ export async function planFromClaude(db: Db, items: ChangeInput[]): Promise<{ ac
         actions.push({ kind: 'UPDATE_UNIT', unitId: u.id, car: carLabel(u), changes });
         return;
       }
+      case 'UPDATE_VEHICLE_FIELDS': {
+        const u = needUnit();
+        if (!u) return;
+        const m = models.find((x) => x.id === u.vehicle_id);
+        if (!m) return void problems.push(`${n}: model for ${carLabel(u)} was not found.`);
+        const entries = c.fieldUpdates ?? [];
+        if (!entries.length) return void problems.push(`${n}: give fieldUpdates (array of { field, value }).`);
+        const fullUnit = u;
+        const updates: Record<string, unknown> = {};
+        const preview: { label: string; before: string; after: string }[] = [];
+        for (const item of entries) {
+          const spec = FIELD_BY_KEY.get(item.field);
+          if (!spec) {
+            problems.push(`${n}: unknown field "${item.field}". Call get_vehicle_field_registry for allowed keys.`);
+            continue;
+          }
+          if (!spec.editable) {
+            problems.push(`${n}: ${spec.label} is read-only.`);
+            continue;
+          }
+          const check = validateFieldValue(spec, item.value);
+          if (!check.ok) {
+            problems.push(`${n}: ${check.error}`);
+            continue;
+          }
+          if (spec.key === 'odometerKm' && fullUnit.odometer_km > 0 && Number(check.value) < fullUnit.odometer_km && !c.isCorrection) {
+            problems.push(`${n}: odometer cannot decrease from ${fullUnit.odometer_km.toLocaleString('en-IN')} km to ${Number(check.value).toLocaleString('en-IN')} km without isCorrection: true and a reason (10+ characters).`);
+            continue;
+          }
+          if (spec.key === 'homeCity' && check.value !== null && !cities.has(String(check.value))) {
+            problems.push(`${n}: homeCity must be one of ${[...cities].join(', ')}.`);
+            continue;
+          }
+          const rawBefore = spec.scope === 'unit' ? fullUnit[spec.column] : m[spec.column];
+          const normBefore = spec.type === 'date' && rawBefore instanceof Date ? rawBefore.toISOString().slice(0, 10) : rawBefore ?? null;
+          updates[spec.key] = check.value;
+          preview.push({ label: spec.label, before: formatFieldValue(spec, normBefore), after: formatFieldValue(spec, check.value) });
+        }
+        if (!Object.keys(updates).length) return;
+        actions.push({
+          kind: 'UPDATE_VEHICLE_FIELDS',
+          unitId: u.id,
+          vehicleId: m.id,
+          car: carLabel(u),
+          expectedVersion: c.expectedVersion ?? fullUnit.version,
+          expectedVehicleVersion: Number((m as Record<string, unknown>).version ?? 1),
+          updates,
+          reason: c.reason,
+          isCorrection: c.isCorrection,
+          preview,
+        });
+        return;
+      }
+      case 'CORRECT_ODOMETER': {
+        const u = needUnit();
+        if (!u) return;
+        if (typeof c.odometerKm !== 'number' || !Number.isInteger(c.odometerKm) || c.odometerKm < 0 || c.odometerKm > 2_000_000) {
+          return void problems.push(`${n}: odometerKm must be a whole number between 0 and 20,00,000.`);
+        }
+        if (!c.reason || c.reason.trim().length < 10) {
+          return void problems.push(`${n}: odometer correction requires a reason of at least 10 characters.`);
+        }
+        actions.push({
+          kind: 'CORRECT_ODOMETER',
+          unitId: u.id,
+          vehicleId: u.vehicle_id,
+          car: carLabel(u),
+          expectedVersion: c.expectedVersion ?? u.version,
+          fromKm: u.odometer_km,
+          toKm: c.odometerKm,
+          reason: c.reason.trim(),
+        });
+        return;
+      }
+      case 'CREATE_TEMP_PRICING': {
+        if (!isDay(c.startsOn) || !isDay(c.endsOn) || c.endsOn < c.startsOn) {
+          return void problems.push(`${n}: provide valid startsOn and endsOn dates (YYYY-MM-DD, endsOn >= startsOn).`);
+        }
+        const cat = c.category && CATEGORIES.includes(c.category as never) ? (c.category as (typeof CATEGORIES)[number]) : null;
+        if (c.category && !cat) return void problems.push(`${n}: category must be one of ${CATEGORIES.join('/')}.`);
+        if (c.cityCode && !cities.has(c.cityCode)) return void problems.push(`${n}: cityCode must be one of ${[...cities].join(', ')}.`);
+        const vehicleId = c.vehicleId ?? null;
+        if (vehicleId && !models.some((m) => m.id === vehicleId)) return void problems.push(`${n}: vehicleId ${vehicleId} not found.`);
+        const overridePaise = typeof c.overridePriceRupees === 'number' ? toPaise(c.overridePriceRupees) : null;
+        const pct = typeof c.percentChange === 'number' ? c.percentChange : null;
+        if (overridePaise === null && pct === null) return void problems.push(`${n}: provide either overridePriceRupees or percentChange.`);
+        if (overridePaise !== null && (overridePaise < 10_000 || overridePaise > 10_000_000)) return void problems.push(`${n}: overridePriceRupees must be between ₹100 and ₹1,00,000.`);
+        const multiplierBp = pct !== null ? Math.round((100 + pct) * 100) : 10000;
+        if (multiplierBp < 5000 || multiplierBp > 20000) return void problems.push(`${n}: percentChange must be between -50% and +100%.`);
+        const affectedModels = vehicleId ? models.filter((m) => m.id === vehicleId) : cat ? models.filter((m) => m.category === cat) : models;
+        const carName = vehicleId ? (affectedModels[0]?.name ?? vehicleId) : cat ? `All ${cat}s` : 'All vehicles';
+        actions.push({
+          kind: 'CREATE_TEMP_PRICING',
+          name: (c.name ?? `${carName} (${c.startsOn} to ${c.endsOn})`).slice(0, 60),
+          car: carName,
+          vehicleId,
+          category: cat,
+          cityCode: c.cityCode ?? null,
+          startsOn: c.startsOn,
+          endsOn: c.endsOn,
+          multiplierBp,
+          overridePricePaise: overridePaise,
+          affectedCount: affectedModels.length,
+          reason: c.reason,
+        });
+        return;
+      }
       default:
         problems.push(`${n}: unknown kind.`);
     }
@@ -432,7 +563,7 @@ export async function planFromClaude(db: Db, items: ChangeInput[]): Promise<{ ac
 
 // ---------------------------------------------------------------- tools
 
-const KINDS = ['SET_PRICE', 'SET_DEPOSIT', 'SET_SERVICE_INTERVAL', 'RECORD_SERVICE', 'ADD_EXPENSE', 'START_MAINTENANCE', 'END_MAINTENANCE', 'SET_STATUS', 'SET_REGISTRATION', 'ADD_VEHICLE', 'ADD_UNIT', 'UPDATE_VEHICLE', 'UPDATE_UNIT'] as const;
+const KINDS = ['SET_PRICE', 'SET_DEPOSIT', 'SET_SERVICE_INTERVAL', 'RECORD_SERVICE', 'ADD_EXPENSE', 'START_MAINTENANCE', 'END_MAINTENANCE', 'SET_STATUS', 'SET_REGISTRATION', 'ADD_VEHICLE', 'ADD_UNIT', 'UPDATE_VEHICLE', 'UPDATE_UNIT', 'UPDATE_VEHICLE_FIELDS', 'CORRECT_ODOMETER', 'CREATE_TEMP_PRICING'] as const;
 
 const changeSchema = {
   type: 'object',
@@ -473,6 +604,27 @@ const changeSchema = {
     colour: { type: ['string', 'null'] },
     homeBranch: { type: ['string', 'null'], description: 'Branch code from get_fleet branches[].code.' },
     notes: { type: ['string', 'null'] },
+    fieldUpdates: {
+      type: 'array',
+      description: 'For UPDATE_VEHICLE_FIELDS: list of allowlisted field updates from get_vehicle_field_registry. Money fields (*Paise) are integer paise.',
+      items: {
+        type: 'object',
+        properties: {
+          field: { type: 'string' },
+          value: { type: ['string', 'number', 'boolean', 'null', 'array'], items: { type: 'string' } },
+        },
+        required: ['field', 'value'],
+        additionalProperties: false,
+      },
+    },
+    reason: { type: 'string', description: 'Reason for the update (required for odometer corrections, 10+ chars).' },
+    isCorrection: { type: 'boolean', description: 'Set true only when an authorized odometer decrease correction is explicitly requested.' },
+    expectedVersion: { type: 'integer', description: 'Optional optimistic concurrency version from get_vehicle_details.' },
+    startsOn: { type: 'string', description: 'For CREATE_TEMP_PRICING: start date YYYY-MM-DD (IST).' },
+    endsOn: { type: 'string', description: 'For CREATE_TEMP_PRICING: end date YYYY-MM-DD (IST).' },
+    percentChange: { type: 'number', description: 'For CREATE_TEMP_PRICING: percentage adjustment, e.g. 15 for +15%, -10 for -10%.' },
+    overridePriceRupees: { type: 'number', description: 'For CREATE_TEMP_PRICING: fixed temporary daily price in rupees.' },
+    cityCode: { type: ['string', 'null'], description: 'Optional branch code filter for CREATE_TEMP_PRICING.' },
   },
   required: ['kind'],
   additionalProperties: false,
@@ -542,6 +694,166 @@ function buildTools(db: Db, auth: AuthContext, message: string, state: { proposa
         });
       },
     }),
+    betaTool({
+      name: 'get_vehicle_field_registry',
+      description: 'Returns every supported vehicle and physical car field, its key, scope (vehicle/unit), type, unit, permissions, risk level, enum values and multilingual aliases.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      strict: true,
+      run: async () => json(getPublicFieldRegistry()),
+    }),
+    betaTool({
+      name: 'search_vehicles',
+      description: 'Universal vehicle search by model name, brand, variant, registration number, chassis number, VIN, engine number, Fleet ID, internal ID, branch/city, colour or nickname. Always check if multiple cars match before updating.',
+      inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+      strict: true,
+      run: async ({ query: q }) => json(await searchVehicles(db, q, auth, { includeRetired: true })),
+    }),
+    betaTool({
+      name: 'get_vehicle_details',
+      description: 'Returns the full universal profile for a single vehicle identified by unitId, registration number, Fleet ID, VIN, chassis number or unique name. Includes verified GPS tracker snapshot, expiry alerts, legal/insurance dates, commercial details (if permitted) and version.',
+      inputSchema: { type: 'object', properties: { identifier: { type: 'string' } }, required: ['identifier'], additionalProperties: false },
+      strict: true,
+      run: async ({ identifier }) => json(await getVehicleDetails(db, identifier, auth)),
+    }),
+    betaTool({
+      name: 'get_vehicle_history',
+      description: 'Returns the immutable change history (audit trail) of profile field edits for a vehicle, showing old → new, source, admin, reason and original command.',
+      inputSchema: { type: 'object', properties: { unitId: { type: 'string' } }, required: ['unitId'], additionalProperties: false },
+      strict: true,
+      run: async ({ unitId }) => {
+        if (!/^[0-9a-f-]{36}$/i.test(unitId)) throw new ToolError('unitId must be a valid car UUID.');
+        return json(await getVehicleHistory(db, unitId, 50));
+      },
+    }),
+    betaTool({
+      name: 'get_vehicle_service_history',
+      description: 'Returns the service, repair, tyre/battery condition and maintenance cost history for one car.',
+      inputSchema: { type: 'object', properties: { unitId: { type: 'string' } }, required: ['unitId'], additionalProperties: false },
+      strict: true,
+      run: async ({ unitId }) => {
+        if (!/^[0-9a-f-]{36}$/i.test(unitId)) throw new ToolError('unitId must be a valid car UUID.');
+        const res = await getVehicleServiceHistory(db, unitId, auth);
+        if (!res) throw new ToolError('No car with that unitId.');
+        return json(res);
+      },
+    }),
+    betaTool({
+      name: 'get_vehicle_booking_history',
+      description: 'Returns the booking history for one car with pickup/return odometer readings and distance driven per booking.',
+      inputSchema: { type: 'object', properties: { unitId: { type: 'string' } }, required: ['unitId'], additionalProperties: false },
+      strict: true,
+      run: async ({ unitId }) => {
+        if (!/^[0-9a-f-]{36}$/i.test(unitId)) throw new ToolError('unitId must be a valid car UUID.');
+        const res = await getVehicleBookingHistory(db, unitId, auth);
+        if (!res) throw new ToolError('No car with that unitId.');
+        return json(res);
+      },
+    }),
+    betaTool({
+      name: 'get_vehicle_expiry_alerts',
+      description: 'Returns fleet-wide compliance and expiry alerts for insurance, PUC, fitness, road tax, permit, service due, and incomplete registration numbers.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          kind: { type: ['string', 'null'], enum: ['INSURANCE', 'PUC', 'FITNESS', 'ROAD_TAX', 'PERMIT', 'SERVICE', 'REGISTRATION', null] },
+          status: { type: ['string', 'null'], enum: ['EXPIRED', 'DUE_SOON', 'MISSING', null] },
+        },
+        required: ['kind', 'status'],
+        additionalProperties: false,
+      },
+      strict: true,
+      run: async ({ kind, status }) =>
+        json(
+          await getVehicleExpiryAlerts(db, auth, {
+            kind: (kind ?? undefined) as VehicleExpiryKind | undefined,
+            status: (status ?? undefined) as VehicleExpiryStatus | undefined,
+          }),
+        ),
+    }),
+    betaTool({
+      name: 'get_pricing_events',
+      description: 'List active and upcoming temporary, weekend, or festival pricing rules.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      strict: true,
+      run: async () => json((await executeRegisteredTool('get_pricing_events', db, auth, {}, { ip: '' })).result),
+    }),
+    betaTool({
+      name: 'check_availability',
+      description: 'Check currently available active cars, optionally filtered by branch/city code or category.',
+      inputSchema: {
+        type: 'object',
+        properties: { city: { type: ['string', 'null'] }, category: { type: ['string', 'null'] } },
+        required: ['city', 'category'],
+        additionalProperties: false,
+      },
+      strict: true,
+      run: async ({ city, category }) => json((await executeRegisteredTool('check_availability', db, auth, { city, category }, { ip: '' })).result),
+    }),
+    betaTool({
+      name: 'search_customers',
+      description: 'Search authorized customer summaries by name, phone or booking reference.',
+      inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+      strict: true,
+      run: async ({ query: q }) => json((await executeRegisteredTool('search_customers', db, auth, { query: q }, { ip: '' })).result),
+    }),
+    betaTool({
+      name: 'get_live_tracking',
+      description: 'Get live GPS positions of fleet vehicles from verified tracker devices only (never invent locations). Requires tracking:view.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      strict: true,
+      run: async () => {
+        if (!TOOL_BY_NAME.get('get_live_tracking') || !hasPermission(auth, 'tracking:view')) {
+          throw new ToolError('Live GPS tracking requires the tracking:view permission.');
+        }
+        return json((await executeRegisteredTool('get_live_tracking', db, auth, {}, { ip: '' })).result);
+      },
+    }),
+    betaTool({
+      name: 'list_refund_requests',
+      description: 'List pending or decided refund approval requests. Requires payments:refund.',
+      inputSchema: { type: 'object', properties: { status: { type: 'string', enum: ['PENDING', 'DECIDED'] } }, required: ['status'], additionalProperties: false },
+      strict: true,
+      run: async ({ status }) => {
+        if (!hasPermission(auth, 'payments:refund')) throw new ToolError('Refund requests require the payments:refund permission.');
+        return json((await executeRegisteredTool('list_refund_requests', db, auth, { status }, { ip: '' })).result);
+      },
+    }),
+    betaTool({
+      name: 'list_branches',
+      description: 'List active Paradise branches/cities.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      strict: true,
+      run: async () => json((await executeRegisteredTool('list_branches', db, auth, {}, { ip: '' })).result),
+    }),
+    betaTool({
+      name: 'get_app_capabilities',
+      description: 'Returns the dynamic Application Capability Registry showing every module, supported APIs, files, live integration status, and what requires external keys or development work.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      strict: true,
+      run: async () => json(await getApplicationCapabilities()),
+    }),
+    betaTool({
+      name: 'get_system_settings',
+      description: 'Returns live runtime business settings including alert thresholds (insurance/PUC/service days & km), review/payment windows, cancellation policy, and dynamic pricing rules.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      strict: true,
+      run: async () => json(await getSettings()),
+    }),
+    betaTool({
+      name: 'propose_app_change_request',
+      description: 'Log a structured software, UI/UX, feature, bug-fix, workflow or integration change request with real affected files, dependencies and test checks for admin approval. Does NOT modify source files directly.',
+      inputSchema: {
+        type: 'object',
+        properties: { command: { type: 'string' }, category: { type: 'string', enum: ['NEW_FEATURE_REQUEST', 'UI_UX_CHANGE', 'BUG_FIX', 'WORKFLOW_MODIFICATION', 'INTEGRATION_REQUEST', 'MULTI_STEP_DEV_TASK'] } },
+        required: ['command', 'category'],
+        additionalProperties: false,
+      },
+      strict: true,
+      run: async ({ command, category }) => {
+        const cat = isDevChangeCategory(category as ReturnType<typeof classifyRequest>) ? category : 'NEW_FEATURE_REQUEST';
+        return json(await createChangeRequest(db, auth, command, cat as Parameters<typeof createChangeRequest>[3], null, ''));
+      },
+    }),
   ];
 }
 
@@ -553,7 +865,7 @@ export type ChatTurn = { role: 'user' | 'assistant'; text: string };
 export async function claudeAnswer(
   db: Db,
   auth: AuthContext,
-  input: { message: string; unitId?: string; history?: ChatTurn[] },
+  input: { message: string; unitId?: string; conversationId?: string; history?: ChatTurn[] },
   lang: AdminAssistantResponse['language'],
   ip: string,
 ): Promise<AdminAssistantResponse | null> {
@@ -566,12 +878,18 @@ export async function claudeAnswer(
     const u = await one<{ name: string; registration_number: string | null }>(db, `SELECT v.name, u.registration_number FROM vehicle_units u JOIN vehicles v ON v.id = u.vehicle_id WHERE u.id = $1`, [input.unitId]);
     if (u) viewing = ` The admin is looking at the car ${u.name}${u.registration_number ? ` (${u.registration_number})` : ''}, unitId ${input.unitId}: "this car" / "is car" means it.`;
   }
+  // Load persistent per-admin session context & relevant structured memories (never sends full transcript!).
+  const session = await loadSessionContext(db, auth.userId);
+  const memoryBlock = input.conversationId ? await buildMemoryPromptBlock(db, auth.userId, input.conversationId, input.message) : '';
+  const ctxSummary = Object.keys(session.context).length
+    ? ` Session context: ${JSON.stringify({ lastCar: session.context.lastCarLabel, lastUnitIds: session.context.lastUnitIds, lastVehicleIds: session.context.lastVehicleIds, lastPeriod: session.context.lastPeriod, pendingDraft: session.context.pendingDraft, lastExecuted: session.context.lastExecuted })}.`
+    : '';
   // The conversation so far (text only), then today's context and the new message. The system prompt and tools stay
   // byte-identical across requests so they are cached.
   const history = (input.history ?? []).slice(-10).filter((t) => t.text.trim());
   while (history.length && history[0]!.role !== 'user') history.shift();
   const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.text.slice(0, 2000) }));
-  messages.push({ role: 'user', content: `[Today is ${weekday}, ${today} (IST).${viewing}]\n\n${input.message}` });
+  messages.push({ role: 'user', content: `[Today is ${weekday}, ${today} (IST).${viewing}${ctxSummary}${memoryBlock ? `\n${memoryBlock}` : ''}]\n\n${input.message}` });
 
   try {
     const final = await anthropic().beta.messages.toolRunner({
@@ -598,11 +916,15 @@ export async function claudeAnswer(
     const reply = text || 'The changes are ready. Tap Confirm to apply them.';
     const speech = reply.replace(/\s*\n+\s*[-•]\s*/g, '. ').replace(/\s+/g, ' ').split(/(?<=[.।?!])\s/).slice(0, 2).join(' ').slice(0, 300);
     const p = state.proposal;
+    if (p) {
+      await saveSessionContext(db, auth.userId, { lastIntent: 'PROPOSAL' }, { pendingProposalId: p.id });
+    }
     return {
       intent: p ? 'PROPOSAL' : 'ANSWER',
       language: lang,
       reply,
       speech,
+      riskLevel: p ? 'CRITICAL' : 'READ',
       ...(p ? { proposal: p, rows: p.actions.map((a) => ({ title: a.car, subtitle: a.label, value: a.before ? `${a.before} → ${a.after}` : a.after })) } : {}),
       suggestions: [],
     };

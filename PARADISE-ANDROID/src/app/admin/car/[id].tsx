@@ -7,7 +7,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '@/api/client';
-import { useAddExpense, useMaintenance, useRecordService, useUnit, useUpdateUnit, useVoidEntry, type PickedFile } from '@/api/hooks';
+import { useAddExpense, useMaintenance, useRecordService, useUndoVehicleChange, useUnit, useUpdateUnit, useUpdateUnitFields, useVoidEntry, type PickedFile } from '@/api/hooks';
 import { useSession } from '@/auth/session';
 import { AuthImage } from '@/components/AuthImage';
 import { Button, IconButton } from '@/components/Button';
@@ -30,7 +30,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { ExpenseCategory, FleetUnitDetail, OdometerReading, ServiceType, UnitBookingHistory } from '@shared/api-types';
 
-type Tab = 'trips' | 'services' | 'expenses' | 'months' | 'odometer';
+type Tab = 'profile' | 'trips' | 'services' | 'expenses' | 'months' | 'odometer' | 'history';
 type SheetKind = 'service' | 'expense' | 'edit' | 'maintenance' | 'void' | null;
 
 const digits = (t: string) => t.replace(/\D/g, '');
@@ -191,11 +191,13 @@ export default function AdminCar() {
   const isAdmin = useSession((s) => s.user?.role === 'ADMIN');
   const q = useUnit(id);
   const update = useUpdateUnit(id);
+  const updateFields = useUpdateUnitFields(id);
+  const undoChange = useUndoVehicleChange(id);
   const service = useRecordService(id);
   const expense = useAddExpense(id);
   const voidEntry = useVoidEntry(id);
   const maintenance = useMaintenance(id);
-  const [tab, setTab] = useState<Tab>('trips');
+  const [tab, setTab] = useState<Tab>('profile');
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [form, setForm] = useState<Record<string, string>>({});
   const [receipt, setReceipt] = useState<PickedFile | null>(null);
@@ -221,7 +223,34 @@ export default function AdminCar() {
     setReceipt(null);
     if (kind === 'service') setForm({ type: 'ROUTINE', odometer: String(u.odometerKm), date: todayIst(), cost: '', extra: '', parts: '', centre: '', nextKm: '', nextOn: '', note: '' });
     if (kind === 'expense') setForm({ category: 'INSURANCE', amount: '', date: todayIst(), vendor: '', description: '' });
-    if (kind === 'edit') setForm({ reg: u.registrationNumber ?? '', color: u.color ?? '', branch: u.homeCity ?? '', interval: String(u.serviceIntervalKm), notes: u.notes ?? '', odometer: String(u.odometerKm), reason: '' });
+    if (kind === 'edit')
+      setForm({
+        reg: u.registrationNumber ?? '',
+        fleetCode: u.fleetCode ?? '',
+        nickname: u.nickname ?? '',
+        color: u.color ?? '',
+        branch: u.homeCity ?? '',
+        parking: u.parkingLocation ?? '',
+        chassis: u.chassisNumber ?? '',
+        engine: u.engineNumber ?? '',
+        vin: u.vin ?? '',
+        insProvider: u.insuranceProvider ?? '',
+        insPolicy: u.insurancePolicyNumber ?? '',
+        insExpiry: u.insuranceExpiryDate ?? '',
+        pucNo: u.pucNumber ?? '',
+        pucExpiry: u.pucExpiryDate ?? '',
+        fitnessExpiry: u.fitnessExpiryDate ?? '',
+        roadTax: u.roadTaxValidUntil ?? '',
+        permit: u.permitValidUntil ?? '',
+        tyre: u.tyreCondition ?? '',
+        battery: u.batteryCondition ?? '',
+        interval: String(u.serviceIntervalKm),
+        nextKm: String(u.nextServiceDueKm ?? ''),
+        nextOn: u.nextServiceDueOn ?? '',
+        notes: u.notes ?? '',
+        odometer: String(u.odometerKm),
+        reason: '',
+      });
     if (kind === 'maintenance') setForm({ until: '', note: '' });
     if (kind === 'void') setForm({ reason: '' });
     setSheet(kind);
@@ -275,19 +304,55 @@ export default function AdminCar() {
 
   const saveEdit = (extra?: { status: 'ACTIVE' | 'RETIRED' }) => {
     if (!u) return;
-    const odometerChanged = Number(form.odometer) !== u.odometerKm;
+    const odoVal = Number(form.odometer);
+    const odometerChanged = Number.isFinite(odoVal) && odoVal !== u.odometerKm;
+    const lowering = odometerChanged && odoVal < u.odometerKm;
+    const updates: Record<string, unknown> = {};
+    const put = (key: string, nextVal: unknown, prevVal: unknown) => {
+      if (JSON.stringify(nextVal ?? null) !== JSON.stringify(prevVal ?? null)) updates[key] = nextVal;
+    };
+    if (extra?.status) {
+      updates.status = extra.status;
+    } else {
+      put('registrationNumber', form.reg?.trim() || null, u.registrationNumber);
+      put('fleetCode', form.fleetCode?.trim() || null, u.fleetCode);
+      put('nickname', form.nickname?.trim() || null, u.nickname);
+      put('color', form.color?.trim() || null, u.color);
+      put('homeCity', form.branch || null, u.homeCity);
+      put('parkingLocation', form.parking?.trim() || null, u.parkingLocation);
+      put('chassisNumber', form.chassis?.trim() || null, u.chassisNumber);
+      put('engineNumber', form.engine?.trim() || null, u.engineNumber);
+      put('vin', form.vin?.trim() || null, u.vin);
+      put('insuranceProvider', form.insProvider?.trim() || null, u.insuranceProvider);
+      put('insurancePolicyNumber', form.insPolicy?.trim() || null, u.insurancePolicyNumber);
+      put('insuranceExpiryDate', form.insExpiry || null, u.insuranceExpiryDate);
+      put('pucNumber', form.pucNo?.trim() || null, u.pucNumber);
+      put('pucExpiryDate', form.pucExpiry || null, u.pucExpiryDate);
+      put('fitnessExpiryDate', form.fitnessExpiry || null, u.fitnessExpiryDate);
+      put('roadTaxValidUntil', form.roadTax || null, u.roadTaxValidUntil);
+      put('permitValidUntil', form.permit || null, u.permitValidUntil);
+      put('tyreCondition', form.tyre?.trim() || null, u.tyreCondition);
+      put('batteryCondition', form.battery?.trim() || null, u.batteryCondition);
+      put('serviceIntervalKm', Number(form.interval) || u.serviceIntervalKm, u.serviceIntervalKm);
+      if (form.nextKm?.trim()) put('nextServiceDueKm', Number(form.nextKm), u.nextServiceDueKm);
+      put('nextServiceDueOn', form.nextOn || null, u.nextServiceDueOn);
+      put('notes', form.notes?.trim() || null, u.notes);
+      if (odometerChanged) updates.odometerKm = odoVal;
+    }
+    if (!Object.keys(updates).length) {
+      setSheet(null);
+      return;
+    }
     return run(
       () =>
-        update.mutateAsync({
-          registrationNumber: form.reg?.trim() ? form.reg.trim() : null,
-          color: form.color?.trim() || null,
-          notes: form.notes?.trim() || null,
-          homeCity: form.branch || null,
-          serviceIntervalKm: Number(form.interval) || u.serviceIntervalKm,
-          ...(odometerChanged ? { odometerKm: Number(form.odometer), odometerReason: form.reason?.trim() || undefined } : {}),
-          ...extra,
+        updateFields.mutateAsync({
+          updates,
+          reason: form.reason?.trim() || undefined,
+          expectedVersion: u.version,
+          expectedVehicleVersion: u.vehicleVersion,
+          isCorrection: lowering,
         }),
-      extra?.status === 'RETIRED' ? 'Car marked inactive' : extra?.status === 'ACTIVE' ? 'Car back in service' : 'Saved',
+      extra?.status === 'RETIRED' ? 'Car marked inactive' : extra?.status === 'ACTIVE' ? 'Car back in service' : 'Saved & verified',
       extra?.status === 'RETIRED' ? 'adminDanger' : 'saved',
     );
   };
@@ -320,11 +385,13 @@ export default function AdminCar() {
   const odometerChanged = u ? Number(form.odometer) !== u.odometerKm : false;
   const tabs: { key: Tab; label: string }[] = u
     ? [
+        { key: 'profile', label: 'Profile' },
         { key: 'trips', label: `Bookings · ${u.bookings.length}` },
         { key: 'services', label: `Services · ${u.services.length}` },
         ...(money ? [{ key: 'expenses' as Tab, label: `Expenses · ${u.expenses.length}` }] : []),
         { key: 'months', label: money ? 'Revenue' : 'By month' },
         { key: 'odometer', label: 'Odometer' },
+        { key: 'history', label: `History · ${(u.changeHistory ?? []).length}` },
       ]
     : [];
 
@@ -471,7 +538,72 @@ export default function AdminCar() {
                 ))}
               </ScrollView>
 
-              {tab === 'trips' ? (
+              {(u.expiryAlerts ?? []).length ? (
+                <Card style={{ gap: space.xs, borderColor: (u.expiryAlerts ?? []).some((a) => a.status === 'EXPIRED') ? c.danger : c.warning }}>
+                  <Text variant="label" tone="secondary">
+                    Compliance & alerts
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    {(u.expiryAlerts ?? []).map((a) => (
+                      <Pill key={a.kind} label={a.detail} tone={a.status === 'EXPIRED' ? 'danger' : 'warning'} />
+                    ))}
+                  </View>
+                </Card>
+              ) : null}
+
+              {tab === 'profile' ? (
+                <View style={{ gap: space.md }}>
+                  <Card style={{ gap: space.xs }}>
+                    <Text variant="label" tone="secondary">Basic & identity</Text>
+                    <Text variant="small">Fleet ID: {u.fleetCode ?? '—'} · Nickname: {u.nickname ?? '—'}</Text>
+                    <Text variant="small">Variant: {u.variant ?? '—'} · Year: {u.modelYear ?? u.manufacturingYear ?? '—'}</Text>
+                    <Text variant="small">Chassis: {u.chassisNumber ?? '—'}</Text>
+                    <Text variant="small">Engine: {u.engineNumber ?? '—'}</Text>
+                    <Text variant="small">VIN: {u.vin ?? '—'}</Text>
+                  </Card>
+                  <Card style={{ gap: space.xs }}>
+                    <Text variant="label" tone="secondary">Legal & insurance</Text>
+                    <Text variant="small">RC status: {u.rcStatus ?? '—'}{u.rcDocumentPath ? ' (Document uploaded)' : ''}</Text>
+                    <Text variant="small">Insurance: {u.insuranceProvider ?? '—'} {u.insurancePolicyNumber ? `(${u.insurancePolicyNumber})` : ''}</Text>
+                    <Text variant="small">Insurance expiry: {u.insuranceExpiryDate ? longDate(u.insuranceExpiryDate) : '—'}</Text>
+                    <Text variant="small">PUC: {u.pucNumber ?? '—'} · Expiry: {u.pucExpiryDate ? longDate(u.pucExpiryDate) : '—'}</Text>
+                    <Text variant="small">Fitness expiry: {u.fitnessExpiryDate ? longDate(u.fitnessExpiryDate) : '—'}</Text>
+                    <Text variant="small">Road tax: {u.roadTaxValidUntil ? longDate(u.roadTaxValidUntil) : '—'} · Permit: {u.permitValidUntil ? longDate(u.permitValidUntil) : '—'}</Text>
+                  </Card>
+                  <Card style={{ gap: space.xs }}>
+                    <Text variant="label" tone="secondary">Commercial & operations</Text>
+                    <Text variant="small">Daily: {rupeesWhole(u.basePricePaise)} · Deposit: {rupeesWhole(u.securityDepositPaise)}</Text>
+                    <Text variant="small">Weekend: {u.weekendPricePaise !== null ? rupeesWhole(u.weekendPricePaise) : '—'} · Seasonal: {u.seasonalPricePaise !== null ? rupeesWhole(u.seasonalPricePaise) : '—'}</Text>
+                    <Text variant="small">Parking: {u.parkingLocation ?? '—'} · Tyres: {u.tyreCondition ?? '—'} · Battery: {u.batteryCondition ?? '—'}</Text>
+                    <Text variant="small">GPS: {u.gpsTracker ? `${u.gpsTracker.deviceId} (${u.gpsTracker.provider})` : 'Not paired'}</Text>
+                  </Card>
+                </View>
+              ) : tab === 'history' ? (
+                (u.changeHistory ?? []).length ? (
+                  (u.changeHistory ?? []).map((h) => (
+                    <View key={h.id} style={[styles.row, { backgroundColor: c.surface, borderColor: c.border }]}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm }}>
+                        <Text variant="bodyStrong" style={{ flex: 1 }}>{h.fieldLabel}</Text>
+                        <Pill label={h.source} tone={h.source === 'UNDO' ? 'warning' : h.source === 'ASSISTANT' ? 'info' : 'neutral'} />
+                      </View>
+                      <Text variant="small">{h.oldDisplay} → {h.newDisplay}</Text>
+                      <Text variant="caption" tone="tertiary">{dateTime(h.createdAt)} · {h.adminName ?? 'System'}{h.verified ? ' · Verified' : ''}</Text>
+                      {h.reason || h.originalCommand ? <Text variant="caption" tone="secondary">{[h.reason, h.originalCommand].filter(Boolean).join(' · ')}</Text> : null}
+                      {h.source !== 'UNDO' && !h.revertedChangeId ? (
+                        <Button
+                          label="Undo change"
+                          variant="ghost"
+                          size="sm"
+                          loading={undoChange.isPending}
+                          onPress={() => void run(() => undoChange.mutateAsync({ changeId: h.id, reason: `Undone from Android admin for ${h.fieldLabel}` }), `Reverted ${h.fieldLabel}`)}
+                        />
+                      ) : null}
+                    </View>
+                  ))
+                ) : (
+                  <Text tone="secondary" align="center">No profile updates recorded yet.</Text>
+                )
+              ) : tab === 'trips' ? (
                 u.bookings.length ? (
                   u.bookings.map((t) => <TripRow key={t.bookingId} t={t} />)
                 ) : (
@@ -671,8 +803,10 @@ export default function AdminCar() {
         <Button label="Void entry" variant="danger" loading={voidEntry.isPending} disabled={(form.reason ?? '').trim().length < 5} onPress={() => void saveVoid()} />
       </Sheet>
 
-      <Sheet visible={sheet === 'edit'} onClose={() => setSheet(null)} title="Edit car" subtitle={u?.name}>
-        <Field label="Registration number" icon="document-text-outline" value={form.reg ?? ''} onChangeText={set('reg')} placeholder="CG 07 AB 1234" autoCapitalize="characters" />
+      <Sheet visible={sheet === 'edit'} onClose={() => setSheet(null)} title="Edit vehicle profile" subtitle={u ? `${u.name} · v${u.version}` : undefined}>
+        <Field label="Registration number" icon="document-text-outline" value={form.reg ?? ''} onChangeText={set('reg')} placeholder="CG 08 AB 1234" autoCapitalize="characters" />
+        <Field label="Fleet ID" value={form.fleetCode ?? ''} onChangeText={set('fleetCode')} placeholder="PCR-001" autoCapitalize="characters" />
+        <Field label="Nickname" value={form.nickname ?? ''} onChangeText={set('nickname')} placeholder="White Swift" />
         <Field label="Colour" icon="color-palette-outline" value={form.color ?? ''} onChangeText={set('color')} placeholder="e.g. Black" />
         <Text variant="label" tone="secondary">
           Branch
@@ -682,18 +816,34 @@ export default function AdminCar() {
             <Chip key={b.code} label={b.label} selected={form.branch === b.code} onPress={() => set('branch')(form.branch === b.code ? '' : b.code)} />
           ))}
         </View>
+        <Field label="Parking location" value={form.parking ?? ''} onChangeText={set('parking')} placeholder="Bay A2" />
+        <Field label="Chassis number" value={form.chassis ?? ''} onChangeText={set('chassis')} autoCapitalize="characters" />
+        <Field label="Engine number" value={form.engine ?? ''} onChangeText={set('engine')} autoCapitalize="characters" />
+        <Field label="VIN (17 chars)" value={form.vin ?? ''} onChangeText={set('vin')} autoCapitalize="characters" />
+        <Field label="Insurance provider" value={form.insProvider ?? ''} onChangeText={set('insProvider')} />
+        <Field label="Insurance policy no." value={form.insPolicy ?? ''} onChangeText={set('insPolicy')} autoCapitalize="characters" />
+        <DateField label="Insurance expiry" value={form.insExpiry || null} onChange={(d) => set('insExpiry')(d ?? '')} optional placeholder="YYYY-MM-DD" />
+        <Field label="PUC number" value={form.pucNo ?? ''} onChangeText={set('pucNo')} autoCapitalize="characters" />
+        <DateField label="PUC expiry" value={form.pucExpiry || null} onChange={(d) => set('pucExpiry')(d ?? '')} optional placeholder="YYYY-MM-DD" />
+        <DateField label="Fitness expiry" value={form.fitnessExpiry || null} onChange={(d) => set('fitnessExpiry')(d ?? '')} optional placeholder="YYYY-MM-DD" />
+        <DateField label="Road tax valid until" value={form.roadTax || null} onChange={(d) => set('roadTax')(d ?? '')} optional placeholder="YYYY-MM-DD" />
+        <DateField label="Permit valid until" value={form.permit || null} onChange={(d) => set('permit')(d ?? '')} optional placeholder="YYYY-MM-DD" />
+        <Field label="Tyre condition" value={form.tyre ?? ''} onChangeText={set('tyre')} placeholder="Good / Replace soon" />
+        <Field label="Battery condition" value={form.battery ?? ''} onChangeText={set('battery')} placeholder="Healthy / Weak" />
         <Field label="Service every (km)" icon="construct-outline" value={form.interval ?? ''} onChangeText={(t) => set('interval')(digits(t))} keyboardType="number-pad" />
+        <Field label="Next service due (km)" value={form.nextKm ?? ''} onChangeText={(t) => set('nextKm')(digits(t))} keyboardType="number-pad" />
+        <DateField label="Next service due (date)" value={form.nextOn || null} onChange={(d) => set('nextOn')(d ?? '')} optional placeholder="YYYY-MM-DD" />
         <Field
           label="Odometer (km)"
           icon="speedometer-outline"
           value={form.odometer ?? ''}
           onChangeText={(t) => set('odometer')(digits(t))}
           keyboardType="number-pad"
-          hint={u && u.odometerKm > 0 ? 'Changing it is a correction: a reason is required, and only an admin can lower it. The old value stays in history.' : 'Enter the car’s current reading.'}
+          hint={u && u.odometerKm > 0 ? 'Lowering requires Admin + correction reason (10+ chars). Old value stays in history.' : 'Enter the car’s current reading.'}
         />
-        {odometerChanged && u && u.odometerKm > 0 ? <Field label="Reason for the correction" value={form.reason ?? ''} onChangeText={set('reason')} placeholder="e.g. Meter replaced at the dealer" /> : null}
+        <Field label={odometerChanged && u && u.odometerKm > 0 ? 'Reason for odometer change (10+ chars)' : 'Reason (optional)'} value={form.reason ?? ''} onChangeText={set('reason')} placeholder="e.g. Renewed policy / meter replaced" />
         <Field label="Notes" value={form.notes ?? ''} onChangeText={set('notes')} placeholder="Known issues, documents…" multiline />
-        <Button label="Save changes" loading={update.isPending} disabled={odometerChanged && !!u && u.odometerKm > 0 && (form.reason ?? '').trim().length < 10} onPress={() => void saveEdit()} />
+        <Button label="Save & verify" loading={updateFields.isPending || update.isPending} disabled={odometerChanged && !!u && u.odometerKm > 0 && Number(form.odometer) < u.odometerKm && (form.reason ?? '').trim().length < 10} onPress={() => void saveEdit()} />
         {u?.status === 'ACTIVE' ? (
           <Button label="Mark inactive (stop renting)" variant="danger" onPress={() => void saveEdit({ status: 'RETIRED' })} />
         ) : u ? (

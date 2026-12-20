@@ -65,10 +65,35 @@ describe('Paradise Assistant on Claude', () => {
     assert.match(String(sent.headers['anthropic-beta']), /server-side-fallback-2026-07-01/);
     assert.equal(sent.body.thinking, undefined, 'thinking is left to the model default (adaptive)');
     assert.equal(sent.body.system[0].cache_control.type, 'ephemeral');
-    assert.deepEqual(sent.body.tools.map((t: { name: string }) => t.name), ['get_fleet', 'get_car_history', 'get_business_report', 'get_bookings', 'propose_changes']);
+    assert.deepEqual(
+      sent.body.tools.map((t: { name: string }) => t.name),
+      [
+        'get_fleet',
+        'get_car_history',
+        'get_business_report',
+        'get_bookings',
+        'propose_changes',
+        'get_vehicle_field_registry',
+        'search_vehicles',
+        'get_vehicle_details',
+        'get_vehicle_history',
+        'get_vehicle_service_history',
+        'get_vehicle_booking_history',
+        'get_vehicle_expiry_alerts',
+        'get_pricing_events',
+        'check_availability',
+        'search_customers',
+        'get_live_tracking',
+        'list_refund_requests',
+        'list_branches',
+        'get_app_capabilities',
+        'get_system_settings',
+        'propose_app_change_request',
+      ],
+    );
     // The key from ANTHROPIC_API_KEY (this SDK version sends it as a Bearer token).
     assert.ok(sent.headers['x-api-key'] === 'sk-ant-test-key' || sent.headers.authorization === 'Bearer sk-ant-test-key');
-    assert.match(sent.body.messages.at(-1).content, /^\[Today is .+ \(IST\)\.\]\n\nSwift ka price/);
+    assert.match(sent.body.messages.at(-1).content, /^\[Today is .+ \(IST\)\.[\s\S]*\]\n\nSwift ka price/);
 
     const price = async () => (await h.db.pool.query(`SELECT base_price_paise, security_deposit_paise FROM vehicles WHERE id = $1`, [model!.vehicleId])).rows[0];
     assert.equal((await price()).base_price_paise, model!.pricePerDay * 100, 'nothing changed before confirming');

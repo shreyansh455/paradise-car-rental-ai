@@ -1,14 +1,14 @@
 import { GoldBeam } from '../../shared/GoldBeam';
 import { useState } from 'react';
-import { ArrowLeft, Ban, FileText, Pencil, Plus, Receipt, ShieldOff, Wrench } from 'lucide-react';
+import { ArrowLeft, Ban, FileText, History, Pencil, Plus, Receipt, ShieldOff, Undo2, Wrench } from 'lucide-react';
 import type { FleetUnitDetail, User } from '../../../../shared/api-types';
-import { fileUrl, get } from '../api';
+import { fileUrl, get, post } from '../api';
 import { ComboChart } from '../charts';
 import { EditCarForm, ExpenseForm, MaintenanceForm, releaseBlock, ServiceForm, VoidForm } from '../forms';
 import { BOOKING_STATUS, cityName, dateIst, dayLabel, errorText, EXPENSE_CATEGORIES, km, monthLabel, navigate, rupees, SERVICE_TYPES, STATE, useLoad } from '../lib';
 import { Button, Card, CarThumb, Empty, ErrorBox, Pill, Segmented, ServiceBar, Skeleton, Stat, toast } from '../ui';
 
-type Tab = 'bookings' | 'services' | 'expenses' | 'revenue' | 'odometer';
+type Tab = 'profile' | 'bookings' | 'services' | 'expenses' | 'revenue' | 'odometer' | 'history';
 
 const READING: Record<string, string> = { PICKUP: 'Pickup', RETURN: 'Return', SERVICE: 'Service', CORRECTION: 'Correction', MANUAL: 'Entered' };
 
@@ -176,18 +176,105 @@ export function CarProfile({ id, user }: { id: string; user: User }) {
         ) : null}
       </Card>
 
+      {(u.expiryAlerts ?? []).length ? (
+        <Card className="note-warn" style={{ padding: '12px 16px' }}>
+          <div className="row gap-xs wrap">
+            {(u.expiryAlerts ?? []).map((a) => (
+              <Pill key={a.kind} tone={a.status === 'EXPIRED' ? 'bad' : 'warn'}>{a.detail}</Pill>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
       <div className="tabs-row">
         <Segmented<Tab>
           options={[
+            { key: 'profile', label: 'Profile' },
             { key: 'bookings', label: `Bookings` },
             { key: 'services', label: 'Services' },
             ...(money ? [{ key: 'expenses' as Tab, label: 'Expenses' }, { key: 'revenue' as Tab, label: 'Revenue' }] : []),
             { key: 'odometer', label: 'Odometer' },
+            { key: 'history', label: 'History' },
           ]}
           value={tab}
           onChange={setTab}
         />
       </div>
+
+      {tab === 'profile' ? (
+        <div className="grid-2" style={{ gap: 16 }}>
+          <Card>
+            <div className="card-head"><h3>Basic & Identity</h3></div>
+            <div className="kv-grid">
+              <div><span>Brand</span><b>{u.brand}</b></div>
+              <div><span>Model</span><b>{u.name}</b></div>
+              <div><span>Variant</span><b>{u.variant ?? '—'}</b></div>
+              <div><span>Category</span><b>{u.category}</b></div>
+              <div><span>Fuel / Transmission</span><b>{u.fuel} · {u.transmission}</b></div>
+              <div><span>Seats</span><b>{u.seats}</b></div>
+              <div><span>Colour</span><b>{u.color ?? '—'}</b></div>
+              <div><span>Fleet ID</span><b>{u.fleetCode ?? '—'}</b></div>
+              <div><span>Nickname</span><b>{u.nickname ?? '—'}</b></div>
+              <div><span>Model / Mfg Year</span><b>{u.modelYear ?? '—'} / {u.manufacturingYear ?? '—'}</b></div>
+              <div><span>Registration No.</span><b>{u.registrationNumber ?? '—'}</b></div>
+              <div><span>Registration Date</span><b>{u.registrationDate ? dayLabel(u.registrationDate) : '—'}</b></div>
+              <div><span>Chassis No.</span><b>{u.chassisNumber ?? '—'}</b></div>
+              <div><span>Engine No.</span><b>{u.engineNumber ?? '—'}</b></div>
+              <div><span>VIN</span><b>{u.vin ?? '—'}</b></div>
+              <div>
+                <span>RC Document</span>
+                <b>{u.rcDocumentPath ? <button className="link" onClick={() => void openFile(u.rcDocumentPath!)}>View RC</button> : 'Not uploaded'}</b>
+              </div>
+            </div>
+          </Card>
+          <Card>
+            <div className="card-head"><h3>Legal & Insurance</h3></div>
+            <div className="kv-grid">
+              <div><span>RC Status</span><b>{u.rcStatus ?? '—'}</b></div>
+              <div><span>Insurance Provider</span><b>{u.insuranceProvider ?? '—'}</b></div>
+              <div><span>Policy Number</span><b>{u.insurancePolicyNumber ?? '—'}</b></div>
+              <div><span>Insurance Start</span><b>{u.insuranceStartDate ? dayLabel(u.insuranceStartDate) : '—'}</b></div>
+              <div><span>Insurance Expiry</span><b>{u.insuranceExpiryDate ? dayLabel(u.insuranceExpiryDate) : '—'}</b></div>
+              <div><span>PUC Number</span><b>{u.pucNumber ?? '—'}</b></div>
+              <div><span>PUC Expiry</span><b>{u.pucExpiryDate ? dayLabel(u.pucExpiryDate) : '—'}</b></div>
+              <div><span>Fitness Expiry</span><b>{u.fitnessExpiryDate ? dayLabel(u.fitnessExpiryDate) : '—'}</b></div>
+              <div><span>Road Tax Valid</span><b>{u.roadTaxValidUntil ? dayLabel(u.roadTaxValidUntil) : '—'}</b></div>
+              <div><span>Permit Valid</span><b>{u.permitValidUntil ? dayLabel(u.permitValidUntil) : '—'}</b></div>
+            </div>
+          </Card>
+          <Card>
+            <div className="card-head"><h3>Commercial & Pricing</h3></div>
+            <div className="kv-grid">
+              <div><span>Daily Price</span><b>{rupees(u.basePricePaise)}</b></div>
+              <div><span>Weekend Price</span><b>{u.weekendPricePaise !== null ? rupees(u.weekendPricePaise) : '—'}</b></div>
+              <div><span>Seasonal Price</span><b>{u.seasonalPricePaise !== null ? rupees(u.seasonalPricePaise) : '—'}</b></div>
+              <div><span>Security Deposit</span><b>{rupees(u.securityDepositPaise)}</b></div>
+              <div><span>Min / Max Days</span><b>{u.minRentalDays ?? '—'} / {u.maxRentalDays ?? '—'}</b></div>
+              {money ? (
+                <>
+                  <div><span>Acquisition Cost</span><b>{u.acquisitionCostPaise !== null ? rupees(u.acquisitionCostPaise) : '—'}</b></div>
+                  <div><span>Estimated Value</span><b>{u.estimatedValuePaise !== null ? rupees(u.estimatedValuePaise) : '—'}</b></div>
+                  <div><span>Total Maintenance</span><b>{rupees(u.maintenanceTotalPaise)}</b></div>
+                </>
+              ) : null}
+            </div>
+          </Card>
+          <Card>
+            <div className="card-head"><h3>Operations & Condition</h3></div>
+            <div className="kv-grid">
+              <div><span>Branch</span><b>{cityName(u.homeCity)}</b></div>
+              <div><span>Parking Location</span><b>{u.parkingLocation ?? '—'}</b></div>
+              <div><span>Odometer</span><b>{km(u.odometerKm)}</b></div>
+              <div><span>Previous Odometer</span><b>{u.previousOdometerKm !== null ? km(u.previousOdometerKm) : '—'}</b></div>
+              <div><span>Tyre Condition</span><b>{u.tyreCondition ?? '—'}</b></div>
+              <div><span>Battery Condition</span><b>{u.batteryCondition ?? '—'}</b></div>
+              <div><span>GPS Tracker</span><b>{u.gpsTracker ? `${u.gpsTracker.deviceId} (${u.gpsTracker.provider})` : 'Not paired'}</b></div>
+              <div><span>Last GPS Fix</span><b>{u.gpsTracker?.lastFixAt ? dateIst(u.gpsTracker.lastFixAt, true) : '—'}</b></div>
+            </div>
+            {u.notes ? <p className="muted small mt">Notes: {u.notes}</p> : null}
+          </Card>
+        </div>
+      ) : null}
 
       {tab === 'bookings' ? (
         <Card className="flush">
@@ -418,6 +505,67 @@ export function CarProfile({ id, user }: { id: string; user: User }) {
             </div>
           ) : (
             <Empty title="No readings yet" body="Every pickup, return, service and correction is kept here permanently." />
+          )}
+        </Card>
+      ) : null}
+
+      {tab === 'history' ? (
+        <Card className="flush">
+          {(u.changeHistory ?? []).length ? (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Field</th>
+                    <th>Change</th>
+                    <th>Source · By</th>
+                    <th>Reason / Command</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {(u.changeHistory ?? []).map((h) => (
+                    <tr key={h.id}>
+                      <td className="small">{dateIst(h.createdAt, true)}</td>
+                      <td>
+                        <div className="strong">{h.fieldLabel}</div>
+                        {h.verified ? <Pill tone="good">Verified</Pill> : null}
+                      </td>
+                      <td className="small">
+                        <span className="muted">{h.oldDisplay}</span> → <b>{h.newDisplay}</b>
+                      </td>
+                      <td className="small">
+                        <div>{h.source}</div>
+                        <div className="muted">{h.adminName ?? 'System'}</div>
+                      </td>
+                      <td className="small muted">{[h.reason, h.originalCommand].filter(Boolean).join(' · ') || '—'}</td>
+                      <td className="r nowrap">
+                        {canManage && h.source !== 'UNDO' && !h.revertedChangeId ? (
+                          <button
+                            className="icon-btn"
+                            title="Undo this change"
+                            onClick={async () => {
+                              try {
+                                const res = await post<{ unit: FleetUnitDetail }>(`/v1/staff/vehicle-changes/${h.id}/undo`, { reason: `Undone from web admin for ${h.fieldLabel}` });
+                                toast(`Reverted ${h.fieldLabel}`);
+                                unit.setData(res.unit);
+                              } catch (err) {
+                                toast(errorText(err), 'bad');
+                              }
+                            }}
+                          >
+                            <Undo2 size={15} />
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty icon={<History size={22} />} title="No profile updates yet" body="Every field edit, AI assistant update, correction and undo is recorded here permanently." />
           )}
         </Card>
       ) : null}

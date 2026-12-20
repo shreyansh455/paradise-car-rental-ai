@@ -1,15 +1,15 @@
 # Current status
 
-> **Updated:** 23 Nov 2026, 19:45 IST, session S-17 (Supabase database D-040, lighter Live page BUG-066, staff link BUG-065, any-network development CORS BUG-064; not committed yet)
+> **Updated:** 20 Dec 2026, 18:05 IST. **Paradise Intelligence 2.0 + Hinglish Conversational Memory + Universal Vehicle Profiles** implemented and tested locally (T-91; uncommitted on `main`). Earlier online test version (DEPLOY-01, 23 Nov 2026): website/admin https://paradise-web-wy5u.onrender.com, API https://paradise-api-d9st.onrender.com, Supabase DB (D-040).
 
 ## Right now
 
 | | |
 |---|---|
-| **Active project** | **AI + BACKEND + WEB + ANDROID:** Paradise Assistant on Claude (AI-03) |
-| **Last modification** | BUG-064 to BUG-066 (uncommitted, after `90562d9`). Port 3000 serves the production build (`vite preview`) |
-| **Tests** | T-89: Supabase set up and locked down, API 160/160 · T-86 to T-88: Live page idle work 910 → 16 ms per 10 s, staff link seen on the Pixel · earlier T-75 to T-82: API 158/158 · browser: two-step 13/13, refunds 13/13, OTP step 6/6 · app tsc, lint, jest 32/32 · APK installed |
-| **Next task** | Owner approves the commit of BUG-064 to BUG-066. Then the owner adds `ANTHROPIC_API_KEY` to `backend/.env`, then a live assistant check on the phone. SEC-06 decisions, MAP-01 (Mappls token), GPS-02 (Pinpoint) |
+| **Active project** | **AI + BACKEND + WEB + ANDROID:** Paradise Intelligence 2.0 (Hinglish-first AI, capability registry, change-request queue, persistent memory, universal vehicle profiles) |
+| **Last modification** | Migrations `013`–`016`, `intelligence/capabilities.ts`, `memory.ts`, `eval-dataset.ts` (70/20/10), `settings.alerts`, Web & Android language selector & change-request cards (uncommitted) |
+| **Tests** | T-91: backend typecheck ✅, migrations up to date ✅, 36/36 intelligence/memory/vehicle tests ✅ (`assistant-claude` 7/7, `conversational-memory` 6/6, `intelligence-eval` 7/7, `vehicle-profile` 8/8, `intelligence-2` 8/8), web `vite build` ✅, Android `tsc` ✅, `expo lint` ✅, Jest 32/32 ✅, live `:4000/health` & `:3000/admin/` 200 ✅ |
+| **Next task** | Owner approves commit of uncommitted Intelligence/Vehicle Profile work. Optionally rebuild Android APK with the new screens/hooks, add `ANTHROPIC_API_KEY` to `backend/.env` for live Claude testing, and redeploy if desired. |
 | **Waiting on the owner** | Anthropic API key (`ANTHROPIC_API_KEY`) · two-step set-up · SEC-06 decisions · Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
 
 **Earlier status (21 Nov):** the secure admin system, fleet finance, the web admin panel and the admin assistant (D-023); walk-in booking ADMIN-09 (T-38). The Super Admin `owner@paradise.local` has a simple development password (told to the owner directly) that **must be replaced before launch**.

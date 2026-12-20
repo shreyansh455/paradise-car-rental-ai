@@ -1477,3 +1477,39 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
   - customer OTP request, verify and `/v1/me` ✅ (writes `otp_challenges`, `sessions`).
   - The check script printed the test session's access token by mistake; that session was revoked at once. No errors in the server log.
 - **Local:** typecheck ✅, `npm test` **160/160** ✅; migration 012 applied to `paradise_dev` (no effect, as designed).
+
+## T-90 · Online test deployment (DEPLOY-01) · 23 Nov 2026, 21:40 IST
+- **Tools:** Render REST API (CLI token), curl, Python, headless Chrome (CDP, `scratchpad/online/cookie.mjs`).
+- **Services** (free, Singapore, auto-deploy from `main`):
+  - API `srv-dc265p6i0phs73akudlg`, https://paradise-api-d9st.onrender.com;
+  - website `srv-dc265sl9fdbs73bdr2qg`, https://paradise-web-wy5u.onrender.com, with `/v1/*` rewritten to the API.
+- **API:**
+  - `/health` ok (Supabase over verified TLS) ✅;
+  - `/v1/vehicles` 14 cars in 288 ms ✅;
+  - app-style OTP sign-in, `/v1/me`, logout ✅.
+- **Website:**
+  - `/` 200, `/admin/` 200, `/v1/config` through the rewrite 200 ✅.
+  - Sign-in in the browser on the website's address: OTP 201, verify 200; the refresh token is not in the page (`document.cookie` empty); refresh by cookie 200; logout 204; refresh after logout 401 ✅. No page errors.
+- **CORS:** preflight from the website 204; from evil.example 403 ✅.
+- **Rate limit:** a 4th code for the same number in a short time gave 429, as designed.
+- **Owner admin:** created by the seed with a generated 20-character password (must be changed at first sign-in). The password step online gave 200 (next step: code) ✅. Not completed, so the owner's first sign-in stays theirs.
+- **APK:** `EXPO_PUBLIC_API_URL=https://paradise-api-d9st.onrender.com`, release build, same signer; copied to `~/Desktop/Paradise-Test.apk`.
+- **Not tested:** installing that APK on a phone (the Pixel has the local build).
+
+
+## T-91 · Paradise Intelligence 2.0 & Hinglish Conversational Memory · 20 Dec 2026, 18:05 IST
+- **Migrations:** `npm --prefix backend run migrate` → ✅ `Database is up to date.` (all additive migrations including `013`–`016`).
+- **Backend typecheck:** `npm --prefix backend run typecheck` → ✅ exit 0.
+- **Backend tests** (real PostgreSQL `paradise_test`, `--test-concurrency=1`, scripted `fake-anthropic.ts` — no live `ANTHROPIC_API_KEY`):
+  - `test/assistant-claude.test.ts` → ✅ **7/7** (asserts all 21 tools in order).
+  - `test/conversational-memory.test.ts` → ✅ **6/6** (includes Acceptance Tests 1–4, admin isolation, PII scrubbing, preferences CRUD).
+  - `test/intelligence-eval.test.ts` → ✅ **7/7** (20-case 70/20/10 eval dataset ≥ 90% threshold).
+  - `test/vehicle-profile.test.ts` → ✅ **8/8**.
+  - `test/intelligence-2.test.ts` → ✅ **8/8** (capabilities, 10-category classifier, `"Insurance expire hone se 15 din pehle alert bhejna."` → verified DB setting & `/v1/staff/fleet/alerts`, dev change-request queue + HIGH-risk `ADMIN_ONLY`, undo shortcut with immutable audit trail, `hinglish`/`en`/`hi` preference persistence, PII-scrubbed learning store + correction endpoint, exact 14/4/2 70/20/10 dataset split & 100% classifier match).
+- **Web build:** `npm --prefix PARADISE-WEB run build` → ✅ exit 0 (`vite build`, `built in 6.70s`).
+- **Android checks:**
+  - `PARADISE-ANDROID/node_modules/.bin/tsc -p PARADISE-ANDROID/tsconfig.json --noEmit` → ✅ exit 0.
+  - `cd PARADISE-ANDROID && npx expo lint` → ✅ exit 0.
+  - `cd PARADISE-ANDROID && TZ=America/Los_Angeles npx jest` → ✅ **6 suites / 32 tests pass**.
+- **Live dev servers:** `curl http://localhost:4000/health` → `200 {"ok":true}`; `curl http://localhost:3000/admin/` → `200`.
+- **Not tested:** live Anthropic API (no `ANTHROPIC_API_KEY` set), full `backend` `npm test` (only the 5 relevant suites ran here), fresh Android APK rebuild/on-device check, external WhatsApp/Razorpay/FCM/Pinpoint providers.

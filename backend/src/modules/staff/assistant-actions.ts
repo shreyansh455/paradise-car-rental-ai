@@ -1,9 +1,13 @@
+import crypto from 'node:crypto';
 import { one, pgCode, PG_EXCLUSION_VIOLATION, PG_UNIQUE_VIOLATION, query, tx, type Db } from '../../db/pool.ts';
 import { AppError } from '../../lib/errors.ts';
 import { formatRupees, istDate } from '../../lib/format.ts';
 import { hasPermission, type AuthContext } from '../../lib/http.ts';
 import { audit } from '../../lib/audit.ts';
+import { clearSettingsCache, getSettings, settingsSchema } from '../../lib/settings.ts';
 import { logReading, refreshServiceDue } from './fleet-ops.ts';
+import { FIELD_BY_KEY, formatFieldValue, INDIAN_REG_PATTERN, normalizeRegistration, parseNaturalDate } from './vehicle-registry.ts';
+import { recordFieldChanges, searchVehicles, updateVehicleFields } from './vehicle-profile.ts';
 import type { AssistantActionKind, AssistantProposal, AssistantProposalAction, ExpenseCategory, ServiceType } from '../../../../shared/api-types.ts';
 
 /**
@@ -37,7 +41,53 @@ export type PlannedAction =
   | { kind: 'ADD_VEHICLE'; vehicleId: string; car: string; vehicle: NewVehicle; registration: string | null; homeCity: string | null }
   | { kind: 'ADD_UNIT'; vehicleId: string; car: string; registration: string | null; color: string | null; homeCity: string | null }
   | { kind: 'UPDATE_VEHICLE'; vehicleId: string; car: string; changes: FieldChange[] }
-  | { kind: 'UPDATE_UNIT'; unitId: string; car: string; changes: FieldChange[] };
+  | { kind: 'UPDATE_UNIT'; unitId: string; car: string; changes: FieldChange[] }
+  | {
+      kind: 'UPDATE_VEHICLE_FIELDS';
+      unitId: string;
+      vehicleId: string;
+      car: string;
+      expectedVersion: number;
+      expectedVehicleVersion: number;
+      updates: Record<string, unknown>;
+      reason?: string;
+      isCorrection?: boolean;
+      originalCommand?: string;
+      preview: { label: string; before: string; after: string }[];
+    }
+  | {
+      kind: 'CORRECT_ODOMETER';
+      unitId: string;
+      vehicleId: string;
+      car: string;
+      expectedVersion: number;
+      fromKm: number;
+      toKm: number;
+      reason: string;
+      originalCommand?: string;
+    }
+  | {
+      kind: 'CREATE_TEMP_PRICING';
+      name: string;
+      car: string;
+      vehicleId: string | null;
+      category: 'Hatchback' | 'Sedan' | 'SUV' | 'Luxury' | null;
+      cityCode: string | null;
+      startsOn: string;
+      endsOn: string;
+      multiplierBp: number;
+      overridePricePaise: number | null;
+      affectedCount: number;
+      reason?: string;
+    }
+  | {
+      kind: 'UPDATE_SETTING';
+      settingPath: string;
+      label: string;
+      from: unknown;
+      to: unknown;
+      reason?: string;
+    };
 
 export interface NewVehicle {
   name: string;
@@ -73,20 +123,58 @@ const has = (t: string, words: (string | RegExp)[]) => words.some((w) => (typeof
 
 const W = {
   dec: ['kam', 'ghata', 'ghatao', 'ghatado', 'reduce', 'decrease', 'lower', 'cut', 'less', 'sasta', 'drop', 'कम', 'घटा', 'घटाओ', 'सस्ता'],
-  inc: ['zyada', 'jyada', 'jada', 'jaada', 'badha', 'badhao', 'badhado', 'badhaa', 'increase', 'raise', 'hike', 'more', 'mehnga', 'mehenga', 'ज़्यादा', 'ज्यादा', 'बढ़ा', 'बढ़ाओ', 'बढ़ा दो', 'महंगा'],
+  inc: ['zyada', 'jyada', 'jada', 'jaada', 'badha', 'badhao', 'badhado', 'badhaa', 'increase', 'raise', 'hike', 'more', 'mehnga', 'mehenga', 'upar', 'ऊपर', 'ज़्यादा', 'ज्यादा', 'बढ़ा', 'बढ़ाओ', 'बढ़ा दो', 'महंगा'],
   doIt: ['kar', 'karo', 'kardo', 'karde', 'kariye', 'set', 'make', 'change', 'update', 'badal', 'badlo', 'rakho', 'rakh', 'daal', 'daalo', 'dal', 'add', 'record', 'mark', 'put', 'karna', 'chahiye', 'करो', 'कर', 'दो', 'डालो', 'रखो', 'बदलो', 'जोड़ो'],
   question: [/\?/, 'kya', 'what', 'how', 'kitna', 'kitni', 'kaun', 'kaunsi', 'which', 'show', 'batao', 'dikhao', 'क्या', 'कितना', 'बताओ', 'दिखाओ'],
-  price: ['price', 'prices', 'rate', 'rates', 'kiraya', 'kiraaya', 'daam', 'dam', 'rent', 'fare', 'charge', 'tariff', 'prize', 'किराया', 'दाम', 'कीमत', 'प्राइस', 'रेट', 'भाड़ा'],
+  price: ['price', 'prices', 'rate', 'rates', 'kiraya', 'kiraaya', 'daam', 'dam', 'rent', 'fare', 'charge', 'charges', 'tariff', 'prize', /per\s*day/, 'daily', 'किराया', 'दाम', 'कीमत', 'प्राइस', 'रेट', 'भाड़ा'],
   deposit: ['deposit', 'security', 'jama', 'डिपॉज़िट', 'डिपॉजिट', 'जमा'],
+  odometer: ['odometer', 'odo', 'meter', 'metre', 'reading', 'mileage', 'ओडोमीटर', 'मीटर', 'रीडिंग'],
+  colour: ['color', 'colour', 'rang', 'रंग', 'कलर'],
+  insuranceExp: ['insurance', 'policy', 'bima', 'beema', 'बीमा', 'इंश्योरेंस'],
+  pucExp: ['puc', 'pollution', 'पीयूसी', 'प्रदूषण'],
+  fitnessExp: ['fitness', 'fc', 'फिटनेस'],
+  roadTaxExp: ['tax', 'roadtax', 'टैक्स'],
+  permitExp: ['permit', 'परमिट'],
+  nextService: ['next service', 'next servicing', 'service due', 'agli service', 'अगली सर्विस'],
   service: ['service', 'servicing', 'सर्विस', 'सर्विसिंग'],
   serviceDone: ['hui', 'hua', 'ho', 'gayi', 'gai', 'done', 'kiya', 'ki', 'karwai', 'karayi', 'record', 'completed', 'हुई', 'हुआ', 'हो', 'गई', 'की'],
   interval: ['har', 'every', 'interval', 'हर'],
-  maintenance: ['maintenance', 'workshop', 'garage', 'मेंटेनेंस', 'वर्कशॉप', 'गैराज'],
+  maintenance: ['maintenance', 'workshop', 'garage', /servic(?:e|ing)\s+(?:mein|me|pe|par)/, 'मेंटेनेंस', 'वर्कशॉप', 'गैराज'],
   available: ['available', 'wapas', 'vapas', 'back', 'release', 'khatam', 'nikalo', 'hatao', 'उपलब्ध', 'वापस', 'खत्म'],
   inactive: ['inactive', 'deactivate', 'retire', 'band', 'बंद'],
   active: ['active', 'activate', 'chalu', 'shuru', 'चालू'],
-  registration: ['number', 'registration', 'reg', 'नंबर', 'रजिस्ट्रेशन'],
+  registration: ['number', 'registration', 'reg', 'plate', 'नंबर', 'रजिस्ट्रेशन'],
+  correction: ['correction', 'correct', 'fix', 'galat', 'replace', 'replaced', 'theek', 'सुधार', 'सही'],
 };
+
+const KNOWN_COLOURS = ['white', 'black', 'silver', 'grey', 'gray', 'red', 'blue', 'green', 'brown', 'yellow', 'orange', 'gold', 'beige', 'maroon'];
+const COLOUR_HI_TO_EN: Record<string, string> = {
+  safed: 'White', सफेद: 'White', सफ़ेद: 'White',
+  kala: 'Black', kali: 'Black', kaala: 'Black', काला: 'Black', काली: 'Black',
+  lal: 'Red', laal: 'Red', लाल: 'Red',
+  neela: 'Blue', neeli: 'Blue', नीला: 'Blue', नीली: 'Blue',
+  hara: 'Green', हरा: 'Green',
+};
+
+function extractDateFromPhrase(part: string): string | null {
+  const iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(part);
+  if (iso) return parseNaturalDate(iso[1]!);
+  const dmy = /\b(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4})\b/.exec(part);
+  if (dmy) return parseNaturalDate(dmy[1]!);
+  const named = /\b(\d{1,2}(?:st|nd|rd|th)?\s+[\p{L}]+\s+\d{4})\b/iu.exec(part);
+  if (named) return parseNaturalDate(named[1]!);
+  return null;
+}
+
+function extractColourFromPhrase(part: string): string | null {
+  for (const [k, v] of Object.entries(COLOUR_HI_TO_EN)) {
+    if (new RegExp(`(^|[^\\p{L}])${k}($|[^\\p{L}])`, 'iu').test(part)) return v;
+  }
+  for (const col of KNOWN_COLOURS) {
+    if (new RegExp(`\\b${col}\\b`, 'i').test(part)) return col.charAt(0).toUpperCase() + col.slice(1);
+  }
+  return null;
+}
 
 const EXPENSE_WORDS: [ExpenseCategory, (string | RegExp)[]][] = [
   ['INSURANCE', ['insurance', 'beema', 'bima', 'बीमा', 'इंश्योरेंस']],
@@ -214,21 +302,47 @@ const fmtKm = (n: number) => `${n.toLocaleString('en-IN')} km`;
  */
 export async function planChanges(db: Db, message: string, lang: Lang, contextUnitId?: string): Promise<PlanResult> {
   const t = normalise(message);
-  const wantsChange = has(t, W.dec) || has(t, W.inc) || has(t, W.doIt);
-  if (!wantsChange || (has(t, W.question) && !has(t, W.dec) && !has(t, W.inc))) return { kind: 'none' };
+  const hasDateUpdate = extractDateFromPhrase(t) !== null && (has(t, W.insuranceExp) || has(t, W.pucExp) || has(t, W.fitnessExp) || has(t, W.roadTaxExp) || has(t, W.permitExp) || has(t, ['valid', 'expiry', 'tak', 'वैध', 'तक']));
+  const wantsChange = has(t, W.dec) || has(t, W.inc) || has(t, W.doIt) || hasDateUpdate;
+  if (!wantsChange) return { kind: 'none' };
+  const parts = splitParts(t);
+  const onlyQuestion = parts.every((p) => has(p, W.question) && !has(p, W.dec) && !has(p, W.inc) && !has(p, W.doIt));
+  if (onlyQuestion && !hasDateUpdate) return { kind: 'none' };
 
-  const cars = await query<CarRef & { base_price_paise: number; security_deposit_paise: number; min_price_paise: number | null; max_price_paise: number | null; odometer_km: number; service_interval_km: number }>(
+  const cars = await query<CarRef & {
+    base_price_paise: number; security_deposit_paise: number; min_price_paise: number | null; max_price_paise: number | null;
+    odometer_km: number; service_interval_km: number; color: string | null; insurance_expiry_date: string | null;
+    puc_expiry_date: string | null; fitness_expiry_date: string | null; road_tax_valid_until: string | null;
+    permit_valid_until: string | null; next_service_due_km: number | null; next_service_due_on: string | null;
+    nickname: string | null; fleet_code: string | null; chassis_number: string | null; vin: string | null;
+    unit_version: number; vehicle_version: number;
+  }>(
     db,
     `SELECT u.id AS "unitId", v.id AS "vehicleId", v.name, u.registration_number AS "registrationNumber", u.status, v.base_price_paise, v.security_deposit_paise,
-            v.min_price_paise, v.max_price_paise, u.odometer_km, u.service_interval_km
+            v.min_price_paise, v.max_price_paise, u.odometer_km, u.service_interval_km, u.color,
+            u.insurance_expiry_date::text AS insurance_expiry_date, u.puc_expiry_date::text AS puc_expiry_date,
+            u.fitness_expiry_date::text AS fitness_expiry_date, u.road_tax_valid_until::text AS road_tax_valid_until,
+            u.permit_valid_until::text AS permit_valid_until, u.next_service_due_km, u.next_service_due_on::text AS next_service_due_on,
+            u.nickname, u.fleet_code, u.chassis_number, u.vin,
+            u.version AS unit_version, v.version AS vehicle_version
        FROM vehicle_units u JOIN vehicles v ON v.id = u.vehicle_id ORDER BY v.sort_order, u.created_at`,
   );
   const today = istDate(new Date());
   const actions: PlannedAction[] = [];
   let lastCars: typeof cars = [];
 
-  for (const part of splitParts(t)) {
+  for (const part of parts) {
+    // Skip pure read-only clauses inside a multi-intent command (e.g. "aur aaj ka revenue batao")
+    if (has(part, W.question) && !has(part, W.dec) && !has(part, W.inc) && !has(part, W.doIt)) continue;
     let found = carsIn(part, cars, contextUnitId) as typeof cars;
+    if (!found.length) {
+      // Fallback to universal search (supports nickname, fleet code, chassis, VIN, colour+model, Hindi)
+      const s = await searchVehicles(db, part, { userId: '00000000-0000-0000-0000-000000000000', sessionId: '', role: 'ADMIN', permissions: [] }, { contextUnitId });
+      if (s.matches.length) {
+        const ids = new Set(s.matches.map((m) => m.unit.unitId));
+        found = cars.filter((c) => ids.has(c.unitId));
+      }
+    }
     if (!found.length && lastCars.length) found = lastCars; // "Thar ka price 200 kam karo aur deposit 5000 kar do"
     const nums = numbersIn(part);
     const money = nums.filter((n) => n.unit === 'money');
@@ -237,11 +351,19 @@ export async function planChanges(db: Db, message: string, lang: Lang, contextUn
     const days = nums.find((n) => n.unit === 'days');
     const dec = has(part, W.dec);
     const inc = has(part, W.inc);
+    const dateVal = extractDateFromPhrase(part);
+    const colourVal = extractColourFromPhrase(part);
 
     // What kind of change is this part?
     const reg = /\b([a-z]{2})\s?(\d{1,2})\s?([a-z]{0,3})\s?(\d{1,4})\b/i.exec(part);
+    const bhReg = /\b(\d{2})\s?(bh)\s?(\d{4})\s?([a-z]{1,2})\b/i.exec(part);
+    const isNextService = /next\s*servic|service\s*due|agli\s*servic|अगली\s*सर्विस/i.test(part);
     let kind: AssistantActionKind | null = null;
-    if (reg && has(part, W.registration)) kind = 'SET_REGISTRATION';
+    if ((reg || bhReg) && has(part, W.registration)) kind = 'SET_REGISTRATION';
+    else if (has(part, W.odometer) && (money.length || kmN)) kind = has(part, W.correction) ? 'CORRECT_ODOMETER' : 'UPDATE_VEHICLE_FIELDS';
+    else if (dateVal && (has(part, W.insuranceExp) || has(part, W.pucExp) || has(part, W.fitnessExp) || has(part, W.roadTaxExp) || has(part, W.permitExp) || isNextService)) kind = 'UPDATE_VEHICLE_FIELDS';
+    else if (isNextService && (kmN || money.length)) kind = 'UPDATE_VEHICLE_FIELDS';
+    else if (has(part, W.colour) && colourVal) kind = 'UPDATE_VEHICLE_FIELDS';
     else if (has(part, W.inactive)) kind = 'SET_STATUS';
     else if (has(part, W.active) && !has(part, W.maintenance)) kind = 'SET_STATUS';
     else if (has(part, W.available) && (has(part, W.maintenance) || has(part, W.service) || has(part, ['available', 'उपलब्ध']))) kind = 'END_MAINTENANCE';
@@ -266,6 +388,74 @@ export async function planChanges(db: Db, message: string, lang: Lang, contextUn
     lastCars = [car];
 
     switch (kind) {
+      case 'UPDATE_VEHICLE_FIELDS':
+      case 'CORRECT_ODOMETER': {
+        const carLabel = car.registrationNumber ? `${car.name} (${car.registrationNumber})` : car.name;
+        const updates: Record<string, unknown> = {};
+        const preview: { label: string; before: string; after: string }[] = [];
+        const addField = (key: string, val: unknown, fromVal: unknown) => {
+          const spec = FIELD_BY_KEY.get(key)!;
+          updates[key] = val;
+          preview.push({ label: spec.label, before: formatFieldValue(spec, fromVal), after: formatFieldValue(spec, val) });
+        };
+
+        if (has(part, W.odometer) && (kmN || money.length)) {
+          const odoVal = Math.round((kmN ?? money[0]!).value);
+          if (odoVal < 0 || odoVal > 2_000_000) {
+            return { kind: 'clarify', reply: L(lang, { en: 'Odometer reading must be between 0 and 20,00,000 km.', hi: 'मीटर रीडिंग 0 से 20,00,000 किमी के बीच होनी चाहिए।', hinglish: 'Odometer reading 0 se 20,00,000 km ke beech honi chahiye.' }) };
+          }
+          if (odoVal < car.odometer_km && car.odometer_km > 0 && !has(part, W.correction)) {
+            return {
+              kind: 'clarify',
+              reply: L(lang, {
+                en: `${carLabel} currently shows ${fmtKm(car.odometer_km)}. Odometer cannot go down to ${fmtKm(odoVal)} without an authorized correction and reason (e.g. "correction reason meter replaced").`,
+                hi: `${carLabel} की अभी रीडिंग ${fmtKm(car.odometer_km)} है। बिना कारण और सुधार अनुमति के ${fmtKm(odoVal)} कम नहीं कर सकते।`,
+                hinglish: `${carLabel} ki current reading ${fmtKm(car.odometer_km)} hai. Authorized correction aur reason ke bina ${fmtKm(odoVal)} kam nahi kar sakte.`,
+              }),
+            };
+          }
+          if (kind === 'CORRECT_ODOMETER') {
+            const reasonMatch = /reason[:\s]+(.+)$/i.exec(message);
+            const reason = reasonMatch?.[1]?.trim() || `Admin correction via assistant: ${message.slice(0, 180)}`;
+            actions.push({ kind: 'CORRECT_ODOMETER', unitId: car.unitId, vehicleId: car.vehicleId, car: carLabel, expectedVersion: car.unit_version, fromKm: car.odometer_km, toKm: odoVal, reason: reason.length >= 10 ? reason : `Odometer correction: ${reason}`, originalCommand: message });
+            break;
+          }
+          addField('odometerKm', odoVal, car.odometer_km);
+        } else if (isNextService && dateVal) {
+          addField('nextServiceDueOn', dateVal, car.next_service_due_on);
+        } else if (isNextService && (kmN || money.length)) {
+          const nextKm = Math.round((kmN ?? money[0]!).value);
+          if (nextKm < 0 || nextKm > 2_000_000) return { kind: 'clarify', reply: L(lang, { en: 'Next service odometer must be between 0 and 20,00,000 km.', hi: 'अगली सर्विस रीडिंग सही नहीं है।', hinglish: 'Next service odometer sahi nahi hai.' }) };
+          addField('nextServiceDueKm', nextKm, car.next_service_due_km);
+        } else if (dateVal && has(part, W.insuranceExp)) {
+          addField('insuranceExpiryDate', dateVal, car.insurance_expiry_date);
+        } else if (dateVal && has(part, W.pucExp)) {
+          addField('pucExpiryDate', dateVal, car.puc_expiry_date);
+        } else if (dateVal && has(part, W.fitnessExp)) {
+          addField('fitnessExpiryDate', dateVal, car.fitness_expiry_date);
+        } else if (dateVal && has(part, W.roadTaxExp)) {
+          addField('roadTaxValidUntil', dateVal, car.road_tax_valid_until);
+        } else if (dateVal && has(part, W.permitExp)) {
+          addField('permitValidUntil', dateVal, car.permit_valid_until);
+        } else if (has(part, W.colour) && colourVal) {
+          addField('color', colourVal, car.color);
+        }
+
+        if (Object.keys(updates).length) {
+          actions.push({
+            kind: 'UPDATE_VEHICLE_FIELDS',
+            unitId: car.unitId,
+            vehicleId: car.vehicleId,
+            car: carLabel,
+            expectedVersion: car.unit_version,
+            expectedVehicleVersion: car.vehicle_version,
+            updates,
+            originalCommand: message,
+            preview,
+          });
+        }
+        break;
+      }
       case 'SET_PRICE':
       case 'SET_DEPOSIT': {
         const field = kind === 'SET_PRICE' ? 'price' : 'deposit';
@@ -341,7 +531,11 @@ export async function planChanges(db: Db, message: string, lang: Lang, contextUn
         break;
       }
       case 'SET_REGISTRATION': {
-        const to = `${reg![1]} ${reg![2]}${reg![3] ? ` ${reg![3]}` : ''} ${reg![4]}`.toUpperCase().replace(/\s+/g, ' ');
+        const raw = bhReg ? `${bhReg[1]} ${bhReg[2]} ${bhReg[3]} ${bhReg[4]}` : `${reg![1]} ${reg![2]}${reg![3] ? ` ${reg![3]}` : ''} ${reg![4]}`;
+        const to = normalizeRegistration(raw);
+        if (!INDIAN_REG_PATTERN.test(to)) {
+          return { kind: 'clarify', reply: L(lang, { en: `"${to}" is not a valid Indian registration number (like CG 08 AB 1234).`, hi: `"${to}" सही रजिस्ट्रेशन नंबर नहीं है।`, hinglish: `"${to}" valid Indian registration number nahi hai (jaise CG 08 AB 1234).` }) };
+        }
         actions.push({ kind, unitId: car.unitId, car: car.name, from: car.registrationNumber, to });
         break;
       }
@@ -399,6 +593,42 @@ export function describe(a: PlannedAction): AssistantProposalAction {
         before: a.changes.map((c) => showValue(c, c.from)).join(' · '),
         after: a.changes.map((c) => showValue(c, c.to)).join(' · '),
       };
+    case 'UPDATE_VEHICLE_FIELDS':
+      return {
+        kind: a.kind,
+        car: a.car,
+        label: a.preview.map((p) => p.label).join(', '),
+        before: a.preview.map((p) => p.before).join(' · '),
+        after: a.preview.map((p) => p.after).join(' · '),
+      };
+    case 'CORRECT_ODOMETER':
+      return {
+        kind: a.kind,
+        car: a.car,
+        label: 'Odometer correction',
+        before: fmtKm(a.fromKm),
+        after: fmtKm(a.toKm),
+      };
+    case 'CREATE_TEMP_PRICING': {
+      const rule = a.overridePricePaise !== null
+        ? `${formatRupees(a.overridePricePaise)}/day`
+        : `${a.multiplierBp >= 10000 ? '+' : ''}${Math.round((a.multiplierBp - 10000) / 100)}%`;
+      return {
+        kind: a.kind,
+        car: `${a.car}${a.affectedCount > 1 ? ` (${a.affectedCount} models)` : ''}`,
+        label: `Temporary pricing (${dayLabel(a.startsOn)} → ${dayLabel(a.endsOn)})`,
+        before: 'Standard price',
+        after: rule,
+      };
+    }
+    case 'UPDATE_SETTING':
+      return {
+        kind: a.kind,
+        car: 'App settings',
+        label: a.label,
+        before: String(a.from ?? 'Default'),
+        after: String(a.to),
+      };
   }
 }
 
@@ -432,7 +662,14 @@ export const UNIT_FIELDS: Record<string, { column: string; label: string; show: 
 };
 
 export async function saveProposal(db: Db, auth: AuthContext, message: string, actions: PlannedAction[]): Promise<AssistantProposal> {
-  if (!hasPermission(auth, 'vehicles:manage')) throw new AppError(403, 'FORBIDDEN', 'Changing cars needs the vehicles permission. Ask an admin.');
+  const needsPricingOnly = actions.length > 0 && actions.every((a) => a.kind === 'UPDATE_SETTING' || a.kind === 'CREATE_TEMP_PRICING');
+  if (needsPricingOnly) {
+    if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+      throw new AppError(403, 'FORBIDDEN', 'Changing app settings or pricing requires the pricing:manage permission.');
+    }
+  } else if (!hasPermission(auth, 'vehicles:manage')) {
+    throw new AppError(403, 'FORBIDDEN', 'Changing cars needs the vehicles permission. Ask an admin.');
+  }
   // A new request replaces any earlier one still waiting.
   await db.query(`UPDATE assistant_proposals SET decided_at = now(), outcome = 'CANCELLED' WHERE user_id = $1 AND decided_at IS NULL`, [auth.userId]);
   const row = await one<{ id: string; expires_at: Date }>(
@@ -456,24 +693,33 @@ export async function cancelProposal(db: Db, auth: AuthContext, id: string): Pro
 
 const changed = (what: string) => new AppError(409, 'CHANGED_SINCE', `${what} changed after the assistant read it. Nothing was applied; please ask again.`);
 
-/** Applies a confirmed proposal: all changes in one transaction, or none. */
-export async function executeProposal(auth: AuthContext, id: string, ip: string): Promise<AssistantProposalAction[]> {
-  if (!hasPermission(auth, 'vehicles:manage')) throw new AppError(403, 'FORBIDDEN', 'Changing cars needs the vehicles permission.');
+/** Applies a confirmed proposal: all changes in one transaction, or none, with post-write verification. */
+export async function executeProposalDetailed(auth: AuthContext, id: string, ip: string): Promise<{ actions: AssistantProposalAction[]; verified: boolean; operationId: string }> {
+  if (!hasPermission(auth, 'vehicles:manage') && !hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+    throw new AppError(403, 'FORBIDDEN', 'You do not have permission to apply these changes.');
+  }
   try {
     return await tx(async (db) => {
-      const p = await one<{ actions: PlannedAction[]; expires_at: Date; decided_at: Date | null; user_id: string }>(db, 'SELECT actions, expires_at, decided_at, user_id FROM assistant_proposals WHERE id = $1 FOR UPDATE', [id]);
+      const p = await one<{ actions: PlannedAction[]; expires_at: Date; decided_at: Date | null; user_id: string; message: string }>(db, 'SELECT actions, expires_at, decided_at, user_id, message FROM assistant_proposals WHERE id = $1 FOR UPDATE', [id]);
       if (!p || p.user_id !== auth.userId) throw new AppError(404, 'NOT_FOUND', 'That request was not found.');
       if (p.decided_at) throw new AppError(409, 'ALREADY_DECIDED', 'That request was already confirmed or cancelled.');
       if (p.expires_at.getTime() < Date.now()) throw new AppError(410, 'EXPIRED', 'That request expired. Please ask again.');
       const actor = { userId: auth.userId, role: auth.role };
       const via = { via: 'assistant', proposalId: id };
+      let operationId: string = crypto.randomUUID();
       for (const a of p.actions) {
         switch (a.kind) {
           case 'SET_PRICE':
           case 'SET_DEPOSIT': {
             const col = a.kind === 'SET_PRICE' ? 'base_price_paise' : 'security_deposit_paise';
-            const r = await one(db, `UPDATE vehicles SET ${col} = $2, updated_at = now() WHERE id = $1 AND ${col} = $3 RETURNING id`, [a.vehicleId, a.toPaise, a.fromPaise]);
+            const r = await one(db, `UPDATE vehicles SET ${col} = $2, version = version + 1, updated_at = now() WHERE id = $1 AND ${col} = $3 RETURNING id`, [a.vehicleId, a.toPaise, a.fromPaise]);
             if (!r) throw changed(`${a.car}'s ${a.kind === 'SET_PRICE' ? 'price' : 'deposit'}`);
+            await recordFieldChanges(db, [{
+              operationId, entityType: 'vehicle', entityId: a.vehicleId, vehicleId: a.vehicleId, unitId: null,
+              fieldKey: a.kind === 'SET_PRICE' ? 'basePricePaise' : 'securityDepositPaise',
+              fieldLabel: a.kind === 'SET_PRICE' ? 'Daily rental price' : 'Security deposit',
+              oldValue: a.fromPaise, newValue: a.toPaise, source: 'ASSISTANT', adminId: auth.userId, originalCommand: p.message, verified: true,
+            }]);
             await audit(db, { actor, action: 'vehicle.updated', entityType: 'vehicle', entityId: a.vehicleId, before: { [col]: a.fromPaise }, after: { [col]: a.toPaise, ...via }, ip });
             break;
           }
@@ -611,7 +857,7 @@ export async function executeProposal(auth: AuthContext, id: string, ip: string)
                 throw new AppError(409, 'PRICE_OUTSIDE_RANGE', `${a.car}'s current price ${formatRupees(price)} would fall outside the new range. Change the price too. Nothing was applied.`);
               }
             }
-            await db.query(`UPDATE ${table} SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, params);
+            await db.query(`UPDATE ${table} SET ${sets.join(', ')}, version = version + 1, updated_at = now() WHERE id = $1`, params);
             await audit(db, {
               actor,
               action: a.kind === 'UPDATE_VEHICLE' ? 'vehicle.updated' : 'unit.updated',
@@ -623,10 +869,119 @@ export async function executeProposal(auth: AuthContext, id: string, ip: string)
             });
             break;
           }
+          case 'UPDATE_VEHICLE_FIELDS': {
+            const res = await updateVehicleFields(db, auth, {
+              unitId: a.unitId,
+              vehicleId: a.vehicleId,
+              updates: a.updates,
+              reason: a.reason,
+              expectedVersion: a.expectedVersion,
+              expectedVehicleVersion: a.expectedVehicleVersion,
+              isCorrection: a.isCorrection,
+              source: a.isCorrection ? 'CORRECTION' : 'ASSISTANT',
+              originalCommand: a.originalCommand ?? p.message,
+              ip,
+            });
+            operationId = res.operationId;
+            break;
+          }
+          case 'CORRECT_ODOMETER': {
+            const res = await updateVehicleFields(db, auth, {
+              unitId: a.unitId,
+              vehicleId: a.vehicleId,
+              updates: { odometerKm: a.toKm },
+              reason: a.reason,
+              expectedVersion: a.expectedVersion,
+              isCorrection: true,
+              source: 'CORRECTION',
+              originalCommand: a.originalCommand ?? p.message,
+              ip,
+            });
+            operationId = res.operationId;
+            break;
+          }
+          case 'CREATE_TEMP_PRICING': {
+            if (!hasPermission(auth, 'pricing:manage')) {
+              throw new AppError(403, 'FORBIDDEN', 'Temporary pricing rules require the pricing:manage permission.');
+            }
+            const ev = await one<{ id: string }>(
+              db,
+              `INSERT INTO pricing_events (name, starts_on, ends_on, multiplier_bp, city_code, vehicle_id, category, override_price_paise, is_active, created_by, reason)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10) RETURNING id`,
+              [a.name.slice(0, 60), a.startsOn, a.endsOn, a.multiplierBp, a.cityCode, a.vehicleId, a.category, a.overridePricePaise, auth.userId, a.reason?.slice(0, 300) ?? null],
+            );
+            // Post-write read-back verification
+            const check = await one<{ id: string; starts_on: string; ends_on: string }>(
+              db,
+              `SELECT id, starts_on::text AS starts_on, ends_on::text AS ends_on FROM pricing_events WHERE id = $1`,
+              [ev!.id],
+            );
+            if (!check || check.starts_on !== a.startsOn || check.ends_on !== a.endsOn) {
+              throw new AppError(500, 'VERIFICATION_FAILED', 'Temporary pricing rule could not be verified after saving.');
+            }
+            await audit(db, {
+              actor,
+              action: 'pricing_event.created',
+              entityType: 'pricing_event',
+              entityId: ev!.id,
+              after: { ...a, ...via, verified: true },
+              ip,
+            });
+            break;
+          }
+          case 'UPDATE_SETTING': {
+            if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+              throw new AppError(403, 'FORBIDDEN', 'Changing system settings requires pricing:manage permission or Admin role.');
+            }
+            const current = await getSettings();
+            const parts = a.settingPath.split('.');
+            const draft: Record<string, unknown> = structuredClone(current) as unknown as Record<string, unknown>;
+            if (parts.length === 1) {
+              draft[parts[0]!] = a.to;
+            } else if (parts.length === 2 && (parts[0] === 'alerts' || parts[0] === 'pricing')) {
+              const group = { ...((draft[parts[0]] as Record<string, unknown>) ?? {}) };
+              group[parts[1]!] = a.to;
+              draft[parts[0]] = group;
+            } else {
+              throw new AppError(400, 'INVALID_SETTING', `Setting "${a.settingPath}" cannot be changed via assistant.`);
+            }
+            const validated = settingsSchema.parse(draft);
+            const topKey = parts[0]!;
+            const nextVal = (validated as Record<string, unknown>)[topKey];
+            await db.query(
+              `INSERT INTO settings (key, value, updated_by, updated_at)
+               VALUES ($1, $2, $3, now())
+               ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
+              [topKey, JSON.stringify(nextVal), auth.userId],
+            );
+            // Post-write read-back verification
+            const savedRow = await one<{ value: unknown }>(db, `SELECT value FROM settings WHERE key = $1`, [topKey]);
+            const savedVal = parts.length === 2 ? (savedRow?.value as Record<string, unknown> | undefined)?.[parts[1]!] : savedRow?.value;
+            if (JSON.stringify(savedVal) !== JSON.stringify(a.to)) {
+              throw new AppError(500, 'VERIFICATION_FAILED', `Setting ${a.label} could not be verified after saving.`);
+            }
+            clearSettingsCache();
+            await audit(db, {
+              actor,
+              action: 'settings.updated',
+              entityType: 'settings',
+              entityId: a.settingPath,
+              before: { [a.settingPath]: a.from },
+              after: { [a.settingPath]: a.to, ...via, verified: true },
+              ip,
+            });
+            break;
+          }
         }
       }
-      await db.query(`UPDATE assistant_proposals SET decided_at = now(), outcome = 'EXECUTED' WHERE id = $1`, [id]);
-      return p.actions.map(describe);
+      await db.query(`UPDATE assistant_proposals SET decided_at = now(), outcome = 'EXECUTED', result = $2 WHERE id = $1`, [id, JSON.stringify({ verified: true, operationId })]);
+      await db.query(
+        `INSERT INTO assistant_operations (id, user_id, proposal_id, status, risk_level, summary, results)
+         VALUES ($1, $2, $3, 'EXECUTED', 'CRITICAL', $4, $5)
+         ON CONFLICT (id) DO NOTHING`,
+        [operationId, auth.userId, id, `${p.actions.length} confirmed action(s)`, JSON.stringify(p.actions.map(describe))],
+      );
+      return { actions: p.actions.map(describe), verified: true, operationId };
     });
   } catch (err) {
     // Record the failure (outside the rolled-back transaction) so the same request cannot be retried by accident.
@@ -636,4 +991,8 @@ export async function executeProposal(auth: AuthContext, id: string, ip: string)
     }
     throw err;
   }
+}
+
+export async function executeProposal(auth: AuthContext, id: string, ip: string): Promise<AssistantProposalAction[]> {
+  return (await executeProposalDetailed(auth, id, ip)).actions;
 }

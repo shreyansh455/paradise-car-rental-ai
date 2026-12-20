@@ -40,6 +40,8 @@ import type {
   FleetTrackingResponse,
   TrackingHistoryResponse,
   StaffRefundRequest,
+  AssistantPreferences,
+  DevChangeRequest,
 } from '@shared/api-types';
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -364,6 +366,24 @@ export function useUpdateUnit(id: string) {
   return useMutation({ mutationFn: (body: UnitPatch) => api.patch<FleetUnitDetail>(`/v1/staff/units/${id}`, body), onSuccess: (u) => done(u) });
 }
 
+export function useUpdateUnitFields(id: string) {
+  const done = useAfterUnitChange(id);
+  return useMutation({
+    mutationFn: (body: { updates: Record<string, unknown>; reason?: string; expectedVersion?: number; expectedVehicleVersion?: number; isCorrection?: boolean }) =>
+      api.patch<{ operationId: string; verified: boolean; warnings: string[]; unit: FleetUnitDetail }>(`/v1/staff/units/${id}/fields`, { ...body, source: 'ANDROID_ADMIN' }),
+    onSuccess: (res) => done(res.unit),
+  });
+}
+
+export function useUndoVehicleChange(unitId: string) {
+  const done = useAfterUnitChange(unitId);
+  return useMutation({
+    mutationFn: ({ changeId, reason }: { changeId: string; reason: string }) =>
+      api.post<{ unit: FleetUnitDetail }>(`/v1/staff/vehicle-changes/${changeId}/undo`, { reason }),
+    onSuccess: (res) => done(res.unit),
+  });
+}
+
 export interface ServiceBody {
   serviceType: ServiceType;
   odometerKm: number;
@@ -515,9 +535,40 @@ export function useAdminAssistant() {
   const qc = useQueryClient();
   return useMutation({
     // Claude may look several things up before answering (D-039): allow up to 90 s.
-    mutationFn: (body: { message: string; unitId?: string; history?: { role: 'user' | 'assistant'; text: string }[] }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 90_000 }),
+    mutationFn: (body: { message: string; unitId?: string; conversationId?: string; history?: { role: 'user' | 'assistant'; text: string }[]; idempotencyKey?: string }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 90_000 }),
     onSuccess: (r) => {
       if (r.intent === 'EXECUTED') invalidateFleetData(qc);
+      void qc.invalidateQueries({ queryKey: ['assistant-memories'] });
+      if (r.changeRequest) void qc.invalidateQueries({ queryKey: ['assistant-change-requests'] });
+    },
+  });
+}
+
+export function useAssistantPreferences() {
+  return useQuery({
+    queryKey: ['assistant-preferences'],
+    queryFn: () => api.get<AssistantPreferences>('/v1/staff/assistant/preferences'),
+  });
+}
+
+export function useUpdateAssistantLanguage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (preferredLanguage: 'hinglish' | 'en' | 'hi') =>
+      api.patch<AssistantPreferences>('/v1/staff/assistant/preferences', { preferredLanguage }),
+    onSuccess: (data) => {
+      qc.setQueryData(['assistant-preferences'], data);
+    },
+  });
+}
+
+export function useDecideChangeRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, decision, note }: { id: string; decision: 'approve' | 'cancel' | 'rollback'; note?: string }) =>
+      api.post<DevChangeRequest>(`/v1/staff/assistant/change-requests/${id}/decide`, { decision, note }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['assistant-change-requests'] });
     },
   });
 }

@@ -25,7 +25,28 @@ import { analytics } from './analytics.ts';
 import { logReading, refreshServiceDue } from './fleet-ops.ts';
 import { answer, confirmReply } from './assistant.ts';
 import { cancelProposal } from './assistant-actions.ts';
-import type { Paginated, StaffBooking, StaffBookingDocument } from '../../../../shared/api-types.ts';
+import { listAuthorizedTools } from './intelligence/tool-registry.ts';
+import {
+  createChangeRequest,
+  decideChangeRequest,
+  getApplicationCapabilities,
+  getLearningStats,
+  isDevChangeCategory,
+  listChangeRequests,
+  recordLearningExample,
+} from './intelligence/capabilities.ts';
+import {
+  deleteConversation,
+  deleteMemory,
+  getPreferences,
+  listConversations,
+  listMemories,
+  updateMemory,
+  updatePreferences,
+} from './intelligence/memory.ts';
+import { getPublicFieldRegistry } from './vehicle-registry.ts';
+import { getVehicleExpiryAlerts, getVehicleHistory, searchVehicles, undoVehicleChange, updateVehicleFields } from './vehicle-profile.ts';
+import type { Paginated, StaffBooking, StaffBookingDocument, VehicleExpiryKind, VehicleExpiryStatus } from '../../../../shared/api-types.ts';
 
 export const staffRouter = Router();
 const idParam = z.uuid('Booking not found.');
@@ -610,6 +631,101 @@ staffRouter.get('/fleet', async (req, res) => {
   res.json(await listFleet(pool, hasPermission(auth, 'reports:view')));
 });
 
+// GET /v1/staff/vehicle-fields  (dynamic universal vehicle field registry metadata)
+staffRouter.get('/vehicle-fields', async (req, res) => {
+  requirePermission(req, 'bookings:review');
+  res.json({ fields: getPublicFieldRegistry() });
+});
+
+// GET /v1/staff/fleet/search?q=  (universal vehicle search across all identifiers)
+staffRouter.get('/fleet/search', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const q = parse(z.object({ q: z.string().trim().max(120).default(''), includeRetired: z.coerce.boolean().optional() }), req.query);
+  res.json(await searchVehicles(pool, q.q, auth, { includeRetired: q.includeRetired ?? true }));
+});
+
+// GET /v1/staff/fleet/alerts?kind=&status=  (fleet-wide document & service expiry alerts)
+staffRouter.get('/fleet/alerts', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const q = parse(
+    z.object({
+      kind: z.enum(['INSURANCE', 'PUC', 'FITNESS', 'ROAD_TAX', 'PERMIT', 'SERVICE', 'REGISTRATION']).optional(),
+      status: z.enum(['EXPIRED', 'DUE_SOON', 'MISSING']).optional(),
+    }),
+    req.query,
+  );
+  res.json({ items: await getVehicleExpiryAlerts(pool, auth, { kind: q.kind as VehicleExpiryKind | undefined, status: q.status as VehicleExpiryStatus | undefined }) });
+});
+
+// PATCH /v1/staff/units/:id/fields  (universal validated vehicle update tool with optimistic concurrency + verification)
+staffRouter.patch('/units/:id/fields', async (req, res) => {
+  const auth = requirePermission(req, 'vehicles:manage');
+  const id = parse(z.uuid('Car not found.'), req.params.id);
+  const body = parse(
+    z.object({
+      updates: z.record(z.string(), z.unknown()),
+      reason: z.string().trim().max(500).optional(),
+      expectedVersion: z.number().int().min(1).optional(),
+      expectedVehicleVersion: z.number().int().min(1).optional(),
+      isCorrection: z.boolean().optional(),
+      source: z.enum(['WEB_ADMIN', 'ANDROID_ADMIN', 'API']).optional(),
+    }),
+    req.body ?? {},
+  );
+  const result = await updateVehicleFields(null, auth, {
+    unitId: id,
+    updates: body.updates,
+    reason: body.reason,
+    expectedVersion: body.expectedVersion,
+    expectedVehicleVersion: body.expectedVehicleVersion,
+    isCorrection: body.isCorrection,
+    source: body.source ?? 'API',
+    ip: clientIp(req),
+  });
+  res.json(result);
+});
+
+// GET /v1/staff/units/:id/history  (immutable vehicle field-change audit trail)
+staffRouter.get('/units/:id/history', async (req, res) => {
+  requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid('Car not found.'), req.params.id);
+  const q = parse(z.object({ limit: z.coerce.number().int().min(1).max(300).default(100) }), req.query);
+  res.json({ items: await getVehicleHistory(pool, id, q.limit) });
+});
+
+// POST /v1/staff/vehicle-changes/:changeId/undo  (authorized undo; inserts a new UNDO row, never erases history)
+staffRouter.post('/vehicle-changes/:changeId/undo', async (req, res) => {
+  const auth = requirePermission(req, 'vehicles:manage');
+  const changeId = parse(z.string().regex(/^\d+$/, 'Invalid change id.'), req.params.changeId);
+  const { reason } = parse(z.object({ reason: z.string().trim().min(5, 'Give a reason (at least 5 characters).').max(300) }), req.body ?? {});
+  res.json(await undoVehicleChange(auth, changeId, reason, clientIp(req)));
+});
+
+// POST /v1/staff/units/:id/rc-document  &  GET /v1/staff/units/:id/rc-document  (encrypted RC copy)
+const rcUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 1 } });
+staffRouter.post('/units/:id/rc-document', rcUpload.single('file'), async (req, res) => {
+  const auth = requirePermission(req, 'vehicles:manage');
+  const id = parse(z.uuid('Car not found.'), req.params.id);
+  if (!req.file) throw badRequest('FILE_REQUIRED', 'Choose the RC document.');
+  const mime = sniffImage(req.file.buffer) ?? (req.file.buffer.subarray(0, 5).toString('ascii') === '%PDF-' ? 'application/pdf' : null);
+  if (!mime) throw badRequest('UNSUPPORTED_FILE', 'Upload a photo (JPEG, PNG, WebP) or a PDF.');
+  const key = await putDocument(req.file.buffer);
+  await tx(async (db) => {
+    const unit = await one<{ id: string }>(db, 'SELECT id FROM vehicle_units WHERE id = $1 FOR UPDATE', [id]);
+    if (!unit) throw notFound('Car');
+    await db.query('UPDATE vehicle_units SET rc_document_key = $2, rc_document_mime = $3, version = version + 1, updated_at = now() WHERE id = $1', [id, key, mime]);
+    await audit(db, { actor: auth, action: 'unit.rc_document_uploaded', entityType: 'unit', entityId: id, after: { mime, sizeBytes: req.file!.size }, ip: clientIp(req) });
+  });
+  res.status(201).json({ rcDocumentPath: `/v1/staff/units/${id}/rc-document` });
+});
+staffRouter.get('/units/:id/rc-document', async (req, res) => {
+  requirePermission(req, 'vehicles:manage');
+  const id = parse(z.uuid('Car not found.'), req.params.id);
+  const row = await one<{ rc_document_key: string | null; rc_document_mime: string | null }>(pool, 'SELECT rc_document_key, rc_document_mime FROM vehicle_units WHERE id = $1', [id]);
+  if (!row?.rc_document_key) throw notFound('RC document');
+  res.set({ 'Content-Type': row.rc_document_mime ?? 'application/octet-stream', 'Cache-Control': 'no-store, private', 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' }).send(await getDocument(row.rc_document_key));
+});
+
 // GET /v1/staff/units/:id  (one car: every booking, km out/in, who drove, services, 12 months of revenue)
 staffRouter.get('/units/:id', async (req, res) => {
   const auth = requirePermission(req, 'bookings:review');
@@ -860,6 +976,12 @@ staffRouter.get('/analytics', async (req, res) => {
   res.json(await analytics(pool, q));
 });
 
+// GET /v1/staff/assistant/tools  (lists business tools authorized for this admin/staff member)
+staffRouter.get('/assistant/tools', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  res.json({ tools: listAuthorizedTools(auth) });
+});
+
 // POST /v1/staff/assistant  (answers and proposed changes; Claude when set up, D-039; English / Hindi / Hinglish)
 staffRouter.post('/assistant', async (req, res) => {
   const auth = requirePermission(req, 'bookings:review');
@@ -867,8 +989,10 @@ staffRouter.post('/assistant', async (req, res) => {
     z.object({
       message: z.string().trim().min(1, 'Ask a question.').max(1000),
       unitId: z.uuid().optional(),
+      conversationId: z.uuid().optional(),
       // The last few turns of the chat, so follow-ups work with the Claude assistant (D-039).
       history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) })).max(12).optional(),
+      idempotencyKey: z.string().trim().max(128).optional(),
     }),
     req.body ?? {},
   );
@@ -876,6 +1000,110 @@ staffRouter.post('/assistant', async (req, res) => {
   // Each Claude answer costs money: at most 400 a day per account.
   await consume(`admin-assistant-day:${auth.userId}`, 400, 86_400, 'The assistant daily limit for this account is reached. Try again tomorrow.');
   res.json(await answer(pool, auth, body, clientIp(req)));
+});
+
+// ---- Paradise Intelligence 2.0: capabilities, change requests & sanitized learning/eval store
+staffRouter.get('/assistant/capabilities', async (req, res) => {
+  requirePermission(req, 'bookings:review');
+  res.json({ capabilities: await getApplicationCapabilities() });
+});
+staffRouter.get('/assistant/change-requests', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const q = parse(
+    z.object({ status: z.enum(['AWAITING_APPROVAL', 'APPROVED', 'IN_PROGRESS', 'VERIFIED', 'CANCELLED', 'ROLLED_BACK']).optional() }),
+    req.query,
+  );
+  res.json({ items: await listChangeRequests(pool, auth, q.status) });
+});
+staffRouter.post('/assistant/change-requests', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const body = parse(
+    z.object({
+      command: z.string().trim().min(5).max(1000),
+      category: z.enum(['CONFIGURATION_CHANGE', 'NEW_FEATURE_REQUEST', 'UI_UX_CHANGE', 'BUG_FIX', 'WORKFLOW_MODIFICATION', 'INTEGRATION_REQUEST', 'MULTI_STEP_DEV_TASK']).default('NEW_FEATURE_REQUEST'),
+      conversationId: z.uuid().optional(),
+    }),
+    req.body ?? {},
+  );
+  if (!isDevChangeCategory(body.category)) throw badRequest('INVALID_CATEGORY', 'Unsupported change request category.');
+  res.status(201).json(await createChangeRequest(pool, auth, body.command, body.category, body.conversationId ?? null, clientIp(req)));
+});
+staffRouter.post('/assistant/change-requests/:id/decide', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid(), req.params.id);
+  const body = parse(
+    z.object({ decision: z.enum(['approve', 'cancel', 'rollback']), note: z.string().trim().max(500).optional() }),
+    req.body ?? {},
+  );
+  res.json(await decideChangeRequest(pool, auth, id, body.decision, body.note ?? null, clientIp(req)));
+});
+staffRouter.get('/assistant/learning', async (req, res) => {
+  requirePermission(req, 'reports:view');
+  res.json(await getLearningStats(pool));
+});
+staffRouter.post('/assistant/learning/:id/correct', async (req, res) => {
+  requirePermission(req, 'reports:view');
+  const id = parse(z.string().regex(/^\d+$/), req.params.id);
+  const body = parse(
+    z.object({ correction: z.string().trim().min(2).max(300), expectedCategory: z.string().trim().max(64).optional() }),
+    req.body ?? {},
+  );
+  await pool.query(
+    `UPDATE assistant_learning_examples SET user_correction = $2, classified_category = COALESCE($3, classified_category) WHERE id = $1`,
+    [id, body.correction, body.expectedCategory ?? null],
+  );
+  res.status(204).end();
+});
+
+// ---- Persistent conversational memory & admin preferences (strictly isolated per authenticated admin)
+staffRouter.get('/assistant/conversations', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  res.json({ items: await listConversations(pool, auth.userId) });
+});
+staffRouter.delete('/assistant/conversations/:id', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid(), req.params.id);
+  const ok = await deleteConversation(pool, auth.userId, id);
+  if (!ok) throw notFound('Conversation');
+  res.status(204).end();
+});
+staffRouter.get('/assistant/memories', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  res.json({ items: await listMemories(pool, auth.userId) });
+});
+staffRouter.patch('/assistant/memories/:id', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid(), req.params.id);
+  const body = parse(z.object({ summary: z.string().trim().min(1).max(400).optional(), value: z.unknown().optional() }), req.body ?? {});
+  const ok = await updateMemory(pool, auth.userId, id, body);
+  if (!ok) throw notFound('Memory');
+  res.status(204).end();
+});
+staffRouter.delete('/assistant/memories/:id', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid(), req.params.id);
+  const ok = await deleteMemory(pool, auth.userId, id);
+  if (!ok) throw notFound('Memory');
+  res.status(204).end();
+});
+staffRouter.get('/assistant/preferences', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  res.json(await getPreferences(pool, auth.userId));
+});
+staffRouter.patch('/assistant/preferences', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const body = parse(
+    z.object({
+      preferredLanguage: z.enum(['hinglish', 'en', 'hi']).optional(),
+      responseStyle: z.enum(['concise', 'detailed']).optional(),
+      dateFormat: z.string().trim().min(4).max(32).optional(),
+      numberFormat: z.string().trim().min(2).max(16).optional(),
+      vehicleNicknames: z.record(z.string(), z.string().max(40)).optional(),
+      preferredTerminology: z.record(z.string(), z.string().max(40)).optional(),
+    }),
+    req.body ?? {},
+  );
+  res.json(await updatePreferences(pool, auth.userId, body));
 });
 
 // POST /v1/staff/assistant/proposals/:id/confirm  (applies the changes the assistant proposed; all or nothing)

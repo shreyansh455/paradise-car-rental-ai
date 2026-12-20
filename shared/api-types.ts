@@ -562,6 +562,110 @@ export type FleetUnitState = 'AVAILABLE' | 'BOOKED' | 'ON_RENT' | 'OVERDUE' | 'M
 
 /** OK, DUE_SOON (within 1,000 km or 14 days) or OVERDUE (past the due km or date). */
 export type ServiceAlert = 'OK' | 'DUE_SOON' | 'OVERDUE';
+export type RcStatus = 'ACTIVE' | 'PENDING' | 'EXPIRED' | 'SUSPENDED';
+export type VehicleExpiryKind = 'INSURANCE' | 'PUC' | 'FITNESS' | 'ROAD_TAX' | 'PERMIT' | 'SERVICE' | 'REGISTRATION';
+export type VehicleExpiryStatus = 'EXPIRED' | 'DUE_SOON' | 'MISSING' | 'OK';
+
+export interface VehicleExpiryAlert {
+  kind: VehicleExpiryKind;
+  label: string;
+  status: VehicleExpiryStatus;
+  dueDate: string | null;
+  daysLeft: number | null;
+  detail: string;
+}
+
+export interface VehicleGpsSnapshot {
+  trackerId: string;
+  provider: 'PINPOINT' | 'SIMULATED';
+  deviceId: string;
+  label: string | null;
+  deviceOnline: boolean | null;
+  lat: number | null;
+  lng: number | null;
+  speedKmh: number | null;
+  lastFixAt: string | null;
+}
+
+export type VehicleFieldScope = 'vehicle' | 'unit';
+export type VehicleFieldGroup = 'basic' | 'odometer' | 'legal' | 'commercial' | 'maintenance' | 'operations';
+export type VehicleFieldType = 'text' | 'int' | 'money_paise' | 'date' | 'bool' | 'enum' | 'list';
+export type VehicleFieldRisk = 'low' | 'medium' | 'high';
+
+export interface VehicleFieldDefinition {
+  key: string;
+  scope: VehicleFieldScope;
+  group: VehicleFieldGroup;
+  label: string;
+  type: VehicleFieldType;
+  unit: string | null;
+  editable: boolean;
+  sensitive: boolean;
+  adminOnly: boolean;
+  requiresMoneyPermission: boolean;
+  risk: VehicleFieldRisk;
+  enumValues?: string[];
+  aliases: string[];
+  hint?: string;
+}
+
+export type VehicleChangeSource = 'ASSISTANT' | 'WEB_ADMIN' | 'ANDROID_ADMIN' | 'API' | 'CORRECTION' | 'UNDO';
+
+export interface VehicleChangeRecord {
+  id: string;
+  operationId: string;
+  entityType: 'vehicle' | 'unit';
+  entityId: string;
+  vehicleId: string | null;
+  unitId: string | null;
+  fieldKey: string;
+  fieldLabel: string;
+  oldValue: unknown;
+  newValue: unknown;
+  oldDisplay: string;
+  newDisplay: string;
+  source: VehicleChangeSource;
+  adminId: string | null;
+  adminName: string | null;
+  originalCommand: string | null;
+  reason: string | null;
+  executionStatus: 'APPLIED' | 'FAILED';
+  revertedChangeId: string | null;
+  verified: boolean;
+  createdAt: string;
+}
+
+export interface UpdateVehicleFieldsBody {
+  updates: Record<string, unknown>;
+  reason?: string;
+  expectedVersion?: number;
+  expectedVehicleVersion?: number;
+  isCorrection?: boolean;
+  source?: 'WEB_ADMIN' | 'ANDROID_ADMIN' | 'API';
+}
+
+export interface UpdateVehicleFieldsResult {
+  operationId: string;
+  verified: boolean;
+  changedFields: {
+    fieldKey: string;
+    label: string;
+    oldDisplay: string;
+    newDisplay: string;
+    changeId: string;
+  }[];
+  warnings: string[];
+  unit: FleetUnitDetail;
+}
+
+export interface FleetAlertItem {
+  unitId: string;
+  vehicleId: string;
+  name: string;
+  registrationNumber: string | null;
+  homeCity: CityCode | null;
+  alerts: VehicleExpiryAlert[];
+}
 export type ServiceType = 'ROUTINE' | 'REPAIR' | 'TYRES' | 'BATTERY' | 'ACCIDENT' | 'INSPECTION' | 'OTHER';
 export type ExpenseCategory = 'INSURANCE' | 'ROAD_TAX' | 'PERMIT' | 'PUC_FITNESS' | 'FUEL' | 'CLEANING' | 'PARKING_TOLL' | 'FINE' | 'ACCESSORIES' | 'OTHER';
 
@@ -570,18 +674,32 @@ export interface FleetUnit {
   vehicleId: string;
   name: string;
   brand: string;
+  variant: string | null;
+  modelYear: number | null;
   category: string;
   fuel: string;
   transmission: string;
   seats: number;
   imageUrl: string | null;
   registrationNumber: string | null;
+  fleetCode: string | null;
+  nickname: string | null;
+  manufacturingYear: number | null;
+  registrationDate: string | null;
+  chassisNumber: string | null;
+  engineNumber: string | null;
+  vin: string | null;
+  rcDocumentPath: string | null;
+  rcStatus: RcStatus | null;
   color: string | null;
   notes: string | null;
   /** Home branch of the car (used by the branch filter). */
   homeCity: CityCode | null;
+  parkingLocation: string | null;
   status: 'ACTIVE' | 'RETIRED';
   odometerKm: number;
+  previousOdometerKm: number | null;
+  odometerUpdatedAt: string | null;
   serviceIntervalKm: number;
   lastServiceKm: number | null;
   lastServiceOn: string | null;
@@ -591,6 +709,39 @@ export interface FleetUnit {
   /** km left until the next service; negative when overdue. */
   kmToService: number;
   serviceAlert: ServiceAlert;
+  tyreCondition: string | null;
+  batteryCondition: string | null;
+  insuranceProvider: string | null;
+  insurancePolicyNumber: string | null;
+  insuranceStartDate: string | null;
+  insuranceExpiryDate: string | null;
+  pucNumber: string | null;
+  pucExpiryDate: string | null;
+  fitnessExpiryDate: string | null;
+  roadTaxValidUntil: string | null;
+  permitValidUntil: string | null;
+  basePricePaise: number;
+  weekendPricePaise: number | null;
+  seasonalPricePaise: number | null;
+  minPricePaise: number | null;
+  maxPricePaise: number | null;
+  securityDepositPaise: number;
+  minRentalDays: number | null;
+  maxRentalDays: number | null;
+  isListed: boolean;
+  isFeatured: boolean;
+  features: string[];
+  description: string | null;
+  /** Commercial valuation (null without reports:view permission). */
+  acquisitionCostPaise: number | null;
+  estimatedValuePaise: number | null;
+  /** Optimistic concurrency versions. */
+  version: number;
+  vehicleVersion: number;
+  /** Computed expiry/compliance alerts for this vehicle. */
+  expiryAlerts: VehicleExpiryAlert[];
+  /** Verified GPS tracker snapshot (null if no tracker is paired). */
+  gpsTracker: VehicleGpsSnapshot | null;
   state: FleetUnitState;
   /** The trip or maintenance block happening now. */
   current: { bookingId: string | null; reference: string | null; customerName: string | null; drivenBy: string | null; from: string; to: string; note: string | null; allocationId: string | null } | null;
@@ -607,6 +758,7 @@ export interface FleetUnit {
   revenueTotalPaise: number | null;
   /** Service and repair costs plus other recorded expenses (insurance, tax, ...). */
   expensesTotalPaise: number | null;
+  maintenanceTotalPaise: number | null;
   /** revenueTotalPaise − expensesTotalPaise. */
   netEarningsPaise: number | null;
 }
@@ -711,6 +863,8 @@ export interface FleetUnitDetail extends FleetUnit {
   services: UnitService[];
   expenses: VehicleExpense[];
   odometer: OdometerReading[];
+  /** Immutable profile change history, newest first. */
+  changeHistory: VehicleChangeRecord[];
   /** Current and upcoming maintenance blocks (the car cannot be booked during them). */
   maintenance: MaintenanceBlock[];
   /** Last 12 months, newest first. */
@@ -861,7 +1015,11 @@ export type AssistantActionKind =
   | 'ADD_VEHICLE'
   | 'ADD_UNIT'
   | 'UPDATE_VEHICLE'
-  | 'UPDATE_UNIT';
+  | 'UPDATE_UNIT'
+  | 'UPDATE_VEHICLE_FIELDS'
+  | 'CORRECT_ODOMETER'
+  | 'CREATE_TEMP_PRICING'
+  | 'UPDATE_SETTING';
 
 /** One change in a proposal, as shown to the admin before confirming. */
 export interface AssistantProposalAction {
@@ -889,13 +1047,124 @@ export interface AdminAssistantRequest {
   unitId?: string;
   /** The last few turns of this chat (oldest first), so follow-ups like "aur Swift ka?" make sense (D-039). */
   history?: { role: 'user' | 'assistant'; text: string }[];
+  /** Persistent conversation ID (auto-created when omitted). */
+  conversationId?: string;
+  /** Client-generated key to prevent duplicate execution on voice/network retries. */
+  idempotencyKey?: string;
+}
+
+export interface AssistantMemoryItem {
+  id: string;
+  category: 'preference' | 'nickname' | 'topic' | 'correction' | 'workflow' | 'task';
+  key: string;
+  value: unknown;
+  summary: string;
+  relevanceScore: number;
+  accessCount: number;
+  updatedAt: string;
+  expiresAt: string | null;
+}
+
+export interface AssistantPreferences {
+  preferredLanguage: 'hinglish' | 'en' | 'hi';
+  responseStyle: 'concise' | 'detailed';
+  dateFormat: string;
+  numberFormat: string;
+  vehicleNicknames: Record<string, string>;
+  preferredTerminology: Record<string, string>;
+  frequentCommands: string[];
+  updatedAt: string;
+}
+
+export interface AssistantConversationSummary {
+  id: string;
+  title: string | null;
+  summary: string | null;
+  activeEntities: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export type AssistantRequestCategory =
+  | 'INFORMATION_REQUEST'
+  | 'DATABASE_UPDATE'
+  | 'FLEET_OPERATION'
+  | 'CONFIGURATION_CHANGE'
+  | 'NEW_FEATURE_REQUEST'
+  | 'UI_UX_CHANGE'
+  | 'BUG_FIX'
+  | 'WORKFLOW_MODIFICATION'
+  | 'INTEGRATION_REQUEST'
+  | 'MULTI_STEP_DEV_TASK';
+
+export type CapabilitySupportStatus = 'live' | 'partial' | 'config_only' | 'dev_required' | 'external_provider';
+
+export interface AppCapability {
+  id: string;
+  name: string;
+  group: 'fleet' | 'bookings' | 'finance' | 'users' | 'platform' | 'ai' | 'integrations';
+  supportStatus: CapabilitySupportStatus;
+  summary: string;
+  apiRoutes: string[];
+  backendFiles: string[];
+  webFiles: string[];
+  androidFiles: string[];
+  requiredPermissions: StaffPermission[];
+  configurableSettings?: string[];
+  providerReady?: boolean;
+  note?: string;
+}
+
+export type DevChangeRequestStatus = 'AWAITING_APPROVAL' | 'APPROVED' | 'IN_PROGRESS' | 'VERIFIED' | 'CANCELLED' | 'ROLLED_BACK';
+
+export interface DevChangeRequest {
+  id: string;
+  adminId: string;
+  conversationId: string | null;
+  requestCategory: Exclude<AssistantRequestCategory, 'INFORMATION_REQUEST' | 'DATABASE_UPDATE' | 'FLEET_OPERATION'>;
+  title: string;
+  originalCommand: string;
+  summary: string;
+  affectedModules: string[];
+  affectedFiles: string[];
+  implementationPlan: string[];
+  dependencies: string[];
+  verificationChecks: string[];
+  riskLevel: 'LOW' | 'MODERATE' | 'HIGH';
+  status: DevChangeRequestStatus;
+  rollbackNote: string | null;
+  decisionNote: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssistantLearningStats {
+  total: number;
+  byLanguage: { hinglish: number; en: number; hi: number };
+  byCategory: Record<string, number>;
+  clarificationCount: number;
+  recent: {
+    id: string;
+    sanitizedCommand: string;
+    language: 'hinglish' | 'en' | 'hi';
+    classifiedCategory: string;
+    detectedIntent: string | null;
+    selectedTool: string | null;
+    executionStatus: string;
+    userCorrection: string | null;
+    clarificationNeeded: boolean;
+    createdAt: string;
+  }[];
 }
 
 export interface AdminAssistantResponse {
   intent: AdminAssistantIntent;
-  /** Reply language detected from the message. */
+  /** Reply language detected from the message or admin preference (default Hinglish). */
   language: 'en' | 'hi' | 'hinglish';
-  /** Plain-text reply built only from database figures. */
+  /** Request classification across fleet, config, and software change workflows. */
+  requestCategory?: AssistantRequestCategory;
+  /** Plain-text reply built only from database figures / verified actions. */
   reply: string;
   /** Short version for speaking aloud. */
   speech: string;
@@ -905,6 +1174,19 @@ export interface AdminAssistantResponse {
   period?: { from: string; to: string; label: string };
   /** Present when the message asked for changes: nothing has changed yet. */
   proposal?: AssistantProposal;
+  /** Present when a request requires code/UI/workflow development approval (never faked as applied). */
+  changeRequest?: DevChangeRequest;
+  /** Active persistent conversation ID for follow-up continuity. */
+  conversationId?: string;
+  /** True after a confirmed write was re-read from the database and verified. */
+  verified?: boolean;
+  operationId?: string;
+  /** Risk classification for the response/proposal. */
+  riskLevel?: 'READ' | 'LOW' | 'MODERATE' | 'CRITICAL' | 'HIGH';
+  /** Exact number of vehicles affected by a proposed multi-vehicle operation. */
+  affectedCount?: number;
+  /** Per-action status for multi-intent commands so partial success/failure is reported honestly. */
+  partialResults?: { label: string; status: 'EXECUTED' | 'PENDING_CONFIRMATION' | 'BLOCKED' | 'ANSWERED'; detail: string }[];
   suggestions: string[];
 }
 

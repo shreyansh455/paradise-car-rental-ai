@@ -74,6 +74,12 @@ services:
     rootDir: PARADISE-WEB
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
+    # API calls go through the website's own address, so the sign-in cookie stays first-party (onrender.com
+    # sub-domains count as different sites). VITE_API_URL is this site's own https address.
+    routes:
+      - type: rewrite
+        source: /v1/*
+        destination: https://paradise-api-d9st.onrender.com/v1/*
     envVars:
       - key: VITE_API_URL
         sync: false

@@ -1,8 +1,8 @@
 import { GoldBeam } from '../../shared/GoldBeam';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUp, Mic, MicOff, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
-import type { AdminAssistantResponse } from '../../../../shared/api-types';
-import { post } from '../api';
+import { ArrowUp, Mic, MicOff, Plus, Settings2, Sparkles, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import type { AdminAssistantResponse, AppCapability, AssistantMemoryItem, AssistantPreferences, DevChangeRequest } from '../../../../shared/api-types';
+import { del, get, patch, post } from '../api';
 import { useBackToClose } from '../../shared/history';
 import { errorText, navigate } from '../lib';
 
@@ -111,6 +111,68 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
   const [micError, setMicError] = useState<string | null>(null);
   // Proposals already confirmed or cancelled (their buttons are replaced by the outcome).
   const [decided, setDecided] = useState<Record<string, 'confirmed' | 'cancelled'>>({});
+  const [crDecided, setCrDecided] = useState<Record<string, 'approved' | 'cancelled'>>({});
+  const [prefLang, setPrefLang] = useState<'hinglish' | 'en' | 'hi'>('hinglish');
+  const [panel, setPanel] = useState<null | 'settings'>(null);
+  const [memories, setMemories] = useState<AssistantMemoryItem[]>([]);
+  const [changeRequests, setChangeRequests] = useState<DevChangeRequest[]>([]);
+  const [capabilities, setCapabilities] = useState<AppCapability[]>([]);
+  const [conversationId, setConversationId] = useState<string | undefined>(() => {
+    try { return localStorage.getItem('paradise_asst_conv_id') || undefined; } catch { return undefined; }
+  });
+
+  useEffect(() => {
+    get<AssistantPreferences>('/v1/staff/assistant/preferences')
+      .then((p) => {
+        if (p?.preferredLanguage) {
+          setPrefLang(p.preferredLanguage);
+          setVoiceLang(p.preferredLanguage === 'hi' ? 'hi-IN' : 'en-IN');
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const changeLang = async (next: 'hinglish' | 'en' | 'hi') => {
+    setPrefLang(next);
+    setVoiceLang(next === 'hi' ? 'hi-IN' : 'en-IN');
+    try {
+      await patch('/v1/staff/assistant/preferences', { preferredLanguage: next });
+    } catch {
+      /* keep local preference even if offline */
+    }
+  };
+
+  const openSettings = async () => {
+    setPanel('settings');
+    try {
+      const [m, c, cap] = await Promise.all([
+        get<{ items: AssistantMemoryItem[] }>('/v1/staff/assistant/memories'),
+        get<{ items: DevChangeRequest[] }>('/v1/staff/assistant/change-requests'),
+        get<{ capabilities: AppCapability[] }>('/v1/staff/assistant/capabilities'),
+      ]);
+      setMemories(m.items ?? []);
+      setChangeRequests(c.items ?? []);
+      setCapabilities(cap.capabilities ?? []);
+    } catch {
+      /* silently leave lists empty */
+    }
+  };
+
+  const decideCr = async (id: string, decision: 'approve' | 'cancel') => {
+    try {
+      await post(`/v1/staff/assistant/change-requests/${id}/decide`, { decision });
+      setCrDecided((d) => ({ ...d, [id]: decision === 'approve' ? 'approved' : 'cancelled' }));
+      setChangeRequests((list) => list.map((x) => (x.id === id ? { ...x, status: decision === 'approve' ? 'APPROVED' : 'CANCELLED' } : x)));
+    } catch (e) {
+      setMicError(errorText(e));
+    }
+  };
+
+  const startNewChat = () => {
+    setTurns([]);
+    setConversationId(undefined);
+    try { localStorage.removeItem('paradise_asst_conv_id'); } catch { /* ignore */ }
+  };
   const level = useRef(0);
   const rec = useRef<Recognition | null>(null);
   const audio = useRef<{ stream: MediaStream; ctx: AudioContext; raf: number } | null>(null);
@@ -203,7 +265,12 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
         ]);
       setTurns((t) => [...t, { q }]);
       try {
-        const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId, history });
+        const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+        const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId, conversationId, history, idempotencyKey });
+        if (a.conversationId) {
+          setConversationId(a.conversationId);
+          try { localStorage.setItem('paradise_asst_conv_id', a.conversationId); } catch { /* ignore */ }
+        }
         setTurns((t) => {
           // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.
           if (a.intent === 'EXECUTED' || a.intent === 'CANCELLED' || a.intent === 'PROPOSAL') {
@@ -221,7 +288,7 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
         setState('idle');
       }
     },
-    [unitId, say],
+    [unitId, conversationId, say],
   );
 
   async function listen() {
@@ -296,6 +363,23 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
           <b>Paradise Assistant</b>
         </div>
         <div className="row gap-xs">
+          <select
+            className="lang"
+            value={prefLang}
+            onChange={(e) => void changeLang(e.target.value as 'hinglish' | 'en' | 'hi')}
+            aria-label="Assistant language"
+            title="Assistant language"
+          >
+            <option value="hinglish">Hinglish</option>
+            <option value="en">English</option>
+            <option value="hi">Hindi</option>
+          </select>
+          <button className="icon-btn" onClick={startNewChat} title="New chat" aria-label="New chat">
+            <Plus size={17} />
+          </button>
+          <button className="icon-btn" onClick={() => void openSettings()} title="Settings, memory & changes" aria-label="Assistant settings">
+            <Settings2 size={17} />
+          </button>
           <button className="icon-btn" onClick={() => setSpeak((s) => !s)} title={speak ? 'Mute spoken replies' : 'Speak replies'} aria-label={speak ? 'Mute spoken replies' : 'Speak replies'}>
             {speak ? <Volume2 size={17} /> : <VolumeX size={17} />}
           </button>
@@ -306,6 +390,44 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
           ) : null}
         </div>
       </div>
+      {panel === 'settings' ? (
+        <div className="proposal" style={{ margin: '0 16px 12px', maxHeight: 280, overflowY: 'auto' }}>
+          <div className="row spread">
+            <b className="small">AI Controls · Language, Memory & Change Requests</b>
+            <button className="icon-btn" onClick={() => setPanel(null)} aria-label="Close controls"><X size={15} /></button>
+          </div>
+          <div className="small muted" style={{ marginTop: 6 }}>Capabilities ({capabilities.filter((c) => c.supportStatus === 'live').length}/{capabilities.length} live)</div>
+          <div className="small muted" style={{ marginTop: 8 }}>Change Requests ({changeRequests.length})</div>
+          {changeRequests.slice(0, 5).map((cr) => (
+            <div key={cr.id} className="proposal-item">
+              <div className="strong small">{cr.title}</div>
+              <div className="muted tiny">{cr.requestCategory.replace(/_/g, ' ')} · {cr.riskLevel} · {cr.status}</div>
+              {cr.status === 'AWAITING_APPROVAL' ? (
+                <div className="row gap-xs" style={{ marginTop: 4 }}>
+                  <button className="btn btn-secondary" onClick={() => void decideCr(cr.id, 'cancel')}>Cancel</button>
+                  <button className="btn btn-primary" onClick={() => void decideCr(cr.id, 'approve')}>Approve plan</button>
+                </div>
+              ) : null}
+            </div>
+          ))}
+          <div className="small muted" style={{ marginTop: 8 }}>Saved Memories ({memories.length})</div>
+          {memories.slice(0, 6).map((m) => (
+            <div key={m.id} className="row spread small" style={{ padding: '4px 0' }}>
+              <span className="grow">{m.summary}</span>
+              <button
+                className="icon-btn"
+                aria-label="Delete memory"
+                onClick={async () => {
+                  await del(`/v1/staff/assistant/memories/${m.id}`);
+                  setMemories((list) => list.filter((x) => x.id !== m.id));
+                }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div className="asst-stage">
         <button className="orb-btn" onClick={() => (canListen ? void listen() : undefined)} aria-label={canListen ? (state === 'listening' ? 'Stop listening' : 'Speak a question') : 'Paradise Assistant'} disabled={!canListen || state === 'processing'}>
           <Orb state={state} size={full ? 190 : 150} levelRef={level} />
@@ -320,8 +442,36 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
             <div className="bubble bubble-q">{t.q}</div>
             {t.a ? (
               <div className="bubble bubble-a glass">
-                <p>{t.a.reply}</p>
+                <p>{t.a.reply}{t.a.verified ? <span className="pill pill-good" style={{ marginLeft: 8, fontSize: 10 }}>Verified</span> : null}{t.a.riskLevel && t.a.riskLevel !== 'READ' ? <span className={`pill pill-${t.a.riskLevel === 'HIGH' ? 'bad' : 'warn'}`} style={{ marginLeft: 6, fontSize: 10 }}>{t.a.riskLevel}</span> : null}</p>
+                {t.a.partialResults?.length ? (
+                  <div className="proposal" style={{ marginTop: 8 }}>
+                    {t.a.partialResults.map((pr, k) => (
+                      <div key={k} className="proposal-item">
+                        <div className="strong small">{pr.label}</div>
+                        <div className="muted small">{pr.status.replace('_', ' ')} · {pr.detail}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {t.a.period ? <div className="muted small">{t.a.period.from === t.a.period.to ? t.a.period.from : `${t.a.period.from} → ${t.a.period.to}`}</div> : null}
+                {t.a.changeRequest ? (
+                  <div className="proposal" style={{ marginTop: 8 }}>
+                    <div className="strong small">{t.a.changeRequest.requestCategory.replace(/_/g, ' ')} · {t.a.changeRequest.riskLevel} risk</div>
+                    <div className="muted small">{t.a.changeRequest.summary}</div>
+                    {t.a.changeRequest.dependencies.length ? <div className="muted tiny">Needs: {t.a.changeRequest.dependencies.join('; ')}</div> : null}
+                    <div className="muted tiny">Files: {t.a.changeRequest.affectedFiles.slice(0, 4).join(', ')}</div>
+                    {crDecided[t.a.changeRequest.id] ? (
+                      <div className={`small strong ${crDecided[t.a.changeRequest.id] === 'approved' ? 'good-text' : 'muted'}`}>
+                        Plan {crDecided[t.a.changeRequest.id]} (code not modified yet)
+                      </div>
+                    ) : (
+                      <div className="row gap-xs">
+                        <button className="btn btn-secondary" onClick={() => void decideCr(t.a!.changeRequest!.id, 'cancel')}>Cancel</button>
+                        <button className="btn btn-primary grow" onClick={() => void decideCr(t.a!.changeRequest!.id, 'approve')}>Approve plan</button>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
                 {t.a.proposal ? (
                   <div className="proposal">
                     {t.a.proposal.actions.map((p, j) => (

@@ -1045,3 +1045,57 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
   1. Create the API and website on Render (free, Singapore), with a strong generated admin password saved to a private file on the Mac.
   2. Build the APK against the https API.
   3. Publish it at a public download link (the code repo is private).
+
+### Update 21:45 (IST, 23 Nov) · DEPLOY-01 done · private online test version
+- **Owner's choice:** not public; only a few testers. The owner approved the push ("ok"), and `4bf982c` was pushed to the private repo.
+- **Done:**
+  - Owner signed in to Render (device login). Created the API and website services through the Render API.
+  - Secrets generated on the Mac (`~/paradise-online-secrets.json`, mode 600, never printed).
+  - Owner sign-in saved to `~/paradise-online-login.txt` (mode 600).
+  - APK on the Desktop for WhatsApp sharing.
+  - `render.yaml` updated with the rewrite (uncommitted).
+- **Tests:** T-90 all ✅.
+- **Next:**
+  - the owner signs in once and sets a new password;
+  - send the APK to testers;
+  - later SEC-02 (real launch: production mode, SMS, payments, own domain).
+
+
+### Update 17:25 (IST, 20 Dec 2026) · BACKEND + WEB + ANDROID · Paradise Intelligence Universal Vehicle Profile & AI Operations Engine
+- **Scope:** Extended Paradise Intelligence with universal vehicle profile management and autonomous fleet operations across DB, shared contract, backend API/AI, Web Admin, and Android Admin.
+- **Migrations added (additive, non-destructive):**
+  - `013_vehicle_profiles.sql`: new nullable profile columns on `vehicles` & `vehicle_units`, optimistic concurrency `version`, and permanent trigger-protected `vehicle_field_changes` table.
+  - `014_intelligence_engine.sql`: temporary pricing columns on `pricing_events` (`vehicle_id`, `category`, `override_price_paise`, `created_by`, `reason`), `assistant_sessions`, `assistant_operations` (idempotency ledger), and `assistant_eval_failures` (anonymized).
+- **New backend modules:**
+  - `backend/src/modules/staff/vehicle-registry.ts` (allowlisted field registry, multilingual aliases, configurable Indian reg / VIN / chassis validation, natural date parsing, expiry alerts).
+  - `backend/src/modules/staff/vehicle-profile.ts` (universal search, details, history, expiry alerts, fleet intelligence, validated transactional `updateVehicleFields` with optimistic concurrency & post-write DB verification, `undoVehicleChange`).
+  - `backend/src/modules/staff/intelligence/temporal.ts`, `tool-registry.ts`, `session.ts`, `eval-dataset.ts`.
+- **Extended:** `pricing/service.ts` (temporary vehicle/category overrides), `staff/fleet.ts` (client-safe sequential queries inside tx), `staff/assistant-actions.ts` (`UPDATE_VEHICLE_FIELDS`, `CORRECT_ODOMETER`, `CREATE_TEMP_PRICING`, multi-intent clause handling), `staff/assistant-claude.ts` (expanded business tools + session context), `staff/assistant.ts` (session memory, follow-ups, corrections, multi-intent orchestration, idempotency, fleet-wide intelligence), `staff/routes.ts` (new REST endpoints + RC document upload/view + authorized tools list), `shared/api-types.ts`, Web Admin (`Fleet.tsx`, `Car.tsx`, `forms.tsx`, `Assistant.tsx`), Android Admin (`hooks.ts`, `fleet.tsx`, `car/[id].tsx`, `assistant.tsx`).
+- **Verification:**
+  - Backend: `tsc --noEmit` pass; `test/vehicle-profile.test.ts` 8/8 pass; `test/assistant-claude.test.ts` 7/7 pass; `test/intelligence-eval.test.ts` 7/7 pass (all 14 eval cases pass); earlier full run 167/168 before fixing 1 new-test booking doc setup.
+  - Web: `PARADISE-WEB` `npm run build` pass.
+  - Android: awaiting final result of `tsc --noEmit && expo lint && jest` (previous run passed 32/32).
+- **Pending:** Rebuild Android APK if installing on phone; add `ANTHROPIC_API_KEY` to `backend/.env` for live Claude testing.
+
+
+### Update 18:05 (IST, 20 Dec 2026) · BACKEND + WEB + ANDROID · Hinglish Conversational Memory Engine & Paradise Intelligence 2.0
+- **Scope:** Extended Paradise Intelligence with persistent Hinglish conversational memory (`015_conversational_memory.sql`) and Paradise Intelligence 2.0 (`016_intelligence_2.sql`) across shared contract, backend, Web Admin, and Android Admin without rebuilding existing modules or compromising RBAC/audit guarantees.
+- **Migrations added (additive, non-destructive):**
+  - `015_conversational_memory.sql`: `assistant_conversations`, `assistant_messages`, `assistant_memories`, `assistant_preferences`.
+  - `016_intelligence_2.sql`: `assistant_change_requests`, `assistant_learning_examples`.
+- **Key changes:**
+  - `backend/src/modules/staff/intelligence/memory.ts`: PII/secret scrubbing, Hinglish spoken number parser, persistent admin-isolated conversations, memory CRUD, preferences CRUD (`preferredLanguage` defaults to `'hinglish'`).
+  - `backend/src/modules/staff/intelligence/capabilities.ts`: dynamic Application Capability Registry (truthful integration status for WhatsApp, Razorpay, FCM, SMS, Email, Pinpoint/simulated GPS, Claude), 10-category universal request classifier (fixed English mutation verbs so `"Increase the rental price of Creta by 500."` classifies as `DATABASE_UPDATE`), DB-backed Development Change Request workflow (never runs shell/SQL or silently edits source code; `HIGH` risk requires `ADMIN`), PII-scrubbed learning store & correction endpoint.
+  - `backend/src/modules/staff/intelligence/eval-dataset.ts`: expanded to 20 cases with exact 70% Hinglish (14) / 20% English (4) / 10% Hindi (2) target distribution.
+  - `backend/src/lib/settings.ts`, `vehicle-registry.ts`, `fleet.ts`, `assistant-actions.ts`: added `alerts` settings block (`insuranceAlertDays`, `pucAlertDays`, etc.) and `UPDATE_SETTING` proposal action with transactional update, read-back verification, cache clear, and audit log.
+  - `backend/src/modules/staff/assistant.ts`, `assistant-claude.ts`, `routes.ts`: Hinglish-first preference resolution, capability discovery, undo shortcut, runtime configuration update proposals, dev change-request queue, 3 new Claude tools (21 total), REST routes for capabilities, change requests, learning, conversations, memories, and preferences.
+  - `shared/api-types.ts`, `PARADISE-WEB/src/admin/assistant/Assistant.tsx`, `PARADISE-ANDROID/src/app/admin/assistant.tsx`, `PARADISE-ANDROID/src/api/hooks.ts`: `Hinglish`/`English`/`Hindi` selector persisted via `/v1/staff/assistant/preferences`, New Chat button, inline change-request Approve/Cancel card (with error handling), Web Settings/Memory/Capabilities/Change Requests drawer, Android query/mutation hooks (`useAssistantPreferences`, `useUpdateAssistantLanguage`, `useDecideChangeRequest`).
+  - Fixed `PlannedAction` narrowing for `UPDATE_SETTING` in `assistant.ts`, fixed relative import path in `eval-dataset.ts`, updated tool list assertion in `test/assistant-claude.test.ts` (21 tools), added `test/intelligence-2.test.ts`.
+- **Verification (T-91):**
+  - `npm --prefix backend run migrate`: `Database is up to date.` (applied `016_intelligence_2.sql`).
+  - `npm --prefix backend run typecheck`: exit 0.
+  - Backend Intelligence suites (5 suites, 36 tests): `assistant-claude.test.ts` 7/7, `conversational-memory.test.ts` 6/6, `intelligence-eval.test.ts` 7/7, `vehicle-profile.test.ts` 8/8, `intelligence-2.test.ts` 8/8 (fixed `FleetAlertItem.alerts` assertion and `DATABASE_UPDATE` classifier verbs before re-running `intelligence-2.test.ts` to 8/8 pass).
+  - `npm --prefix PARADISE-WEB run build`: exit 0 (`built in 6.70s`).
+  - Android: `tsc --noEmit` exit 0; `npx expo lint` exit 0; `TZ=America/Los_Angeles npx jest` 6 suites / 32 tests pass.
+  - Live dev servers verified: `http://localhost:4000/health` `200 {"ok":true}`, `http://localhost:3000/admin/` `200`.
+- **Pending:** Rebuild Android APK (`releases/Paradise-Car-Rental.apk` predates these edits); add `ANTHROPIC_API_KEY` to `backend/.env` for live Claude testing; connect real external providers (WhatsApp, Razorpay, Pinpoint GPS, FCM) when credentials are ready; uncommitted changes on `main` await owner approval to commit.

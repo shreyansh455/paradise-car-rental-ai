@@ -27,6 +27,7 @@ const FILTERS = [
   { key: 'trip', label: 'Rented' },
   { key: 'maintenance', label: 'Under maintenance' },
   { key: 'service', label: 'Needs service' },
+  { key: 'alerts', label: 'Alerts' },
   { key: 'retired', label: 'Inactive' },
 ] as const;
 type Filter = (typeof FILTERS)[number]['key'];
@@ -55,8 +56,15 @@ function FleetCard({ u, i }: { u: FleetUnit; i: number }) {
               <Pill label={st.label} tone={st.tone} />
             </View>
             <Text variant="small" tone={u.registrationNumber ? 'secondary' : 'warning'} weight="semibold">
-              {u.registrationNumber ?? 'Add registration number'}
+              {u.registrationNumber ?? 'Add registration number'}{u.fleetCode ? ` · ${u.fleetCode}` : ''}
             </Text>
+            {(u.expiryAlerts ?? []).some((a) => a.status === 'EXPIRED' || a.status === 'DUE_SOON') ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+                {(u.expiryAlerts ?? []).filter((a) => a.status === 'EXPIRED' || a.status === 'DUE_SOON').slice(0, 2).map((a) => (
+                  <Pill key={a.kind} label={`${a.label} ${a.status === 'EXPIRED' ? 'expired' : 'due soon'}`} tone={a.status === 'EXPIRED' ? 'danger' : 'warning'} />
+                ))}
+              </View>
+            ) : null}
             <Text variant="caption" tone="tertiary" numberOfLines={1}>
               {u.state === 'ON_RENT' || u.state === 'OVERDUE'
                 ? `With ${u.current?.drivenBy ?? u.current?.customerName ?? 'customer'} · ${u.current?.reference ?? ''}`
@@ -121,14 +129,16 @@ export default function AdminFleet() {
   const [q, setQ] = useState('');
 
   const list = useMemo(() => {
-    const term = q.trim().toLowerCase().replace(/\s/g, '');
+    const term = q.trim().toLowerCase().replace(/[\s\-]/g, '');
     return (fleet.data ?? []).filter((u) => {
-      if (term && !`${u.name}${u.brand}${u.registrationNumber ?? ''}`.toLowerCase().replace(/\s/g, '').includes(term)) return false;
+      const hay = `${u.name}${u.brand}${u.variant ?? ''}${u.registrationNumber ?? ''}${u.fleetCode ?? ''}${u.nickname ?? ''}${u.vin ?? ''}${u.chassisNumber ?? ''}${u.engineNumber ?? ''}${u.color ?? ''}${u.homeCity ?? ''}${u.unitId}${u.vehicleId}`.toLowerCase().replace(/[\s\-]/g, '');
+      if (term && !hay.includes(term)) return false;
       if (filter === 'available') return u.state === 'AVAILABLE';
       if (filter === 'booked') return u.state === 'BOOKED';
       if (filter === 'trip') return u.state === 'ON_RENT' || u.state === 'OVERDUE';
       if (filter === 'maintenance') return u.state === 'MAINTENANCE';
       if (filter === 'service') return u.status === 'ACTIVE' && u.serviceAlert !== 'OK';
+      if (filter === 'alerts') return u.status === 'ACTIVE' && (u.expiryAlerts ?? []).length > 0;
       if (filter === 'retired') return u.status === 'RETIRED';
       return u.status === 'ACTIVE';
     });
@@ -144,7 +154,7 @@ export default function AdminFleet() {
       <TextInput
         value={q}
         onChangeText={setQ}
-        placeholder="Search car or registration"
+        placeholder="Search name, reg, VIN, chassis, Fleet ID"
         placeholderTextColor={c.textTertiary}
         autoCapitalize="characters"
         style={[styles.search, { borderColor: c.border, backgroundColor: c.surface, color: c.text }]}

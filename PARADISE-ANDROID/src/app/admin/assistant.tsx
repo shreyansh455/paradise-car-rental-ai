@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 're
 import Animated, { FadeInDown, useAnimatedKeyboard, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '@/api/client';
-import { useAdminAssistant, useAssistantProposal, useFleet } from '@/api/hooks';
+import { useAdminAssistant, useAssistantPreferences, useAssistantProposal, useDecideChangeRequest, useFleet, useUpdateAssistantLanguage } from '@/api/hooks';
 import { Button, IconButton } from '@/components/Button';
 import { AssistantOrb, VoiceWave, type OrbState } from '@/components/AssistantOrb';
 import { PromptBox } from '@/components/PromptBox';
@@ -38,9 +38,15 @@ export default function AdminAssistant() {
   const fleet = useFleet();
   const ask = useAdminAssistant();
   const proposal = useAssistantProposal();
+  const prefs = useAssistantPreferences();
+  const setPrefLang = useUpdateAssistantLanguage();
+  const decideCr = useDecideChangeRequest();
+  const [crDecided, setCrDecided] = useState<Record<string, 'approved' | 'cancelled'>>({});
+  const activePrefLang = prefs.data?.preferredLanguage ?? 'hinglish';
   // Proposals already confirmed or cancelled (their buttons disappear).
   const [decided, setDecided] = useState<Record<string, 'confirmed' | 'cancelled'>>({});
   const [unitId, setUnitId] = useState<string | undefined>(params.unitId);
+  const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [text, setText] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   // The last few turns go with each question so follow-ups ("aur Swift ka?") make sense to the assistant (D-039).
@@ -86,7 +92,9 @@ export default function AdminAssistant() {
         if (t.role === 'you') history.push({ role: 'user', text: t.text });
         else if (t.role === 'assistant') history.push({ role: 'assistant', text: t.answer.reply });
       }
-      const answer = await ask.mutateAsync({ message: m, unitId, history });
+      const idempotencyKey = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const answer = await ask.mutateAsync({ message: m, unitId, conversationId, history, idempotencyKey });
+      if (answer.conversationId) setConversationId(answer.conversationId);
       if (qid !== latestAdminQuestion) return; // stopped: drop the late answer
       if (answer.intent === 'EXECUTED' || answer.intent === 'CANCELLED' || answer.intent === 'PROPOSAL') {
         // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.
@@ -179,8 +187,17 @@ export default function AdminAssistant() {
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
         <IconButton icon="chevron-back" label="Go back" tone={c.scheme === 'dark' ? 'clear' : 'default'} onPress={() => router.back()} />
         <Text variant="heading" style={{ flex: 1, textAlign: 'center' }}>
-          Paradise Assistant
+          Paradise AI
         </Text>
+        <IconButton
+          icon="add-outline"
+          label="New chat"
+          tone={c.scheme === 'dark' ? 'clear' : 'default'}
+          onPress={() => {
+            setTurns([]);
+            setConversationId(undefined);
+          }}
+        />
         <IconButton
           icon={voiceOut ? 'volume-high-outline' : 'volume-mute-outline'}
           label={voiceOut ? 'Stop reading replies aloud' : 'Read replies aloud'}
@@ -191,6 +208,26 @@ export default function AdminAssistant() {
             setVoiceOut((v) => !v);
           }}
         />
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.xs, paddingBottom: space.xs }}>
+        {(['hinglish', 'en', 'hi'] as const).map((code) => (
+          <Pressable
+            key={code}
+            accessibilityRole="button"
+            onPress={() => {
+              setPrefLang.mutate(code);
+              setLang(code === 'hi' ? 'hi-IN' : 'en-IN');
+            }}
+            style={[
+              styles.lang,
+              { width: 'auto', paddingHorizontal: space.md, height: 30, borderColor: activePrefLang === code ? c.accent : c.border, backgroundColor: activePrefLang === code ? c.accentSoft : 'transparent' },
+            ]}
+          >
+            <Text variant="caption" weight="bold" tone={activePrefLang === code ? 'accent' : 'secondary'}>
+              {code === 'hinglish' ? 'Hinglish' : code === 'en' ? 'English' : 'Hindi'}
+            </Text>
+          </Pressable>
+        ))}
       </View>
 
       <ScrollView ref={scroll} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xl, gap: space.md, width: '100%', maxWidth: 760, alignSelf: 'center' }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -233,6 +270,53 @@ export default function AdminAssistant() {
                 <Text variant="caption" tone="tertiary">
                   {t.answer.period.from === t.answer.period.to ? t.answer.period.from : `${t.answer.period.from} → ${t.answer.period.to}`}
                 </Text>
+              ) : null}
+              {t.answer.changeRequest ? (
+                <View style={[styles.proposal, { borderColor: c.warning, backgroundColor: c.surfaceRaised }]}>
+                  <Text variant="caption" weight="bold" tone="warning">
+                    {t.answer.changeRequest.requestCategory.replace(/_/g, ' ')} · {t.answer.changeRequest.riskLevel} risk
+                  </Text>
+                  <Text variant="small" tone="secondary">
+                    {t.answer.changeRequest.summary}
+                  </Text>
+                  <Text variant="caption" tone="tertiary">
+                    Files: {t.answer.changeRequest.affectedFiles.slice(0, 4).join(', ')}
+                  </Text>
+                  {crDecided[t.answer.changeRequest.id] ? (
+                    <Text variant="caption" weight="bold" tone={crDecided[t.answer.changeRequest.id] === 'approved' ? 'success' : 'tertiary'}>
+                      Plan {crDecided[t.answer.changeRequest.id]} (code not modified yet)
+                    </Text>
+                  ) : (
+                    <View style={{ flexDirection: 'row', gap: space.sm }}>
+                      <View style={{ flex: 1 }}>
+                        <Button
+                          label="Cancel"
+                          variant="secondary"
+                          size="sm"
+                          onPress={() =>
+                            void decideCr
+                              .mutateAsync({ id: t.answer.changeRequest!.id, decision: 'cancel' })
+                              .then(() => setCrDecided((d) => ({ ...d, [t.answer.changeRequest!.id]: 'cancelled' })))
+                              .catch((err) => setTurns((list) => [...list, { id: nextId.current++, role: 'error', text: errorMessage(err) }]))
+                          }
+                        />
+                      </View>
+                      <View style={{ flex: 1.4 }}>
+                        <Button
+                          label="Approve plan"
+                          icon="checkmark"
+                          size="sm"
+                          onPress={() =>
+                            void decideCr
+                              .mutateAsync({ id: t.answer.changeRequest!.id, decision: 'approve' })
+                              .then(() => setCrDecided((d) => ({ ...d, [t.answer.changeRequest!.id]: 'approved' })))
+                              .catch((err) => setTurns((list) => [...list, { id: nextId.current++, role: 'error', text: errorMessage(err) }]))
+                          }
+                        />
+                      </View>
+                    </View>
+                  )}
+                </View>
               ) : null}
               {t.answer.proposal ? (
                 <View style={[styles.proposal, { borderColor: c.accent, backgroundColor: c.accentSoft }]}>

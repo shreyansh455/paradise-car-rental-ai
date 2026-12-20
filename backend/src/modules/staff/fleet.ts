@@ -1,17 +1,22 @@
 import { one, query, type Db } from '../../db/pool.ts';
 import { istDate } from '../../lib/format.ts';
+import { getSettings } from '../../lib/settings.ts';
+import { computeExpiryAlerts, FIELD_BY_KEY, formatFieldValue } from './vehicle-registry.ts';
 import type {
   FleetUnit,
   FleetUnitDetail,
   MaintenanceBlock,
   OdometerReading,
+  RcStatus,
   RevenueReport,
   ServiceAlert,
   ServiceOverview,
   UnitBookingHistory,
   UnitMonth,
   UnitService,
+  VehicleChangeRecord,
   VehicleExpense,
+  VehicleGpsSnapshot,
 } from '../../../../shared/api-types.ts';
 
 /**
@@ -74,22 +79,63 @@ interface UnitRow {
   vehicle_id: string;
   name: string;
   brand: string;
+  variant: string | null;
+  model_year: number | null;
   category: string;
   fuel: string;
   transmission: string;
   seats: number;
   image_url: string | null;
   registration_number: string | null;
+  fleet_code: string | null;
+  nickname: string | null;
+  manufacturing_year: number | null;
+  registration_date: string | null;
+  chassis_number: string | null;
+  engine_number: string | null;
+  vin: string | null;
+  rc_document_key: string | null;
+  rc_status: RcStatus | null;
   color: string | null;
   notes: string | null;
   home_city: string | null;
+  parking_location: string | null;
   status: 'ACTIVE' | 'RETIRED';
   odometer_km: number;
+  previous_odometer_km: number | null;
+  odometer_updated_at: Date | null;
   service_interval_km: number;
   last_service_km: number | null;
   last_service_on: string | null;
   next_service_due_km: number | null;
   next_service_due_on: string | null;
+  tyre_condition: string | null;
+  battery_condition: string | null;
+  insurance_provider: string | null;
+  insurance_policy_number: string | null;
+  insurance_start_date: string | null;
+  insurance_expiry_date: string | null;
+  puc_number: string | null;
+  puc_expiry_date: string | null;
+  fitness_expiry_date: string | null;
+  road_tax_valid_until: string | null;
+  permit_valid_until: string | null;
+  base_price_paise: number;
+  weekend_price_paise: number | null;
+  seasonal_price_paise: number | null;
+  min_price_paise: number | null;
+  max_price_paise: number | null;
+  security_deposit_paise: number;
+  min_rental_days: number | null;
+  max_rental_days: number | null;
+  is_active: boolean;
+  is_featured: boolean;
+  features: string[];
+  description: string | null;
+  acquisition_cost_paise: string | null;
+  estimated_value_paise: string | null;
+  unit_version: number;
+  vehicle_version: number;
   trips: number;
   completed: number;
   rental_days: number;
@@ -102,10 +148,23 @@ interface UnitRow {
 
 const UNIT_SELECT = `
   WITH ${EARNED_CTE}, ${COSTS_CTE}
-  SELECT u.id AS unit_id, v.id AS vehicle_id, v.name, v.brand, v.category, v.fuel, v.transmission, v.seats,
+  SELECT u.id AS unit_id, v.id AS vehicle_id, v.name, v.brand, v.variant, v.model_year, v.category, v.fuel, v.transmission, v.seats,
          (SELECT i.url FROM vehicle_images i WHERE i.vehicle_id = v.id ORDER BY i.sort_order LIMIT 1) AS image_url,
-         u.registration_number, u.color, u.notes, u.home_city, u.status, u.odometer_km, u.service_interval_km, u.last_service_km,
-         u.last_service_on::text AS last_service_on, u.next_service_due_km, u.next_service_due_on::text AS next_service_due_on,
+         u.registration_number, u.fleet_code, u.nickname, u.manufacturing_year, u.registration_date::text AS registration_date,
+         u.chassis_number, u.engine_number, u.vin, u.rc_document_key, u.rc_status,
+         u.color, u.notes, u.home_city, u.parking_location, u.status,
+         u.odometer_km, u.previous_odometer_km, u.odometer_updated_at,
+         u.service_interval_km, u.last_service_km, u.last_service_on::text AS last_service_on,
+         u.next_service_due_km, u.next_service_due_on::text AS next_service_due_on,
+         u.tyre_condition, u.battery_condition,
+         u.insurance_provider, u.insurance_policy_number, u.insurance_start_date::text AS insurance_start_date, u.insurance_expiry_date::text AS insurance_expiry_date,
+         u.puc_number, u.puc_expiry_date::text AS puc_expiry_date, u.fitness_expiry_date::text AS fitness_expiry_date,
+         u.road_tax_valid_until::text AS road_tax_valid_until, u.permit_valid_until::text AS permit_valid_until,
+         v.base_price_paise, v.weekend_price_paise, v.seasonal_price_paise, v.min_price_paise, v.max_price_paise,
+         v.security_deposit_paise, v.min_rental_days, v.max_rental_days,
+         v.is_active, v.is_featured, v.features, v.description,
+         u.acquisition_cost_paise::text AS acquisition_cost_paise, u.estimated_value_paise::text AS estimated_value_paise,
+         u.version AS unit_version, v.version AS vehicle_version,
          COALESCE(s.trips, 0)::int AS trips, COALESCE(s.completed, 0)::int AS completed, COALESCE(s.rental_days, 0)::int AS rental_days,
          COALESCE(s.total_km, 0)::int AS total_km, COALESCE(s.revenue_total, 0)::bigint AS revenue_total, COALESCE(s.revenue_month, 0)::bigint AS revenue_month,
          COALESCE(c.expenses_total, 0)::bigint AS expenses_total, COALESCE(c.maintenance_total, 0)::bigint AS maintenance_total
@@ -129,36 +188,55 @@ export function serviceAlert(kmToService: number, dueOn: string | null, today = 
   return 'OK';
 }
 
+async function maybeAll<T extends readonly unknown[]>(db: Db, fns: { [K in keyof T]: () => Promise<T[K]> }): Promise<T> {
+  if ('totalCount' in db) return Promise.all(fns.map((fn) => fn())) as unknown as Promise<T>;
+  const out: unknown[] = [];
+  for (const fn of fns) out.push(await fn());
+  return out as unknown as T;
+}
+
 async function decorate(db: Db, rows: UnitRow[], withMoney: boolean): Promise<FleetUnit[]> {
   const ids = rows.map((r) => r.unit_id);
-  const [onRent, maintenance, next] = await Promise.all([
-    query<{ unit_id: string; id: string; reference: string; customer_name: string; driven_by: string | null; pickup_at: Date; drop_at: Date }>(
-      db,
-      `SELECT DISTINCT ON (unit_id) unit_id, id, reference, customer_name, driven_by, pickup_at, drop_at
-         FROM bookings WHERE status = 'ON_RENT' AND unit_id = ANY($1) ORDER BY unit_id, pickup_at DESC`,
-      [ids],
-    ),
-    query<{ unit_id: string; id: string; starts_at: Date; ends_at: Date; note: string | null }>(
-      db,
-      `SELECT DISTINCT ON (unit_id) unit_id, id, lower(period) AS starts_at, upper(period) AS ends_at, note
-         FROM allocations WHERE kind = 'MAINTENANCE' AND status <> 'RELEASED' AND period @> now() AND unit_id = ANY($1)
-        ORDER BY unit_id, lower(period)`,
-      [ids],
-    ),
-    query<{ unit_id: string; id: string; reference: string; customer_name: string; pickup_at: Date }>(
-      db,
-      `SELECT DISTINCT ON (unit_id) unit_id, id, reference, customer_name, pickup_at
-         FROM bookings WHERE status IN ('APPROVED', 'CONFIRMED') AND pickup_at >= now() - interval '12 hours' AND unit_id = ANY($1)
-        ORDER BY unit_id, pickup_at`,
-      [ids],
-    ),
+  const [onRent, maintenance, next, trackers] = await maybeAll(db, [
+    () =>
+      query<{ unit_id: string; id: string; reference: string; customer_name: string; driven_by: string | null; pickup_at: Date; drop_at: Date }>(
+        db,
+        `SELECT DISTINCT ON (unit_id) unit_id, id, reference, customer_name, driven_by, pickup_at, drop_at
+           FROM bookings WHERE status = 'ON_RENT' AND unit_id = ANY($1) ORDER BY unit_id, pickup_at DESC`,
+        [ids],
+      ),
+    () =>
+      query<{ unit_id: string; id: string; starts_at: Date; ends_at: Date; note: string | null }>(
+        db,
+        `SELECT DISTINCT ON (unit_id) unit_id, id, lower(period) AS starts_at, upper(period) AS ends_at, note
+           FROM allocations WHERE kind = 'MAINTENANCE' AND status <> 'RELEASED' AND period @> now() AND unit_id = ANY($1)
+          ORDER BY unit_id, lower(period)`,
+        [ids],
+      ),
+    () =>
+      query<{ unit_id: string; id: string; reference: string; customer_name: string; pickup_at: Date }>(
+        db,
+        `SELECT DISTINCT ON (unit_id) unit_id, id, reference, customer_name, pickup_at
+           FROM bookings WHERE status IN ('APPROVED', 'CONFIRMED') AND pickup_at >= now() - interval '12 hours' AND unit_id = ANY($1)
+          ORDER BY unit_id, pickup_at`,
+        [ids],
+      ),
+    () =>
+      query<{ id: string; unit_id: string; provider: 'PINPOINT' | 'SIMULATED'; device_id: string; label: string | null; device_online: boolean | null; last_lat: number | null; last_lng: number | null; last_speed_kmh: number | null; last_fix_at: Date | null }>(
+        db,
+        `SELECT id, unit_id, provider, device_id, label, device_online, last_lat, last_lng, last_speed_kmh, last_fix_at
+           FROM gps_trackers WHERE unit_id = ANY($1)`,
+        [ids],
+      ),
   ]);
   const now = Date.now();
   const today = istDate(new Date());
+  const alertThresholds = (await getSettings()).alerts;
   return rows.map((r) => {
     const rent = onRent.find((x) => x.unit_id === r.unit_id);
     const maint = maintenance.find((x) => x.unit_id === r.unit_id);
     const nb = next.find((x) => x.unit_id === r.unit_id);
+    const tr = trackers.find((x) => x.unit_id === r.unit_id);
     const nextServiceDueKm = r.next_service_due_km ?? (r.last_service_km ?? 0) + r.service_interval_km;
     const kmToService = nextServiceDueKm - r.odometer_km;
     const state: FleetUnit['state'] =
@@ -175,22 +253,67 @@ async function decorate(db: Db, rows: UnitRow[], withMoney: boolean): Promise<Fl
               : 'AVAILABLE';
     const revenueTotal = Number(r.revenue_total);
     const expensesTotal = Number(r.expenses_total);
+    const maintenanceTotal = Number(r.maintenance_total);
+    const gpsTracker: VehicleGpsSnapshot | null = tr
+      ? {
+          trackerId: tr.id,
+          provider: tr.provider,
+          deviceId: tr.device_id,
+          label: tr.label,
+          deviceOnline: tr.device_online,
+          lat: tr.last_lat,
+          lng: tr.last_lng,
+          speedKmh: tr.last_speed_kmh,
+          lastFixAt: tr.last_fix_at?.toISOString() ?? null,
+        }
+      : null;
+    const expiryAlerts = computeExpiryAlerts(
+      {
+        status: r.status,
+        registrationNumber: r.registration_number,
+        insuranceExpiryDate: r.insurance_expiry_date,
+        pucExpiryDate: r.puc_expiry_date,
+        fitnessExpiryDate: r.fitness_expiry_date,
+        roadTaxValidUntil: r.road_tax_valid_until,
+        permitValidUntil: r.permit_valid_until,
+        nextServiceDueKm,
+        nextServiceDueOn: r.next_service_due_on,
+        odometerKm: r.odometer_km,
+        kmToService,
+      },
+      today,
+      alertThresholds,
+    );
     return {
       unitId: r.unit_id,
       vehicleId: r.vehicle_id,
       name: r.name,
       brand: r.brand,
+      variant: r.variant,
+      modelYear: r.model_year,
       category: r.category,
       fuel: r.fuel,
       transmission: r.transmission,
       seats: r.seats,
       imageUrl: r.image_url,
       registrationNumber: r.registration_number,
+      fleetCode: r.fleet_code,
+      nickname: r.nickname,
+      manufacturingYear: r.manufacturing_year,
+      registrationDate: r.registration_date,
+      chassisNumber: r.chassis_number,
+      engineNumber: r.engine_number,
+      vin: r.vin,
+      rcDocumentPath: r.rc_document_key ? `/v1/staff/units/${r.unit_id}/rc-document` : null,
+      rcStatus: r.rc_status,
       color: r.color,
       notes: r.notes,
       homeCity: r.home_city,
+      parkingLocation: r.parking_location,
       status: r.status,
       odometerKm: r.odometer_km,
+      previousOdometerKm: r.previous_odometer_km,
+      odometerUpdatedAt: r.odometer_updated_at?.toISOString() ?? null,
       serviceIntervalKm: r.service_interval_km,
       lastServiceKm: r.last_service_km,
       lastServiceOn: r.last_service_on,
@@ -198,6 +321,35 @@ async function decorate(db: Db, rows: UnitRow[], withMoney: boolean): Promise<Fl
       nextServiceDueOn: r.next_service_due_on,
       kmToService,
       serviceAlert: r.status === 'RETIRED' ? 'OK' : serviceAlert(kmToService, r.next_service_due_on, today),
+      tyreCondition: r.tyre_condition,
+      batteryCondition: r.battery_condition,
+      insuranceProvider: r.insurance_provider,
+      insurancePolicyNumber: r.insurance_policy_number,
+      insuranceStartDate: r.insurance_start_date,
+      insuranceExpiryDate: r.insurance_expiry_date,
+      pucNumber: r.puc_number,
+      pucExpiryDate: r.puc_expiry_date,
+      fitnessExpiryDate: r.fitness_expiry_date,
+      roadTaxValidUntil: r.road_tax_valid_until,
+      permitValidUntil: r.permit_valid_until,
+      basePricePaise: r.base_price_paise,
+      weekendPricePaise: r.weekend_price_paise,
+      seasonalPricePaise: r.seasonal_price_paise,
+      minPricePaise: r.min_price_paise,
+      maxPricePaise: r.max_price_paise,
+      securityDepositPaise: r.security_deposit_paise,
+      minRentalDays: r.min_rental_days,
+      maxRentalDays: r.max_rental_days,
+      isListed: r.is_active,
+      isFeatured: r.is_featured,
+      features: r.features,
+      description: r.description,
+      acquisitionCostPaise: withMoney && r.acquisition_cost_paise !== null ? Number(r.acquisition_cost_paise) : null,
+      estimatedValuePaise: withMoney && r.estimated_value_paise !== null ? Number(r.estimated_value_paise) : null,
+      version: r.unit_version,
+      vehicleVersion: r.vehicle_version,
+      expiryAlerts,
+      gpsTracker,
       state,
       current: rent
         ? { bookingId: rent.id, reference: rent.reference, customerName: rent.customer_name, drivenBy: rent.driven_by, from: rent.pickup_at.toISOString(), to: rent.drop_at.toISOString(), note: null, allocationId: null }
@@ -212,6 +364,7 @@ async function decorate(db: Db, rows: UnitRow[], withMoney: boolean): Promise<Fl
       revenueThisMonthPaise: withMoney ? Number(r.revenue_month) : null,
       revenueTotalPaise: withMoney ? revenueTotal : null,
       expensesTotalPaise: withMoney ? expensesTotal : null,
+      maintenanceTotalPaise: withMoney ? maintenanceTotal : null,
       netEarningsPaise: withMoney ? revenueTotal - expensesTotal : null,
     };
   });
@@ -285,45 +438,95 @@ export async function odometerHistory(db: Db, where: { unitId?: string; bookingI
   return rows.map((r) => ({ id: r.id, kind: r.kind, readingKm: r.reading_km, previousKm: r.previous_km, reason: r.reason, bookingId: r.booking_id, bookingReference: r.reference, recordedBy: r.recorded_by, recordedAt: r.recorded_at.toISOString() }));
 }
 
+export async function vehicleChangeHistory(db: Db, where: { unitId?: string; vehicleId?: string }, limit = 200): Promise<VehicleChangeRecord[]> {
+  const rows = await query<{
+    id: string; operation_id: string; entity_type: 'vehicle' | 'unit'; entity_id: string; vehicle_id: string | null; unit_id: string | null;
+    field_key: string; field_label: string; old_value: unknown; new_value: unknown; source: VehicleChangeRecord['source'];
+    admin_id: string | null; admin_name: string | null; original_command: string | null; reason: string | null;
+    execution_status: 'APPLIED' | 'FAILED'; reverted_change_id: string | null; verified: boolean; created_at: Date;
+  }>(
+    db,
+    `SELECT c.id::text AS id, c.operation_id, c.entity_type, c.entity_id, c.vehicle_id, c.unit_id, c.field_key, c.field_label,
+            c.old_value, c.new_value, c.source, c.admin_id, u.name AS admin_name, c.original_command, c.reason,
+            c.execution_status, c.reverted_change_id::text AS reverted_change_id, c.verified, c.created_at
+       FROM vehicle_field_changes c LEFT JOIN users u ON u.id = c.admin_id
+      WHERE ($1::uuid IS NULL OR c.unit_id = $1 OR (c.vehicle_id = (SELECT vehicle_id FROM vehicle_units WHERE id = $1) AND c.entity_type = 'vehicle'))
+        AND ($2::text IS NULL OR c.vehicle_id = $2)
+      ORDER BY c.created_at DESC, c.id DESC LIMIT $3`,
+    [where.unitId ?? null, where.vehicleId ?? null, limit],
+  );
+  return rows.map((r) => {
+    const spec = FIELD_BY_KEY.get(r.field_key);
+    const fmt = (v: unknown) => (spec ? formatFieldValue(spec, v) : v === null || v === undefined ? 'Not set' : String(v));
+    return {
+      id: r.id,
+      operationId: r.operation_id,
+      entityType: r.entity_type,
+      entityId: r.entity_id,
+      vehicleId: r.vehicle_id,
+      unitId: r.unit_id,
+      fieldKey: r.field_key,
+      fieldLabel: r.field_label,
+      oldValue: r.old_value,
+      newValue: r.new_value,
+      oldDisplay: fmt(r.old_value),
+      newDisplay: fmt(r.new_value),
+      source: r.source,
+      adminId: r.admin_id,
+      adminName: r.admin_name,
+      originalCommand: r.original_command,
+      reason: r.reason,
+      executionStatus: r.execution_status,
+      revertedChangeId: r.reverted_change_id,
+      verified: r.verified,
+      createdAt: r.created_at.toISOString(),
+    };
+  });
+}
+
 export async function unitDetail(db: Db, unitId: string, withMoney: boolean): Promise<FleetUnitDetail | null> {
   const row = await one<UnitRow>(db, `${UNIT_SELECT} WHERE u.id = $1`, [unitId]);
   if (!row) return null;
   const [unit] = await decorate(db, [row], withMoney);
 
-  const [bookings, services, expenses, odometer, blocks, months] = await Promise.all([
-    query<{
-      id: string; reference: string; status: UnitBookingHistory['status']; channel: UnitBookingHistory['channel']; customer_name: string; customer_phone: string; driven_by: string | null;
-      pickup_at: Date; drop_at: Date; rental_days: number; handed_over_at: Date | null; returned_at: Date | null; odometer_out_km: number | null; odometer_in_km: number | null;
-      rental_paise: number; earned: string; photos: number;
-    }>(
-      db,
-      `WITH ${EARNED_CTE}
-       SELECT e.id, e.reference, e.status, e.channel, e.customer_name, e.customer_phone, e.driven_by, e.pickup_at, e.drop_at, e.rental_days, e.handed_over_at, e.returned_at,
-              e.odometer_out_km, e.odometer_in_km, e.rental_paise, e.earned, (SELECT count(*)::int FROM booking_photos p WHERE p.booking_id = e.id) AS photos
-         FROM earned e WHERE e.unit_id = $1 ORDER BY e.pickup_at DESC LIMIT 500`,
-      [unitId],
-    ),
-    query<Parameters<typeof toService>[0]>(db, `SELECT ${SERVICE_COLUMNS} FROM unit_services WHERE unit_id = $1 ORDER BY serviced_on DESC, created_at DESC LIMIT 300`, [unitId]),
-    query<Parameters<typeof toExpense>[0]>(db, `SELECT ${EXPENSE_COLUMNS} FROM vehicle_expenses WHERE unit_id = $1 ORDER BY spent_on DESC, created_at DESC LIMIT 300`, [unitId]),
-    odometerHistory(db, { unitId }),
-    query<{ id: string; starts_at: Date; ends_at: Date; note: string | null }>(
-      db,
-      `SELECT id, lower(period) AS starts_at, upper(period) AS ends_at, note FROM allocations
-        WHERE unit_id = $1 AND kind = 'MAINTENANCE' AND status <> 'RELEASED' AND upper(period) > now() ORDER BY lower(period)`,
-      [unitId],
-    ),
-    query<{ month: string; trips: number; km: number; revenue: string; expenses: string }>(
-      db,
-      `WITH ${EARNED_CTE}, ${COSTS_CTE},
-       m AS (SELECT d::date AS start FROM generate_series(date_trunc('month', now() AT TIME ZONE ${IST}) - interval '11 months', date_trunc('month', now() AT TIME ZONE ${IST}), interval '1 month') d)
-       SELECT to_char(m.start, 'YYYY-MM') AS month,
-              (SELECT count(*) FROM earned e WHERE e.unit_id = $1 AND e.counted AND date_trunc('month', e.pickup_day) = m.start)::int AS trips,
-              (SELECT COALESCE(sum(${KM}), 0) FROM earned e WHERE e.unit_id = $1 AND e.counted AND date_trunc('month', e.pickup_day) = m.start)::int AS km,
-              (SELECT COALESCE(sum(e.earned), 0) FROM earned e WHERE e.unit_id = $1 AND date_trunc('month', e.pickup_day) = m.start)::bigint AS revenue,
-              (SELECT COALESCE(sum(amount), 0) FROM costs c WHERE c.unit_id = $1 AND date_trunc('month', c.day) = m.start)::bigint AS expenses
-         FROM m ORDER BY m.start DESC`,
-      [unitId],
-    ),
+  const [bookings, services, expenses, odometer, changeHistory, blocks, months] = await maybeAll(db, [
+    () =>
+      query<{
+        id: string; reference: string; status: UnitBookingHistory['status']; channel: UnitBookingHistory['channel']; customer_name: string; customer_phone: string; driven_by: string | null;
+        pickup_at: Date; drop_at: Date; rental_days: number; handed_over_at: Date | null; returned_at: Date | null; odometer_out_km: number | null; odometer_in_km: number | null;
+        rental_paise: number; earned: string; photos: number;
+      }>(
+        db,
+        `WITH ${EARNED_CTE}
+         SELECT e.id, e.reference, e.status, e.channel, e.customer_name, e.customer_phone, e.driven_by, e.pickup_at, e.drop_at, e.rental_days, e.handed_over_at, e.returned_at,
+                e.odometer_out_km, e.odometer_in_km, e.rental_paise, e.earned, (SELECT count(*)::int FROM booking_photos p WHERE p.booking_id = e.id) AS photos
+           FROM earned e WHERE e.unit_id = $1 ORDER BY e.pickup_at DESC LIMIT 500`,
+        [unitId],
+      ),
+    () => query<Parameters<typeof toService>[0]>(db, `SELECT ${SERVICE_COLUMNS} FROM unit_services WHERE unit_id = $1 ORDER BY serviced_on DESC, created_at DESC LIMIT 300`, [unitId]),
+    () => query<Parameters<typeof toExpense>[0]>(db, `SELECT ${EXPENSE_COLUMNS} FROM vehicle_expenses WHERE unit_id = $1 ORDER BY spent_on DESC, created_at DESC LIMIT 300`, [unitId]),
+    () => odometerHistory(db, { unitId }),
+    () => vehicleChangeHistory(db, { unitId }),
+    () =>
+      query<{ id: string; starts_at: Date; ends_at: Date; note: string | null }>(
+        db,
+        `SELECT id, lower(period) AS starts_at, upper(period) AS ends_at, note FROM allocations
+          WHERE unit_id = $1 AND kind = 'MAINTENANCE' AND status <> 'RELEASED' AND upper(period) > now() ORDER BY lower(period)`,
+        [unitId],
+      ),
+    () =>
+      query<{ month: string; trips: number; km: number; revenue: string; expenses: string }>(
+        db,
+        `WITH ${EARNED_CTE}, ${COSTS_CTE},
+         m AS (SELECT d::date AS start FROM generate_series(date_trunc('month', now() AT TIME ZONE ${IST}) - interval '11 months', date_trunc('month', now() AT TIME ZONE ${IST}), interval '1 month') d)
+         SELECT to_char(m.start, 'YYYY-MM') AS month,
+                (SELECT count(*) FROM earned e WHERE e.unit_id = $1 AND e.counted AND date_trunc('month', e.pickup_day) = m.start)::int AS trips,
+                (SELECT COALESCE(sum(${KM}), 0) FROM earned e WHERE e.unit_id = $1 AND e.counted AND date_trunc('month', e.pickup_day) = m.start)::int AS km,
+                (SELECT COALESCE(sum(e.earned), 0) FROM earned e WHERE e.unit_id = $1 AND date_trunc('month', e.pickup_day) = m.start)::bigint AS revenue,
+                (SELECT COALESCE(sum(amount), 0) FROM costs c WHERE c.unit_id = $1 AND date_trunc('month', c.day) = m.start)::bigint AS expenses
+           FROM m ORDER BY m.start DESC`,
+        [unitId],
+      ),
   ]);
 
   const maintenanceTotal = Number(row.maintenance_total);
@@ -352,6 +555,7 @@ export async function unitDetail(db: Db, unitId: string, withMoney: boolean): Pr
     services: services.map(toService),
     expenses: withMoney ? expenses.map(toExpense) : [],
     odometer,
+    changeHistory,
     maintenance: blocks.map((b): MaintenanceBlock => ({ id: b.id, from: b.starts_at.toISOString(), to: b.ends_at.toISOString(), note: b.note })),
     months: months.map((m): UnitMonth => {
       const revenue = Number(m.revenue);

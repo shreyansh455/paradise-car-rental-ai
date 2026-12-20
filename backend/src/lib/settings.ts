@@ -25,6 +25,19 @@ export const settingsSchema = z.object({
   freeCancellationHours: z.number().int().min(0).max(24 * 14).default(24),
   /** Share of the rental (and its GST) refunded for later cancellations. The deposit is always refunded. */
   lateCancellationRefundPct: z.number().int().min(0).max(100).default(50),
+  /** Configurable document, service and notification alert thresholds (runtime editable by admin). */
+  alerts: z
+    .object({
+      insuranceAlertDays: z.number().int().min(1).max(180).default(30),
+      pucAlertDays: z.number().int().min(1).max(180).default(30),
+      fitnessAlertDays: z.number().int().min(1).max(180).default(30),
+      roadTaxAlertDays: z.number().int().min(1).max(180).default(30),
+      permitAlertDays: z.number().int().min(1).max(180).default(30),
+      serviceAlertDays: z.number().int().min(1).max(90).default(14),
+      serviceAlertKm: z.number().int().min(100).max(10000).default(1000),
+      bookingConfirmationWhatsapp: z.boolean().default(false),
+    })
+    .prefault({}),
   pricing: z
     .object({
       weekendEnabled: z.boolean().default(true),

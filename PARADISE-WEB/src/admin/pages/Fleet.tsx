@@ -6,13 +6,14 @@ import { get } from '../api';
 import { cityName, km, navigate, rupeesShort, STATE, useLoad } from '../lib';
 import { Card, CarThumb, Empty, ErrorBox, Input, Pill, ServiceBar, Skeleton } from '../ui';
 
-const FILTERS: { key: 'all' | FleetUnitState | 'SERVICE'; label: string }[] = [
+const FILTERS: { key: 'all' | FleetUnitState | 'SERVICE' | 'ALERTS'; label: string }[] = [
   { key: 'all', label: 'All active' },
   { key: 'AVAILABLE', label: 'Available' },
   { key: 'BOOKED', label: 'Booked' },
   { key: 'ON_RENT', label: 'Rented' },
   { key: 'MAINTENANCE', label: 'Maintenance' },
   { key: 'SERVICE', label: 'Service due' },
+  { key: 'ALERTS', label: 'Alerts' },
   { key: 'RETIRED', label: 'Inactive' },
 ];
 
@@ -37,11 +38,18 @@ export function FleetCard({ u }: { u: FleetUnit }) {
       </div>
       <div className="fleet-body">
         <div>
-          <div className="strong truncate">{u.name}</div>
+          <div className="strong truncate">{u.name}{u.nickname ? ` · "${u.nickname}"` : ''}</div>
           <div className={`small ${u.registrationNumber ? 'muted' : 'warn-text'}`}>
-            {u.registrationNumber ?? 'Add registration number'} · {cityName(u.homeCity)}
+            {u.registrationNumber ?? 'Add registration number'} · {cityName(u.homeCity)}{u.fleetCode ? ` · ${u.fleetCode}` : ''}
           </div>
           <div className="muted small truncate">{line}</div>
+          {(u.expiryAlerts ?? []).filter((a) => a.status === 'EXPIRED' || a.status === 'DUE_SOON').length ? (
+            <div className="row gap-xs wrap" style={{ marginTop: 4 }}>
+              {(u.expiryAlerts ?? []).filter((a) => a.status === 'EXPIRED' || a.status === 'DUE_SOON').slice(0, 2).map((a) => (
+                <Pill key={a.kind} tone={a.status === 'EXPIRED' ? 'bad' : 'warn'}>{a.label} {a.status === 'EXPIRED' ? 'expired' : 'due soon'}</Pill>
+              ))}
+            </div>
+          ) : null}
         </div>
         <div className="kv-grid">
           <div>
@@ -87,15 +95,17 @@ export function Fleet({ user: _user }: { user: User }) {
   const list = useMemo(() => {
     const term = q.trim().toLowerCase().replace(/\s/g, '');
     return (fleet.data ?? []).filter((u) => {
-      if (term && !`${u.name}${u.brand}${u.registrationNumber ?? ''}`.toLowerCase().replace(/\s/g, '').includes(term)) return false;
+      const hay = `${u.name}${u.brand}${u.variant ?? ''}${u.registrationNumber ?? ''}${u.fleetCode ?? ''}${u.nickname ?? ''}${u.vin ?? ''}${u.chassisNumber ?? ''}${u.engineNumber ?? ''}${u.color ?? ''}${u.homeCity ?? ''}${u.unitId}${u.vehicleId}`.toLowerCase().replace(/[\s\-]/g, '');
+      if (term && !hay.includes(term.replace(/[\s\-]/g, ''))) return false;
       if (filter === 'all') return u.status === 'ACTIVE';
       if (filter === 'SERVICE') return u.status === 'ACTIVE' && u.serviceAlert !== 'OK';
+      if (filter === 'ALERTS') return u.status === 'ACTIVE' && (u.expiryAlerts ?? []).length > 0;
       if (filter === 'ON_RENT') return u.state === 'ON_RENT' || u.state === 'OVERDUE';
       return u.state === filter;
     });
   }, [fleet.data, q, filter]);
   const count = (k: (typeof FILTERS)[number]['key']) =>
-    (fleet.data ?? []).filter((u) => (k === 'all' ? u.status === 'ACTIVE' : k === 'SERVICE' ? u.status === 'ACTIVE' && u.serviceAlert !== 'OK' : k === 'ON_RENT' ? u.state === 'ON_RENT' || u.state === 'OVERDUE' : u.state === k)).length;
+    (fleet.data ?? []).filter((u) => (k === 'all' ? u.status === 'ACTIVE' : k === 'SERVICE' ? u.status === 'ACTIVE' && u.serviceAlert !== 'OK' : k === 'ALERTS' ? u.status === 'ACTIVE' && (u.expiryAlerts ?? []).length > 0 : k === 'ON_RENT' ? u.state === 'ON_RENT' || u.state === 'OVERDUE' : u.state === k)).length;
 
   return (
     <div className="page">
@@ -106,7 +116,7 @@ export function Fleet({ user: _user }: { user: User }) {
         </div>
         <div className="search">
           <Search size={16} />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search car or registration" aria-label="Search fleet" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, reg, VIN, chassis, Fleet ID, branch" aria-label="Search fleet" />
         </div>
       </div>
       <div className="chips">
