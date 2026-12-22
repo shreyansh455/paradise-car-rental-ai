@@ -5,16 +5,17 @@ import { useState } from 'react';
 import { Linking, Modal, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { API_URL, ApiError, errorMessage } from '@/api/client';
-import { useOdometerCorrection, useStaffAction, useStaffBooking, useUploadBookingDocument, useUploadBookingPhoto } from '@/api/hooks';
+import { useOdometerCorrection, useReviewDocument, useStaffAction, useStaffBooking, useUploadBookingDocument, useUploadBookingPhoto } from '@/api/hooks';
 import { refreshAccessToken, useSession } from '@/auth/session';
 import { Button } from '@/components/Button';
 import { Checkbox } from '@/components/Checkbox';
+import { DocumentLightbox } from '@/components/DocumentLightbox';
 import { ErrorState, Skeleton, toast } from '@/components/Feedback';
 import { Field } from '@/components/Input';
 import { PriceBreakdown } from '@/components/PriceBreakdown';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
-import { Card, KeyValue, Pill } from '@/components/Surface';
+import { Card, Chip, KeyValue, Pill } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { countdown, dateTime, prettyPhone, rupees } from '@/lib/format';
 import { km } from '@/lib/fleet';
@@ -23,9 +24,29 @@ import { interact, type Interaction } from '@/lib/feedback';
 import { DOC_LABEL, STATUS } from '@/lib/status';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
-import type { BookingPhoto, DocumentType, StaffBooking, StaffBookingDocument } from '@shared/api-types';
+import type { BookingPhoto, DocumentType, FuelLevel, HandoverChecklist, StaffBooking, StaffBookingDocument } from '@shared/api-types';
 
 type Viewing = { filePath: string; label: string };
+
+const FUEL_OPTIONS: { key: FuelLevel; label: string }[] = [
+  { key: 'EMPTY', label: 'Empty' },
+  { key: 'QUARTER', label: '1/4' },
+  { key: 'HALF', label: '1/2' },
+  { key: 'THREE_QUARTER', label: '3/4' },
+  { key: 'FULL', label: 'Full' },
+];
+const FUEL_LABEL: Record<FuelLevel, string> = { EMPTY: 'Empty', QUARTER: '1/4', HALF: '1/2', THREE_QUARTER: '3/4', FULL: 'Full' };
+const CHECKLIST_ITEMS: { key: keyof HandoverChecklist; label: string }[] = [
+  { key: 'spareTyre', label: 'Spare tyre' },
+  { key: 'jackAndTools', label: 'Jack & tools' },
+  { key: 'firstAidKit', label: 'First-aid kit' },
+  { key: 'warningTriangle', label: 'Warning triangle' },
+  { key: 'rcCopy', label: 'RC copy' },
+  { key: 'insuranceCopy', label: 'Insurance copy' },
+  { key: 'cleanInterior', label: 'Clean interior' },
+  { key: 'noNewDamage', label: 'Condition checked' },
+];
+const DOC_ORDER: Record<DocumentType, number> = { DL_FRONT: 0, DL_BACK: 1, AADHAAR_FRONT: 2, AADHAAR_BACK: 3 };
 
 const ACTION_FEEDBACK: Partial<Record<string, Interaction>> = {
   approve: 'adminApprove',
@@ -78,29 +99,69 @@ function PhotoStrip({ b, stage, onOpen, canAdd }: { b: StaffBooking; stage: Book
   );
 }
 
-/** Document photos are fetched with the staff member's token and never cached to disk. */
-function DocImage({ doc, onOpen }: { doc: StaffBookingDocument; onOpen: (d: StaffBookingDocument) => void }) {
+/** Spacious full-aspect document card (never crops DL/Aadhaar edges; authenticated, never cached to disk). */
+function DocImage({ doc, bookingId, canReview, onOpen }: { doc: StaffBookingDocument; bookingId: string; canReview: boolean; onOpen: () => void }) {
   const c = useTheme();
   const token = useSession((s) => s.accessToken);
+  const review = useReviewDocument(bookingId);
   const [retry, setRetry] = useState(0);
+  const isReupload = doc.status === 'REJECTED' && Boolean(doc.rejectionReason?.startsWith('REUPLOAD_REQUIRED:'));
+  const note = doc.rejectionReason ? doc.rejectionReason.replace(/^REUPLOAD_REQUIRED:\s*/, '') : null;
+  const pillTone = doc.status === 'VERIFIED' ? 'success' : isReupload ? 'warning' : doc.status === 'REJECTED' ? 'danger' : 'warning';
+  const pillLabel = doc.status === 'VERIFIED' ? 'Verified' : isReupload ? 'Re-upload' : doc.status === 'REJECTED' ? 'Rejected' : 'Pending';
+
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`View ${DOC_LABEL[doc.type]}`} onPress={() => onOpen(doc)} style={[styles.doc, { borderColor: doc.status === 'REJECTED' ? c.danger : c.border, backgroundColor: c.surfaceSunken }]}>
-      <Image
-        key={retry}
-        source={{ uri: `${API_URL}${doc.filePath}`, headers: { Authorization: `Bearer ${token ?? ''}` } }}
-        cachePolicy="none"
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-        onError={() => {
-          if (retry < 1) void refreshAccessToken().then(() => setRetry((r) => r + 1));
-        }}
-      />
-      <View style={[styles.docLabel, { backgroundColor: c.overlay }]}>
-        <Text variant="caption" weight="bold" style={{ color: '#fff' }}>
-          {DOC_LABEL[doc.type]}
-        </Text>
+    <Card style={{ gap: space.sm, borderColor: doc.status === 'REJECTED' ? c.danger : doc.status === 'VERIFIED' ? c.success : c.border }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.sm }}>
+        <Text variant="label">{DOC_LABEL[doc.type]}</Text>
+        <Pill label={pillLabel} tone={pillTone} />
       </View>
-    </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${DOC_LABEL[doc.type]} full screen`} onPress={onOpen} style={styles.docFrame}>
+        <Image
+          key={retry}
+          source={{ uri: `${API_URL}${doc.filePath}`, headers: { Authorization: `Bearer ${token ?? ''}` } }}
+          cachePolicy="none"
+          style={StyleSheet.absoluteFill}
+          contentFit="contain"
+          onError={() => {
+            if (retry < 1) void refreshAccessToken().then(() => setRetry((r) => r + 1));
+          }}
+        />
+        <View style={[styles.docExpand, { backgroundColor: c.overlay }]}>
+          <Ionicons name="expand-outline" size={14} color="#fff" />
+          <Text variant="caption" style={{ color: '#fff' }}>Zoom</Text>
+        </View>
+      </Pressable>
+      {note ? (
+        <Text variant="caption" tone={isReupload ? 'warning' : 'danger'}>
+          {note}
+        </Text>
+      ) : null}
+      {canReview ? (
+        <View style={{ flexDirection: 'row', gap: space.xs }}>
+          <View style={{ flex: 1 }}>
+            <Button
+              label={doc.status === 'VERIFIED' ? 'Approved' : 'Approve'}
+              size="sm"
+              variant={doc.status === 'VERIFIED' ? 'secondary' : 'primary'}
+              loading={review.isPending}
+              onPress={() =>
+                review.mutate(
+                  { docId: doc.id, action: 'APPROVE' },
+                  {
+                    onSuccess: () => toast(`${DOC_LABEL[doc.type]} approved`, 'success'),
+                    onError: (err) => toast(errorMessage(err), 'error'),
+                  },
+                )
+              }
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button label="Inspect / Reject" size="sm" variant="secondary" onPress={onOpen} />
+          </View>
+        </View>
+      ) : null}
+    </Card>
   );
 }
 
@@ -145,12 +206,18 @@ export default function StaffBookingDetail() {
   const correct = useOdometerCorrection(id);
   const token = useSession((s) => s.accessToken);
   const isAdmin = useSession((s) => s.user?.role === 'ADMIN');
+  const userPerms = useSession((s) => s.user?.permissions ?? []);
+  const canReviewDocs = Boolean(isAdmin || userPerms.includes('documents:view'));
   const [viewer, setViewer] = useState<Viewing | null>(null);
+  const [docViewerIdx, setDocViewerIdx] = useState<number | null>(null);
   const [mode, setMode] = useState<'reject' | 'start' | 'complete' | 'cancel' | 'correct' | null>(null);
   const [unusual, setUnusual] = useState<string | null>(null);
   const [which, setWhich] = useState<'PICKUP' | 'RETURN'>('RETURN');
   const [odo, setOdo] = useState('');
   const [driver, setDriver] = useState('');
+  const [fuel, setFuel] = useState<FuelLevel>('HALF');
+  const [checklist, setChecklist] = useState<HandoverChecklist>({});
+  const [handoverNotes, setHandoverNotes] = useState('');
   const [reason, setReason] = useState('');
   const [rejectDocs, setRejectDocs] = useState<DocumentType[]>([]);
   const [deduction, setDeduction] = useState('');
@@ -256,9 +323,15 @@ export default function StaffBookingDetail() {
         <KeyValue label="Odometer out" value={b.handover.odometerOutKm !== null ? km(b.handover.odometerOutKm) : '—'} />
         <KeyValue label="Odometer in" value={b.handover.odometerInKm !== null ? km(b.handover.odometerInKm) : '—'} />
         <KeyValue label="Driven this trip" value={b.handover.kmDriven !== null ? km(b.handover.kmDriven) : '—'} strong />
+        {b.handover.fuelLevelOut ? <KeyValue label="Fuel out" value={FUEL_LABEL[b.handover.fuelLevelOut]} /> : null}
+        {b.handover.handoverNotes ? (
+          <Text variant="caption" tone="secondary" style={{ marginTop: space.xs }}>
+            Handover notes: {b.handover.handoverNotes}
+          </Text>
+        ) : null}
         {b.handover.handedOverAt ? (
           <Text variant="caption" tone="tertiary" style={{ marginTop: space.xs }}>
-            Handed over {dateTime(b.handover.handedOverAt)}
+            Scheduled {dateTime(b.handover.scheduledPickupAt ?? b.pickupAt)} · actual handover {dateTime(b.handover.actualHandoverAt ?? b.handover.handedOverAt)}
             {b.handover.handedOverBy ? ` by ${b.handover.handedOverBy}` : ''}
             {b.handover.returnedAt ? ` · returned ${dateTime(b.handover.returnedAt)}${b.handover.returnedBy ? ` to ${b.handover.returnedBy}` : ''}` : ''}
           </Text>
@@ -325,14 +398,24 @@ export default function StaffBookingDetail() {
       ) : null}
 
       <View style={{ gap: space.sm }}>
-        <Text variant="label" tone="secondary">
-          Documents
-        </Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text variant="label" tone="secondary">
+            Customer Documents
+          </Text>
+          {b.documents.length ? (
+            <Pill
+              label={`${b.documents.filter((d) => d.status === 'VERIFIED').length}/${b.documents.length} verified`}
+              tone={b.documents.every((d) => d.status === 'VERIFIED') ? 'success' : b.documents.some((d) => d.status === 'REJECTED') ? 'danger' : 'warning'}
+            />
+          ) : null}
+        </View>
         {b.documents.length ? (
-          <View style={styles.docGrid}>
-            {b.documents.map((d) => (
-              <DocImage key={d.id} doc={d} onOpen={(x) => setViewer({ filePath: x.filePath, label: DOC_LABEL[x.type] })} />
-            ))}
+          <View style={{ gap: space.sm }}>
+            {[...b.documents]
+              .sort((x, y) => (DOC_ORDER[x.type] ?? 9) - (DOC_ORDER[y.type] ?? 9))
+              .map((d, idx) => (
+                <DocImage key={d.id} doc={d} bookingId={b.id} canReview={canReviewDocs} onOpen={() => setDocViewerIdx(idx)} />
+              ))}
           </View>
         ) : (
           <Text variant="small" tone="secondary">
@@ -406,8 +489,17 @@ export default function StaffBookingDetail() {
             )}
             {mode === 'start' && (
               <>
-                <Text variant="title">Hand over the car</Text>
-                <Text tone="secondary">Read the odometer on the dashboard. It was last at {km(b.handover.unitOdometerKm)}.</Text>
+                <Text variant="title">Vehicle Handover</Text>
+                <Text variant="small" tone="secondary">
+                  Scheduled pickup: {dateTime(b.pickupAt)}. No 3-hour restriction applies — the actual handover time is recorded separately on the backend.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
+                  <Pill
+                    label={b.channel !== 'APP' ? 'Docs checked in person' : b.documents.every((d) => d.status === 'VERIFIED') && b.documents.length > 0 ? 'All docs verified' : 'Verify docs first'}
+                    tone={b.channel !== 'APP' || (b.documents.length > 0 && b.documents.every((d) => d.status === 'VERIFIED')) ? 'success' : 'warning'}
+                  />
+                  <Pill label="Confirmed & paid" tone="success" />
+                </View>
                 <Field
                   label="Odometer now (km)"
                   icon="speedometer-outline"
@@ -420,14 +512,47 @@ export default function StaffBookingDetail() {
                   autoFocus
                 />
                 <Field label="Who is driving" icon="person-outline" value={driver} onChangeText={setDriver} placeholder={b.customer.name} />
+                <View style={{ gap: space.xs }}>
+                  <Text variant="label" tone="secondary">Fuel level</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>
+                    {FUEL_OPTIONS.map((f) => (
+                      <Chip key={f.key} label={f.label} selected={fuel === f.key} onPress={() => setFuel(f.key)} />
+                    ))}
+                  </View>
+                </View>
+                <View style={{ gap: space.xs }}>
+                  <Text variant="label" tone="secondary">Accessories & checklist</Text>
+                  {CHECKLIST_ITEMS.map((item) => (
+                    <Checkbox
+                      key={item.key}
+                      label={item.label}
+                      checked={Boolean(checklist[item.key])}
+                      onChange={(on) => setChecklist((prev) => ({ ...prev, [item.key]: on }))}
+                    />
+                  ))}
+                </View>
+                <Field label="Handover notes (optional)" value={handoverNotes} onChangeText={setHandoverNotes} multiline maxLength={500} placeholder="Existing scratches, extra items, early/late handover note…" />
                 <PhotoStrip b={b} stage="PICKUP" onOpen={setViewer} canAdd />
                 {unusual ? <Unusual text={unusual} /> : null}
                 <Button
-                  label={unusual ? 'The reading is correct: hand over' : 'Hand over and start trip'}
+                  label={unusual ? 'Reading correct — Complete Handover' : 'Complete Vehicle Handover'}
                   icon="key-outline"
                   loading={act.isPending}
                   disabled={!odo || Number(odo) < b.handover.unitOdometerKm || driver.trim().length < 2}
-                  onPress={() => run('start', { odometerOutKm: Number(odo), drivenBy: driver.trim(), confirmUnusual: Boolean(unusual) }, 'Trip started')}
+                  onPress={() =>
+                    run(
+                      'start',
+                      {
+                        odometerOutKm: Number(odo),
+                        drivenBy: driver.trim(),
+                        confirmUnusual: Boolean(unusual),
+                        fuelLevelOut: fuel,
+                        handoverChecklist: checklist,
+                        handoverNotes: handoverNotes.trim() || undefined,
+                      },
+                      'Vehicle handover completed',
+                    )
+                  }
                 />
               </>
             )}
@@ -512,8 +637,17 @@ export default function StaffBookingDetail() {
             <Button label="Close" variant="ghost" onPress={() => setMode(null)} />
       </Sheet>
 
+      <DocumentLightbox
+        bookingId={b.id}
+        docs={[...b.documents].sort((x, y) => (DOC_ORDER[x.type] ?? 9) - (DOC_ORDER[y.type] ?? 9))}
+        index={docViewerIdx}
+        canReview={canReviewDocs}
+        onChangeIndex={setDocViewerIdx}
+        onClose={() => setDocViewerIdx(null)}
+      />
+
       <Modal visible={Boolean(viewer)} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
-        <Pressable style={[styles.viewer, { backgroundColor: 'rgba(0,0,0,0.92)' }]} onPress={() => setViewer(null)} accessibilityLabel="Close document">
+        <Pressable style={[styles.viewer, { backgroundColor: 'rgba(0,0,0,0.92)' }]} onPress={() => setViewer(null)} accessibilityLabel="Close photo">
           {viewer ? <Image source={{ uri: `${API_URL}${viewer.filePath}`, headers: { Authorization: `Bearer ${token ?? ''}` } }} cachePolicy="none" style={{ width: '100%', height: '80%' }} contentFit="contain" /> : null}
           <Text style={{ color: '#fff' }}>{viewer?.label ?? ''} · tap to close</Text>
         </Pressable>
@@ -538,8 +672,7 @@ const styles = StyleSheet.create({
   photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   photo: { width: 76, height: 76, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   addPhoto: { alignItems: 'center', justifyContent: 'center', gap: 2, borderStyle: 'dashed', borderWidth: 1.5 },
-  docGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  doc: { width: '48.5%', aspectRatio: 1.5, borderRadius: radius.md, borderWidth: 1.5, overflow: 'hidden' },
-  docLabel: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: space.sm, paddingVertical: 4 },
+  docFrame: { width: '100%', height: 220, borderRadius: radius.md, backgroundColor: '#09090b', overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
+  docExpand: { position: 'absolute', right: 8, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
   viewer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.lg },
 });

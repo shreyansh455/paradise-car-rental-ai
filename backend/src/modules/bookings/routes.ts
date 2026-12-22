@@ -6,6 +6,7 @@ import { clientIp, parse, requireAuth } from '../../lib/http.ts';
 import { consume } from '../../lib/rate-limit.ts';
 import { getSettings } from '../../lib/settings.ts';
 import { formatIst, normalizePhone } from '../../lib/format.ts';
+import { emitRealtime } from '../../lib/realtime.ts';
 import { validateTrip } from './trip.ts';
 import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, requestRefund, transition, type BookingRow } from './service.ts';
 import { toBookings } from './view.ts';
@@ -158,6 +159,8 @@ bookingsRouter.post('/', async (req, res) => {
     return result;
   });
 
+  emitRealtime('booking:created', { bookingId: booking.id, reference: booking.reference, status: booking.status, cityCode: booking.pickup_city, vehicleId: booking.vehicle_id, unitId: booking.unit_id }, { userId: auth.userId, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+  emitRealtime('inventory:updated', { vehicleId: booking.vehicle_id, unitId: booking.unit_id, cityCode: booking.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
   await notify(auth.userId, {
     type: 'BOOKING_SUBMITTED',
     title: 'Request received',
@@ -212,6 +215,8 @@ bookingsRouter.post('/:id/cancel', async (req, res) => {
     return next;
   });
   const req2 = request as { id: string; suggestedPaise: number } | null;
+  emitRealtime('booking:cancelled', { bookingId: updated.id, reference: updated.reference, status: updated.status, cityCode: updated.pickup_city, vehicleId: updated.vehicle_id, unitId: updated.unit_id }, { userId: auth.userId, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+  emitRealtime('inventory:updated', { vehicleId: updated.vehicle_id, unitId: updated.unit_id, cityCode: updated.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
   await notify(auth.userId, {
     type: 'BOOKING_CANCELLED',
     title: 'Booking cancelled',

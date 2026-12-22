@@ -150,7 +150,7 @@ const Navbar: React.FC<NavbarProps> = ({ user, onLogout, onNavigate, hasAnnounce
           )}
         </div>
 
-        {/* Phones and tablets: the tab bar at the bottom (AppTabBar) holds the menu, the assistant and the account; the
+        {/* Phones and tablets: the tab bar at the bottom (AppTabBar) holds the menu and the account; the
             header keeps the name and a theme switch. */}
         <div className="lg:hidden flex items-center">
           <button

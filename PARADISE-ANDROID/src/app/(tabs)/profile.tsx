@@ -8,6 +8,7 @@ import { Card, Divider, ListRow, Pill } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { initials, prettyPhone } from '@/lib/format';
 import { unregisterPush } from '@/lib/push';
+import { useOtaState } from '@/lib/updates';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
 
@@ -18,6 +19,7 @@ export default function Profile() {
   const me = useMe();
   const docs = useDocuments();
   const notes = useNotifications();
+  const ota = useOtaState();
   const user = me.data ?? sessionUser;
 
   if (status !== 'signedIn' || !user) {
@@ -91,6 +93,14 @@ export default function Profile() {
         <ListRow icon="help-buoy-outline" title="Help and support" onPress={() => router.push('/support')} />
         <Divider inset={64} />
         <ListRow icon="settings-outline" title="Settings and security" subtitle="Theme, fingerprint unlock, password, account" onPress={() => router.push('/settings')} />
+        <Divider inset={64} />
+        <ListRow
+          icon="cloud-download-outline"
+          title="App updates"
+          subtitle={ota.status === 'ready' ? 'Update ready to install' : 'Check for the latest app update'}
+          trailing={ota.status === 'ready' ? <Pill label="Ready" tone="success" /> : undefined}
+          onPress={() => router.push('/updates' as never)}
+        />
       </Card>
 
       <Card padded={false}>

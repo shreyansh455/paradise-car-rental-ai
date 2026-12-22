@@ -419,19 +419,53 @@ export interface RefundRequest {
   decidedAt: string | null;
 }
 
+export type RealtimeEvent =
+  | 'booking:created'
+  | 'booking:updated'
+  | 'booking:cancelled'
+  | 'refund:requested'
+  | 'refund:updated'
+  | 'refund:approved'
+  | 'refund:rejected'
+  | 'payment:updated'
+  | 'inventory:updated'
+  | 'notification:created';
+
+/** Non-sensitive real-time invalidation event payload. Clients refetch authoritative state over REST. */
+export interface RealtimeEventPayload {
+  id?: string;
+  bookingId?: string;
+  reference?: string;
+  status?: string;
+  cityCode?: string;
+  vehicleId?: string;
+  unitId?: string;
+  type?: string;
+  at: string;
+}
+
 /** The admin's view of a refund request (GET /v1/staff/refund-requests). */
+export type RefundGatewayStatus = 'PENDING' | 'PROCESSED' | 'FAILED';
+
 export interface StaffRefundRequest extends RefundRequest {
   bookingId: string;
   bookingReference: string;
   customerName: string | null;
   customerPhone: string | null;
   vehicleName: string | null;
+  pickupCity?: string | null;
   purposeLabel: string;
   reason: string;
   /** Captured payments on the booking. */
   paidPaise: number;
   /** What can still be refunded now (paid minus refunds already made). */
   refundablePaise: number;
+  /** Real payout/gateway status from the `refunds` table — APPROVED does not imply PROCESSED/completed. */
+  gatewayStatus?: RefundGatewayStatus | null;
+  /** Amount actually marked PROCESSED in the `refunds` table (paise). */
+  gatewayProcessedPaise?: number;
+  /** Pending counter refund ID (for offline payments that staff mark processed). */
+  pendingOfflineRefundId?: string | null;
   /** "Customer", "System" or the staff member's name. */
   requestedBy: string;
   decidedBy: string | null;
@@ -544,6 +578,51 @@ export interface StaffBooking extends Booking {
   handover: BookingHandover;
 }
 
+export type FuelLevel = 'EMPTY' | 'QUARTER' | 'HALF' | 'THREE_QUARTER' | 'FULL';
+export type HandoverStatus = 'PENDING' | 'COMPLETED';
+
+export interface HandoverChecklist {
+  spareTyre?: boolean;
+  jackAndTools?: boolean;
+  firstAidKit?: boolean;
+  warningTriangle?: boolean;
+  rcCopy?: boolean;
+  insuranceCopy?: boolean;
+  cleanInterior?: boolean;
+  noNewDamage?: boolean;
+}
+
+export interface DocumentReviewBody {
+  action: 'APPROVE' | 'REJECT' | 'REUPLOAD';
+  reason?: string;
+}
+
+export type AppUpdateChannel = 'development' | 'staging' | 'production';
+export type AppUpdateReleaseStatus = 'ACTIVE' | 'ROLLED_BACK';
+
+export interface AppUpdateRelease {
+  id: string;
+  channel: AppUpdateChannel;
+  runtimeVersion: string;
+  updateId: string;
+  releaseNotes: string;
+  rolloutPercent: number;
+  status: AppUpdateReleaseStatus;
+  publishedBy: string | null;
+  rolledBackBy: string | null;
+  rolledBackReason: string | null;
+  createdAt: string;
+  rolledBackAt: string | null;
+}
+
+export interface AppUpdateReleaseBody {
+  channel: AppUpdateChannel;
+  runtimeVersion: string;
+  updateId: string;
+  releaseNotes?: string;
+  rolloutPercent?: number;
+}
+
 export interface BookingHandover {
   odometerOutKm: number | null;
   odometerInKm: number | null;
@@ -551,6 +630,16 @@ export interface BookingHandover {
   kmDriven: number | null;
   /** Who actually took the car (defaults to the customer). */
   drivenBy: string | null;
+  /** Scheduled pickup time (preserved separately from actual handover time). */
+  scheduledPickupAt?: string;
+  /** Actual handover timestamp recorded by the backend. */
+  actualHandoverAt?: string | null;
+  /** Staff/admin name who completed handover. */
+  handoverCompletedBy?: string | null;
+  handoverStatus?: HandoverStatus;
+  fuelLevelOut?: FuelLevel | null;
+  handoverChecklist?: HandoverChecklist;
+  handoverNotes?: string | null;
   handedOverAt: string | null;
   returnedAt: string | null;
   handedOverBy: string | null;

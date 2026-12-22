@@ -1,30 +1,46 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Camera, CarFront, Check, ImagePlus, KeyRound, Search, Undo2, X } from 'lucide-react';
-import type { BookingPhoto, BookingStatus, Paginated, StaffBooking, User } from '../../../../shared/api-types';
+import type { BookingPhoto, BookingStatus, FuelLevel, HandoverChecklist, Paginated, StaffBooking, StaffBookingDocument, User } from '../../../../shared/api-types';
 import { ApiError, fileUrl, get, post, qs, upload } from '../api';
-import { BOOKING_STATUS, dateIst, errorText, km, localInputNow, localInputToIso, navigate, rupees, toInt, toPaise, useLoad } from '../lib';
+import { BOOKING_STATUS, CITIES, dateIst, errorText, km, localInputNow, localInputToIso, navigate, rupees, toInt, toPaise, useLoad } from '../lib';
 import { Button, Card, Empty, ErrorBox, Field, Input, Modal, Pill, Segmented, Skeleton, TextArea, toast } from '../ui';
-import { openFile } from './Car';
+import { DocumentGallery } from '../components/DocumentViewer';
 
-type Filter = 'ACTIVE' | BookingStatus | 'ALL';
+type Filter = BookingStatus | 'ALL';
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'IN_REVIEW', label: 'To review' },
+  { key: 'APPROVED', label: 'Awaiting payment' },
   { key: 'CONFIRMED', label: 'Confirmed' },
   { key: 'ON_RENT', label: 'On trip' },
-  { key: 'APPROVED', label: 'Awaiting payment' },
   { key: 'COMPLETED', label: 'Completed' },
+  { key: 'REJECTED', label: 'Rejected' },
+  { key: 'CANCELLED', label: 'Cancelled' },
+  { key: 'EXPIRED', label: 'Expired' },
   { key: 'ALL', label: 'All' },
 ];
 
 export function Bookings({ user, openId }: { user: User; openId?: string }) {
   const [filter, setFilter] = useState<Filter>('IN_REVIEW');
+  const [city, setCity] = useState('');
   const [q, setQ] = useState('');
   const [term, setTerm] = useState('');
   useEffect(() => {
     const t = setTimeout(() => setTerm(q.trim()), 300);
     return () => clearTimeout(t);
   }, [q]);
-  const list = useLoad<Paginated<StaffBooking>>(`b:${filter}:${term}`, () => get(`/v1/staff/bookings${qs({ status: filter === 'ALL' || filter === 'ACTIVE' ? undefined : filter, q: term || undefined, limit: 50 })}`));
+  const list = useLoad<Paginated<StaffBooking>>(
+    `b:${filter}:${city}:${term}`,
+    () =>
+      get(
+        `/v1/staff/bookings${qs({
+          status: filter === 'ALL' ? undefined : filter,
+          city: city || undefined,
+          q: term || undefined,
+          limit: 50,
+        })}`,
+      ),
+    { events: ['booking:created', 'booking:updated', 'booking:cancelled', 'payment:updated', 'refund:requested'], pollMs: 20_000 },
+  );
   const close = () => navigate('/bookings');
 
   return (
@@ -34,9 +50,19 @@ export function Bookings({ user, openId }: { user: User; openId?: string }) {
           <p className="eyebrow">Operations</p>
           <h1>Bookings</h1>
         </div>
-        <div className="search">
-          <Search size={16} />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Reference, name or phone" aria-label="Search bookings" />
+        <div className="row gap-xs wrap">
+          <select className="input" aria-label="Filter by branch" value={city} onChange={(e) => setCity(e.target.value)} style={{ width: 'auto' }}>
+            <option value="">All branches</option>
+            {CITIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <div className="search">
+            <Search size={16} />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Reference, name or phone" aria-label="Search bookings" />
+          </div>
         </div>
       </div>
       <div className="chips">
@@ -133,14 +159,22 @@ function PhotoStrip({ booking, stage, canAdd, onAdded }: { booking: StaffBooking
 }
 
 function BookingDrawer({ id, user, onClose, onChanged }: { id: string; user: User; onClose: () => void; onChanged: () => void }) {
-  const b = useLoad<StaffBooking>(`bk:${id}`, () => get(`/v1/staff/bookings/${id}`));
+  const b = useLoad<StaffBooking>(`bk:${id}`, () => get(`/v1/staff/bookings/${id}`), {
+    events: ['booking:updated', 'booking:cancelled', 'payment:updated', 'refund:requested', 'refund:updated', 'refund:approved', 'refund:rejected'],
+    pollMs: 20_000,
+  });
   const [mode, setMode] = useState<'none' | 'start' | 'complete' | 'reject' | 'correct'>('none');
   const data = b.data;
   const isAdmin = user.role === 'ADMIN';
   const canManage = isAdmin || user.permissions.includes('bookings:manage');
+  const canViewDocs = isAdmin || user.permissions.includes('documents:view');
   const update = (s: StaffBooking) => {
     b.setData(s);
     onChanged();
+  };
+  const onDocUpdated = (doc: StaffBookingDocument) => {
+    if (!data) return;
+    update({ ...data, documents: data.documents.map((d) => (d.id === doc.id ? doc : d)) });
   };
 
   return (
@@ -159,21 +193,15 @@ function BookingDrawer({ id, user, onClose, onChanged }: { id: string; user: Use
               {data.customer.email ? <div className="small muted">{data.customer.email}</div> : null}
               <div className="small muted">{data.customer.address}</div>
               <div className="small muted">Emergency: {data.customer.emergencyContact}</div>
-              {data.documents.length ? (
-                <div className="row gap-xs wrap mt">
-                  {data.documents.map((d) => (
-                    <button key={d.id} className="chip" onClick={() => void openFile(d.filePath)}>
-                      {d.type.replace('_', ' ').toLowerCase()} · {d.status.toLowerCase()}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
             </div>
             <div className="subcard">
               <div className="eyebrow">Trip</div>
               <div className="small">
-                {dateIst(data.pickupAt, true)} → {dateIst(data.dropAt, true)}
+                Scheduled: {dateIst(data.handover.scheduledPickupAt ?? data.pickupAt, true)} → {dateIst(data.dropAt, true)}
               </div>
+              {data.handover.actualHandoverAt ? (
+                <div className="small gold-text">Actual handover: {dateIst(data.handover.actualHandoverAt, true)}</div>
+              ) : null}
               <div className="small muted">
                 {data.breakdown.rentalDays} days · {data.pickupCity.toLowerCase()} · car{' '}
                 <a className="link" href={`#/car/${data.unitId}`}>
@@ -193,6 +221,8 @@ function BookingDrawer({ id, user, onClose, onChanged }: { id: string; user: Use
             </div>
           </div>
 
+          {canViewDocs ? <DocumentGallery documents={data.documents} canReview={canViewDocs} onUpdated={onDocUpdated} /> : null}
+
           <div className="handover">
             <div className="handover-col">
               <div className="row spread">
@@ -206,6 +236,17 @@ function BookingDrawer({ id, user, onClose, onChanged }: { id: string; user: Use
                 {data.handover.drivenBy ? `Driven by ${data.handover.drivenBy}` : 'Not handed over yet'}
                 {data.handover.handedOverAt && data.handover.handedOverBy ? ` · handed over by ${data.handover.handedOverBy}` : ''}
               </div>
+              {data.handover.fuelLevelOut ? (
+                <div className="small">Fuel out: <b>{FUEL_LABELS[data.handover.fuelLevelOut]}</b></div>
+              ) : null}
+              {data.handover.handoverChecklist && Object.values(data.handover.handoverChecklist).some(Boolean) ? (
+                <div className="row gap-xs wrap">
+                  {CHECKLIST_ITEMS.filter((item) => data.handover.handoverChecklist?.[item.key]).map((item) => (
+                    <Pill key={item.key} tone="good">{item.label}</Pill>
+                  ))}
+                </div>
+              ) : null}
+              {data.handover.handoverNotes ? <div className="small muted">Notes: {data.handover.handoverNotes}</div> : null}
               <PhotoStrip booking={data} stage="PICKUP" canAdd={canManage && ['CONFIRMED', 'ON_RENT', 'COMPLETED'].includes(data.status)} onAdded={(p) => b.setData({ ...data, handover: { ...data.handover, photos: [...data.handover.photos, p] } })} />
             </div>
             <div className="handover-col">
@@ -349,23 +390,70 @@ function useAction() {
   return { busy, error, run, setError };
 }
 
+const FUEL_OPTIONS: { key: FuelLevel; label: string }[] = [
+  { key: 'EMPTY', label: 'Empty' },
+  { key: 'QUARTER', label: '1/4' },
+  { key: 'HALF', label: '1/2' },
+  { key: 'THREE_QUARTER', label: '3/4' },
+  { key: 'FULL', label: 'Full' },
+];
+const FUEL_LABELS: Record<FuelLevel, string> = { EMPTY: 'Empty', QUARTER: '1/4', HALF: '1/2', THREE_QUARTER: '3/4', FULL: 'Full' };
+const CHECKLIST_ITEMS: { key: keyof HandoverChecklist; label: string }[] = [
+  { key: 'spareTyre', label: 'Spare tyre' },
+  { key: 'jackAndTools', label: 'Jack & tools' },
+  { key: 'firstAidKit', label: 'First-aid kit' },
+  { key: 'warningTriangle', label: 'Warning triangle' },
+  { key: 'rcCopy', label: 'RC copy' },
+  { key: 'insuranceCopy', label: 'Insurance copy' },
+  { key: 'cleanInterior', label: 'Clean interior' },
+  { key: 'noNewDamage', label: 'Condition checked' },
+];
+
 function HandoverForm({ booking, onDone, onCancel }: { booking: StaffBooking; onDone: (b: StaffBooking) => void; onCancel: () => void }) {
   const a = useAction();
   const [odo, setOdo] = useState(booking.handover.unitOdometerKm ? String(booking.handover.unitOdometerKm) : '');
   const [driver, setDriver] = useState(booking.customer.name);
   const [at, setAt] = useState(localInputNow());
+  const [fuel, setFuel] = useState<FuelLevel>('HALF');
+  const [checklist, setChecklist] = useState<HandoverChecklist>({});
+  const [notes, setNotes] = useState('');
+  const verifiedDocs = booking.documents.filter((d) => d.status === 'VERIFIED').length;
+  const docsReady = booking.channel !== 'APP' || (booking.documents.length > 0 && booking.documents.every((d) => d.status === 'VERIFIED'));
+  const paidTotal = booking.payments.filter((p) => p.status === 'CAPTURED').reduce((n, p) => n + p.amountPaise, 0);
+  const toggleCheck = (key: keyof HandoverChecklist) => setChecklist((c) => ({ ...c, [key]: !c[key] }));
+
   const send = (confirmUnusual = false) =>
     void a
-      .run(() => post<StaffBooking>(`/v1/staff/bookings/${booking.id}/start`, { odometerOutKm: toInt(odo), drivenBy: driver.trim() || undefined, handedOverAt: localInputToIso(at), confirmUnusual }))
+      .run(() =>
+        post<StaffBooking>(`/v1/staff/bookings/${booking.id}/start`, {
+          odometerOutKm: toInt(odo),
+          drivenBy: driver.trim() || undefined,
+          handedOverAt: localInputToIso(at),
+          confirmUnusual,
+          fuelLevelOut: fuel,
+          handoverChecklist: checklist,
+          handoverNotes: notes.trim() || undefined,
+        }),
+      )
       .then((r) => {
         if (r) {
-          toast('Car handed over');
+          toast('Vehicle handover completed');
           onDone(r);
         }
       });
+
   return (
     <form className="subcard form accent-card" onSubmit={(e: FormEvent) => (e.preventDefault(), send())}>
-      <div className="eyebrow">Hand over the car</div>
+      <div className="row spread gap-xs wrap">
+        <div className="eyebrow">Vehicle Handover</div>
+        <div className="row gap-xs wrap">
+          <Pill tone={docsReady ? 'good' : 'warn'}>{booking.channel !== 'APP' ? 'Docs checked in person' : `${verifiedDocs}/${booking.documents.length} docs verified`}</Pill>
+          <Pill tone={paidTotal >= booking.breakdown.payablePaise ? 'good' : 'warn'}>{paidTotal >= booking.breakdown.payablePaise ? 'Payment & deposit verified' : `Paid ${rupees(paidTotal)}`}</Pill>
+        </div>
+      </div>
+      <p className="small muted">
+        Scheduled pickup: <b>{dateIst(booking.pickupAt, true)}</b>. Handover is flexible — no 3-hour wait applies. The scheduled pickup time stays preserved separately from the actual handover timestamp.
+      </p>
       <div className="form-grid">
         <Field label="Odometer now (km)" hint={`Last reading ${km(booking.handover.unitOdometerKm)}`} error={a.error?.fields?.odometerOutKm}>
           <Input inputMode="numeric" value={odo} onChange={(e) => setOdo(e.target.value)} required autoFocus />
@@ -373,18 +461,42 @@ function HandoverForm({ booking, onDone, onCancel }: { booking: StaffBooking; on
         <Field label="Who is driving">
           <Input value={driver} onChange={(e) => setDriver(e.target.value)} maxLength={80} />
         </Field>
-        <Field label="Handed over at">
+        <Field label="Actual handover date & time">
           <Input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
         </Field>
       </div>
-      <p className="small muted">Add pickup condition photos above, before or after handing over.</p>
+      <div>
+        <div className="small strong" style={{ marginBottom: 6 }}>Fuel level</div>
+        <div className="chips">
+          {FUEL_OPTIONS.map((f) => (
+            <button key={f.key} type="button" className={`chip ${fuel === f.key ? 'on' : ''}`} onClick={() => setFuel(f.key)}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="small strong" style={{ marginBottom: 6 }}>Accessories &amp; inspection checklist</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+          {CHECKLIST_ITEMS.map((item) => (
+            <label key={item.key} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+              <input type="checkbox" checked={Boolean(checklist[item.key])} onChange={() => toggleCheck(item.key)} />
+              <span>{item.label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <Field label="Handover notes (optional)">
+        <TextArea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="Existing scratches, extra items handed over, early/late handover reason…" />
+      </Field>
+      <p className="small muted">Add pickup condition photos above, before or after completing handover.</p>
       <ActionError a={a} onConfirm={() => send(true)} />
       <div className="form-actions">
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" busy={a.busy}>
-          Hand over
+          Complete Vehicle Handover
         </Button>
       </div>
     </form>

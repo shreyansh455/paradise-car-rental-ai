@@ -5,6 +5,7 @@ import { badRequest, conflict, notFound, AppError } from '../../lib/errors.ts';
 import { audit } from '../../lib/audit.ts';
 import { log } from '../../lib/logger.ts';
 import { formatRupees } from '../../lib/format.ts';
+import { emitRealtime } from '../../lib/realtime.ts';
 import { razorpay, verifyCheckoutSignature, type RazorpayPayment } from '../../integrations/razorpay.ts';
 import { lockBooking, requestRefund, transition, type Actor, type BookingRow } from '../bookings/service.ts';
 import { announceRefundRequest, notify } from '../notifications/service.ts';
@@ -96,7 +97,10 @@ export async function applyProviderPayment(remote: RazorpayPayment): Promise<str
       if (payment.status === 'CREATED') {
         await db.query(`UPDATE payments SET status = 'FAILED', provider_payment_id = COALESCE(provider_payment_id, $2), failure_reason = $3, method = $4, updated_at = now() WHERE id = $1`, [payment.id, remote.id, remote.error_description ?? 'Payment failed', remote.method]);
         await audit(db, { action: 'payment.failed', entityType: 'booking', entityId: booking.id, after: { paymentId: payment.id } });
-        followUps.push(() => notify(booking.user_id, { type: 'PAYMENT_FAILED', title: 'Payment did not go through', body: `No money was taken for ${booking.reference}. You can try again before the payment window closes.`, link: `/booking/${booking.id}` }));
+        followUps.push(async () => {
+          emitRealtime('payment:updated', { bookingId: booking.id, reference: booking.reference, status: 'FAILED' }, { userId: booking.user_id, rooms: ['staff:bookings', 'staff:admin'] });
+          await notify(booking.user_id, { type: 'PAYMENT_FAILED', title: 'Payment did not go through', body: `No money was taken for ${booking.reference}. You can try again before the payment window closes.`, link: `/booking/${booking.id}` });
+        });
       }
       return booking.status;
     }
@@ -120,7 +124,12 @@ async function confirmAfterPayment(db: Db, booking: BookingRow, amountPaise: num
     try {
       const confirmed = await transition(db, booking, 'CONFIRMED', null, 'Payment received.', { deposit_status: 'HELD' });
       await db.query('RELEASE SAVEPOINT confirm_booking');
-      followUps.push(() => notify(confirmed.user_id, { type: 'BOOKING_CONFIRMED', title: 'Booking confirmed', body: `${confirmed.reference} is confirmed. We received ${formatRupees(amountPaise)}.`, link: `/booking/${confirmed.id}` }));
+      followUps.push(async () => {
+        emitRealtime('payment:updated', { bookingId: confirmed.id, reference: confirmed.reference, status: 'CAPTURED' }, { userId: confirmed.user_id, rooms: ['staff:bookings', 'staff:admin'] });
+        emitRealtime('booking:updated', { bookingId: confirmed.id, reference: confirmed.reference, status: 'CONFIRMED', cityCode: confirmed.pickup_city, vehicleId: confirmed.vehicle_id, unitId: confirmed.unit_id }, { userId: confirmed.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+        emitRealtime('inventory:updated', { vehicleId: confirmed.vehicle_id, unitId: confirmed.unit_id, cityCode: confirmed.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
+        await notify(confirmed.user_id, { type: 'BOOKING_CONFIRMED', title: 'Booking confirmed', body: `${confirmed.reference} is confirmed. We received ${formatRupees(amountPaise)}.`, link: `/booking/${confirmed.id}` });
+      });
       return 'CONFIRMED';
     } catch (err) {
       await db.query('ROLLBACK TO SAVEPOINT confirm_booking');
@@ -157,12 +166,15 @@ export async function processRefunds(ids?: string[]): Promise<void> {
     if (r.provider === 'DEMO') {
       // Test payment: no money was taken, so the refund is settled at once.
       await pool.query(`UPDATE refunds SET provider_refund_id = $2, status = 'PROCESSED', updated_at = now() WHERE id = $1`, [r.id, `demo_rfnd_${r.id.slice(0, 8)}`]);
+      emitRealtime('refund:updated', { id: r.id, bookingId: r.booking_id, status: 'PROCESSED' }, { rooms: ['staff:refunds', 'staff:admin'] });
       continue;
     }
     if (!config.paymentsEnabled) continue;
     try {
       const refund = await razorpay.refund(r.provider_payment_id, r.amount_paise, { refund_id: r.id, reason: r.reason.slice(0, 200) });
-      await pool.query(`UPDATE refunds SET provider_refund_id = $2, status = $3, updated_at = now() WHERE id = $1`, [r.id, refund.id, refund.status === 'processed' ? 'PROCESSED' : 'PENDING']);
+      const nextStatus = refund.status === 'processed' ? 'PROCESSED' : 'PENDING';
+      await pool.query(`UPDATE refunds SET provider_refund_id = $2, status = $3, updated_at = now() WHERE id = $1`, [r.id, refund.id, nextStatus]);
+      emitRealtime('refund:updated', { id: r.id, bookingId: r.booking_id, status: nextStatus }, { rooms: ['staff:refunds', 'staff:admin'] });
     } catch (err) {
       await pool.query(`UPDATE refunds SET failure_reason = $2, updated_at = now() WHERE id = $1`, [r.id, (err as Error).message.slice(0, 200)]);
       log.error('refund request failed; will retry', { refundId: r.id });
@@ -188,10 +200,13 @@ export async function handleWebhook(eventId: string, body: { event: string; payl
     } else if (body.event === 'refund.processed' || body.event === 'refund.failed') {
       const r = body.payload.refund?.entity as { id: string; notes?: { refund_id?: string } } | undefined;
       if (r) {
-        await pool.query(
-          `UPDATE refunds SET status = $1, provider_refund_id = COALESCE(provider_refund_id, $2), updated_at = now() WHERE provider_refund_id = $2 OR id::text = $3`,
-          [body.event === 'refund.processed' ? 'PROCESSED' : 'FAILED', r.id, r.notes?.refund_id ?? ''],
+        const nextStatus = body.event === 'refund.processed' ? 'PROCESSED' : 'FAILED';
+        const updated = await one<{ id: string; booking_id: string }>(
+          pool,
+          `UPDATE refunds SET status = $1, provider_refund_id = COALESCE(provider_refund_id, $2), updated_at = now() WHERE provider_refund_id = $2 OR id::text = $3 RETURNING id, booking_id`,
+          [nextStatus, r.id, r.notes?.refund_id ?? ''],
         );
+        if (updated) emitRealtime('refund:updated', { id: updated.id, bookingId: updated.booking_id, status: nextStatus }, { rooms: ['staff:refunds', 'staff:admin'] });
       }
     }
     await pool.query('UPDATE webhook_events SET processed_at = now() WHERE id = $1', [eventId]);

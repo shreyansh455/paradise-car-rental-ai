@@ -7,12 +7,13 @@ import { Button } from '@/components/Button';
 import { toast } from '@/components/Feedback';
 import { Field } from '@/components/Input';
 import { Screen } from '@/components/Screen';
-import { Card, Chip, Divider, ListRow, SectionHeader } from '@/components/Surface';
+import { Card, Chip, Divider, ListRow, Pill, SectionHeader } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { authenticate, biometricAvailable } from '@/lib/biometric';
 import { registerForPush, unregisterPush, type PushStatus } from '@/lib/push';
 import { interact } from '@/lib/feedback';
 import { usePrefs } from '@/store/prefs';
+import { useOtaState } from '@/lib/updates';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useTheme } from '@/theme/ThemeProvider';
 import { space } from '@/theme/tokens';
@@ -20,6 +21,7 @@ import { space } from '@/theme/tokens';
 export default function Settings() {
   const c = useTheme();
   const { theme, setTheme, biometricLock, setBiometricLock, hapticsEnabled, setHapticsEnabled, reduceMotion, setReduceMotion } = usePrefs();
+  const ota = useOtaState();
   const systemReduce = useReducedMotion();
   const [canBio, setCanBio] = useState(false);
   const [push, setPush] = useState<PushStatus | null>(null);
@@ -152,6 +154,17 @@ export default function Settings() {
           title="Push notifications"
           subtitle={push === 'enabled' ? 'On: approvals, payments and reminders' : push === 'denied' ? 'Off in phone settings' : push === 'unavailable' ? 'Not available in this build. Updates still appear in your inbox.' : 'Checking…'}
           trailing={push === 'enabled' ? undefined : <Button label="Turn on" size="sm" fullWidth={false} variant="secondary" onPress={enablePush} disabled={push === 'unavailable'} />}
+        />
+      </Card>
+
+      <SectionHeader title="App updates" />
+      <Card padded={false}>
+        <ListRow
+          icon="cloud-download-outline"
+          title="Check for updates"
+          subtitle={ota.status === 'ready' ? 'Update downloaded — tap to restart and apply' : `Version ${ota.appVersion} · ${ota.channel}`}
+          trailing={ota.status === 'ready' ? <Pill label="Ready" tone="success" /> : undefined}
+          onPress={() => router.push('/updates' as never)}
         />
       </Card>
 

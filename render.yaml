@@ -83,3 +83,5 @@ services:
     envVars:
       - key: VITE_API_URL
         sync: false
+      - key: VITE_WS_URL
+        value: https://paradise-api-d9st.onrender.com

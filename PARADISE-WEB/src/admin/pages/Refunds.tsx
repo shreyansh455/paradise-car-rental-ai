@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { Check, IndianRupee, ReceiptText, Undo2, X } from 'lucide-react';
 import type { StaffRefundRequest, User } from '../../../../shared/api-types';
-import { get, post } from '../api';
-import { dateIst, errorText, navigate, rupees, useLoad } from '../lib';
+import { get, post, qs } from '../api';
+import { CITIES, dateIst, errorText, navigate, rupees, useLoad } from '../lib';
 import { Button, Card, Empty, ErrorBox, Field, Input, Pill, Segmented, Skeleton, TextArea, toast } from '../ui';
 
 /*
  * Refunds waiting for approval (D-037). Every refund (a cancellation, a deposit return, a payment error) waits here
  * until an admin approves it with an amount, or rejects it with a note for the customer. Staff can see the list;
- * only admins can decide.
+ * only admins can decide. Approval status is kept distinct from real gateway/payout status.
  */
+
+type RefundTab = 'PENDING' | 'APPROVED' | 'COMPLETED' | 'REJECTED' | 'DECIDED';
 
 const toPaise = (rupeesText: string) => Math.round(Number(rupeesText.replace(/[,\s₹]/g, '')) * 100);
 const toRupeesText = (paise: number) => (paise / 100).toFixed(paise % 100 ? 2 : 0);
@@ -91,14 +93,42 @@ function Decide({ r, onDone }: { r: StaffRefundRequest; onDone: () => void }) {
   );
 }
 
-function RequestCard({ r, canDecide, onDone }: { r: StaffRefundRequest; canDecide: boolean; onDone: () => void }) {
-  const tone = r.status === 'APPROVED' ? 'good' : r.status === 'REJECTED' ? 'bad' : 'warn';
+function RequestCard({ r, canDecide, canMarkProcessed, onDone }: { r: StaffRefundRequest; canDecide: boolean; canMarkProcessed: boolean; onDone: () => void }) {
+  const [marking, setMarking] = useState(false);
+  const isCompleted = r.status === 'APPROVED' && r.gatewayStatus === 'PROCESSED';
+  const tone = isCompleted ? 'good' : r.status === 'APPROVED' ? (r.gatewayStatus === 'FAILED' ? 'bad' : 'info') : r.status === 'REJECTED' ? 'bad' : 'warn';
+  const statusLabel =
+    r.status === 'PENDING'
+      ? 'Waiting'
+      : isCompleted
+        ? 'Completed'
+        : r.status === 'APPROVED'
+          ? r.gatewayStatus === 'FAILED'
+            ? 'Payout failed'
+            : 'Approved · Processing'
+          : 'Rejected';
+
+  async function markOfflinePaid() {
+    if (!r.pendingOfflineRefundId) return;
+    if (!window.confirm(`Confirm you returned ${rupees(r.approvedPaise ?? r.suggestedPaise)} to the customer at the counter?`)) return;
+    setMarking(true);
+    try {
+      await post(`/v1/staff/refunds/${r.pendingOfflineRefundId}/mark-processed`, {});
+      toast('Counter refund marked completed');
+      onDone();
+    } catch (err) {
+      toast(errorText(err), 'bad');
+    } finally {
+      setMarking(false);
+    }
+  }
+
   return (
     <Card className="refund-card">
       <div className="refund-head">
         <div className="grow">
           <div className="row gap-xs wrap">
-            <Pill tone={tone}>{r.status === 'PENDING' ? 'Waiting' : r.status === 'APPROVED' ? 'Approved' : 'Rejected'}</Pill>
+            <Pill tone={tone}>{statusLabel}</Pill>
             <Pill tone="muted">{r.purposeLabel}</Pill>
           </div>
           <button className="refund-ref text-left" onClick={() => navigate(`/bookings/${r.bookingId}`)}>
@@ -111,16 +141,23 @@ function RequestCard({ r, canDecide, onDone }: { r: StaffRefundRequest; canDecid
         <div className="refund-amounts num">
           <div className="muted small">Paid</div>
           <div className="strong">{rupees(r.paidPaise)}</div>
-          <div className="muted small">{r.status === 'APPROVED' ? 'Refunded' : 'Suggested'}</div>
+          <div className="muted small">{isCompleted ? 'Refunded' : r.status === 'APPROVED' ? 'Approved' : 'Suggested'}</div>
           <div className="strong refund-big">{rupees(r.status === 'APPROVED' ? r.approvedPaise : r.suggestedPaise)}</div>
         </div>
       </div>
       <p className="refund-reason">{r.reason}</p>
       {r.status !== 'PENDING' ? (
-        <p className="muted small">
-          {r.status === 'APPROVED' ? 'Approved' : 'Rejected'} by {r.decidedBy ?? 'Admin'} · {r.decidedAt ? dateIst(r.decidedAt, true) : ''}
-          {r.note ? ` · “${r.note}”` : ''}
-        </p>
+        <div className="row spread gap-xs wrap">
+          <p className="muted small">
+            {r.status === 'APPROVED' ? (isCompleted ? 'Completed' : 'Approved') : 'Rejected'} by {r.decidedBy ?? 'Admin'} · {r.decidedAt ? dateIst(r.decidedAt, true) : ''}
+            {r.note ? ` · “${r.note}”` : ''}
+          </p>
+          {canMarkProcessed && r.pendingOfflineRefundId ? (
+            <Button variant="ghost" busy={marking} onClick={() => void markOfflinePaid()}>
+              Mark counter refund paid
+            </Button>
+          ) : null}
+        </div>
       ) : canDecide ? (
         <Decide r={r} onDone={onDone} />
       ) : (
@@ -131,9 +168,15 @@ function RequestCard({ r, canDecide, onDone }: { r: StaffRefundRequest; canDecid
 }
 
 export function Refunds({ user }: { user: User }) {
-  const [tab, setTab] = useState<'PENDING' | 'DECIDED'>('PENDING');
-  const data = useLoad<{ items: StaffRefundRequest[] }>(`refunds-${tab}`, () => get(`/v1/staff/refund-requests?status=${tab}`));
+  const [tab, setTab] = useState<RefundTab>('PENDING');
+  const [city, setCity] = useState('');
+  const data = useLoad<{ items: StaffRefundRequest[] }>(
+    `refunds-${tab}-${city}`,
+    () => get(`/v1/staff/refund-requests${qs({ status: tab, city: city || undefined })}`),
+    { events: ['refund:requested', 'refund:approved', 'refund:rejected', 'refund:updated', 'booking:cancelled'], pollMs: 20_000 },
+  );
   const canDecide = user.role === 'ADMIN';
+  const canMarkProcessed = user.role === 'ADMIN' || user.permissions.includes('payments:refund');
   const items = data.data?.items;
   return (
     <div className="page">
@@ -141,27 +184,40 @@ export function Refunds({ user }: { user: User }) {
         <div>
           <p className="eyebrow">Money back</p>
           <h1>Refunds</h1>
-          <p className="muted">{canDecide ? 'No refund goes out until you approve it. You choose the amount.' : 'Refunds go out only after an admin approves them.'}</p>
+          <p className="muted">{canDecide ? 'No refund goes out until you approve it. Payouts show Completed only after verified processing.' : 'Refunds go out only after an admin approves them.'}</p>
         </div>
-        <Segmented
-          options={[
-            { key: 'PENDING', label: 'Waiting' },
-            { key: 'DECIDED', label: 'Decided' },
-          ]}
-          value={tab}
-          onChange={setTab}
-        />
+        <div className="row gap-xs wrap">
+          <select className="input" aria-label="Filter by branch" value={city} onChange={(e) => setCity(e.target.value)} style={{ width: 'auto' }}>
+            <option value="">All branches</option>
+            {CITIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <Segmented
+            options={[
+              { key: 'PENDING', label: 'Waiting' },
+              { key: 'APPROVED', label: 'Approved' },
+              { key: 'COMPLETED', label: 'Completed' },
+              { key: 'REJECTED', label: 'Rejected' },
+              { key: 'DECIDED', label: 'History' },
+            ]}
+            value={tab}
+            onChange={setTab}
+          />
+        </div>
       </div>
       {data.error && !items ? (
         <ErrorBox error={data.error} onRetry={data.reload} />
       ) : !items ? (
         <Skeleton h={260} />
       ) : items.length === 0 ? (
-        <Empty icon={tab === 'PENDING' ? <Undo2 size={28} /> : <ReceiptText size={28} />} title={tab === 'PENDING' ? 'No refunds waiting' : 'No decisions yet'} body={tab === 'PENDING' ? 'Cancellations, deposit returns and payment errors appear here for approval.' : undefined} />
+        <Empty icon={tab === 'PENDING' ? <Undo2 size={28} /> : <ReceiptText size={28} />} title={tab === 'PENDING' ? 'No refunds waiting' : 'No refunds here'} body={tab === 'PENDING' ? 'Cancellations, deposit returns and payment errors appear here for approval.' : undefined} />
       ) : (
         <div className="refund-list">
           {items.map((r) => (
-            <RequestCard key={r.id} r={r} canDecide={canDecide} onDone={data.reload} />
+            <RequestCard key={r.id} r={r} canDecide={canDecide} canMarkProcessed={canMarkProcessed} onDone={data.reload} />
           ))}
         </div>
       )}

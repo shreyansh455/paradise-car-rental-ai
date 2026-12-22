@@ -42,7 +42,7 @@ export default function TabsLayout() {
           <Tabs.Screen name="index" options={{ title: 'Home', sceneStyle: { backgroundColor: 'transparent' } }} />
           <Tabs.Screen name="explore" options={{ title: 'Explore' }} />
           <Tabs.Screen name="trips" options={{ title: 'Trips', tabBarBadge: needsAction || undefined }} />
-          <Tabs.Screen name="assistant" options={{ title: 'Assistant' }} />
+          <Tabs.Screen name="assistant" options={{ href: null }} />
           <Tabs.Screen name="profile" options={{ title: 'Profile', sceneStyle: { backgroundColor: 'transparent' } }} />
         </Tabs>
       </GlassTarget>

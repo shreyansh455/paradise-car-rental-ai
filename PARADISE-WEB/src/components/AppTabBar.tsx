@@ -1,5 +1,5 @@
 import React, { memo, useState } from 'react';
-import { Bot, CarFront, Home, LogIn, LogOut, Moon, ReceiptText, Shield, Sun, User as UserIcon, Download } from 'lucide-react';
+import { CarFront, Home, LogIn, LogOut, Moon, ReceiptText, Shield, Sun, User as UserIcon, Download } from 'lucide-react';
 import type { User } from '../types';
 import { BottomSheet, haptic } from '../shared/mobile';
 
@@ -25,7 +25,6 @@ function AppTabBar({ page, user, onNavigate, onLogout, theme, toggleTheme, insta
     { key: 'home', label: 'Home', icon: Home, page: 'home' },
     { key: 'listings', label: 'Cars', icon: CarFront, page: 'listings' },
     { key: 'dashboard', label: 'Trips', icon: ReceiptText, page: user ? 'dashboard' : 'login' },
-    { key: 'ask', label: 'Ask', icon: Bot, action: () => window.dispatchEvent(new Event('paradise:assistant')) },
     user
       ? { key: 'account', label: 'Account', icon: UserIcon, action: () => setAccount(true) }
       : { key: 'login', label: 'Sign in', icon: LogIn, page: 'login' },

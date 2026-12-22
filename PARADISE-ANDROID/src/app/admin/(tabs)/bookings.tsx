@@ -5,6 +5,7 @@ import { Linking, ScrollView, TextInput, View } from 'react-native';
 import { useStaffBookings } from '@/api/hooks';
 import { BookingCard, BookingCardSkeleton } from '@/components/BookingCard';
 import { Button } from '@/components/Button';
+import { ConnectionPill } from '@/components/ConnectionPill';
 import { EmptyState, ErrorState } from '@/components/Feedback';
 import { useTabBarSpace } from '@/components/FloatingTabBar';
 import { Screen } from '@/components/Screen';
@@ -20,7 +21,18 @@ const FILTERS = [
   { key: 'APPROVED', label: 'Awaiting payment' },
   { key: 'CONFIRMED', label: 'Confirmed' },
   { key: 'ON_RENT', label: 'On trip' },
+  { key: 'COMPLETED', label: 'Completed' },
+  { key: 'REJECTED', label: 'Rejected' },
+  { key: 'CANCELLED', label: 'Cancelled' },
+  { key: 'EXPIRED', label: 'Expired' },
   { key: undefined, label: 'All' },
+] as const;
+
+const CITIES = [
+  { key: undefined, label: 'All branches' },
+  { key: 'BHILAI', label: 'Bhilai' },
+  { key: 'DURG', label: 'Durg' },
+  { key: 'RAJNANDGAON', label: 'Rajnandgaon' },
 ] as const;
 
 export default function AdminBookings() {
@@ -28,17 +40,28 @@ export default function AdminBookings() {
   const tabSpace = useTabBarSpace();
   const { columns } = useLayout();
   const [status, setStatus] = useState<string | undefined>('IN_REVIEW');
+  const [city, setCity] = useState<string | undefined>(undefined);
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 350);
     return () => clearTimeout(t);
   }, [text]);
-  const list = useStaffBookings(status, q || undefined);
+  const list = useStaffBookings(status, q || undefined, city);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
 
   return (
-    <Screen backdrop="shared" title="Bookings" scroll={false} right={<Button label="Walk-in" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/staff/new')} />}>
+    <Screen
+      backdrop="shared"
+      title="Bookings"
+      scroll={false}
+      right={
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+          <ConnectionPill />
+          <Button label="Walk-in" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/staff/new')} />
+        </View>
+      }
+    >
       <View style={{ paddingHorizontal: space.lg, gap: space.md, paddingBottom: space.md }}>
         <TextInput
           value={text}
@@ -51,6 +74,11 @@ export default function AdminBookings() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
           {FILTERS.map((f) => (
             <Chip key={f.label} label={f.label} selected={status === f.key} onPress={() => setStatus(f.key)} />
+          ))}
+        </ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+          {CITIES.map((ct) => (
+            <Chip key={ct.label} label={ct.label} selected={city === ct.key} onPress={() => setCity(ct.key)} />
           ))}
         </ScrollView>
       </View>

@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Linking, View } from 'react-native';
 import { ApiError, errorMessage } from '@/api/client';
@@ -55,10 +55,6 @@ export default function Support() {
           ) : null}
         </Card>
       ) : null}
-
-      <Card padded={false}>
-        <ListRow icon="sparkles-outline" title="Ask the assistant" subtitle="Instant answers in English, Hindi or Hinglish" onPress={() => router.push('/assistant')} />
-      </Card>
 
       {signedIn ? (
         <>

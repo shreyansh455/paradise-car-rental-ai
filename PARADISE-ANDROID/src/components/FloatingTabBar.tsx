@@ -23,9 +23,12 @@ export const TAB_ICONS: TabIcons = {
   index: ['home', 'home-outline'],
   explore: ['car-sport', 'car-sport-outline'],
   trips: ['calendar', 'calendar-outline'],
-  assistant: ['chatbubbles', 'chatbubbles-outline'],
   profile: ['person-circle', 'person-circle-outline'],
 };
+
+function isHiddenTab(options: TabBarProps['descriptors'][string]['options'] | undefined): boolean {
+  return Boolean((options as { hidden?: boolean } | undefined)?.hidden);
+}
 
 export const TAB_BAR_HEIGHT = 66;
 
@@ -52,7 +55,7 @@ export function setTabBarHidden(barId: string, hidden: boolean) {
 export function TabBarBridge({ barId, ...props }: TabBarProps & { barId: string }) {
   // Publish only when something the bar shows changed (active tab, tabs, titles, badges). Publishing on every
   // navigator render re-rendered the floating bar during screen updates and caused visible stutter.
-  const signature = `${props.state.index}|${props.state.routes.map((r) => `${r.key}:${String(props.descriptors[r.key]?.options.title)}:${String(props.descriptors[r.key]?.options.tabBarBadge ?? '')}`).join(',')}`;
+  const signature = `${props.state.index}|${props.state.routes.map((r) => `${r.key}:${String(props.descriptors[r.key]?.options.title)}:${String(props.descriptors[r.key]?.options.tabBarBadge ?? '')}:${isHiddenTab(props.descriptors[r.key]?.options)}`).join(',')}`;
   useLayoutEffect(() => {
     useTabBarState.setState((s) => ({ bars: { ...s.bars, [barId]: props } }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `props` is intentionally captured only when the signature changes
@@ -149,12 +152,15 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
   // Big screens: keep the bar a thumb-friendly pill in the middle instead of stretching edge to edge.
   const side = screenW >= 600 ? Math.max(space.lg, (screenW - 560) / 2) : space.lg;
   const [barWidth, setBarWidth] = useState(0);
-  const count = props?.state.routes.length ?? 5;
+  const visibleRoutes = props ? props.state.routes.filter((r) => !isHiddenTab(props.descriptors[r.key]?.options)) : [];
+  const count = visibleRoutes.length || 4;
   const tabW = barWidth / Math.max(count, 1);
   const left = useSharedValue(-1);
   const right = useSharedValue(-1);
   const hide = useSharedValue(0);
-  const index = props?.state.index ?? 0;
+  const activeKey = props?.state.routes[props.state.index]?.key;
+  const activeVisibleIndex = activeKey ? visibleRoutes.findIndex((r) => r.key === activeKey) : -1;
+  const index = activeVisibleIndex >= 0 ? activeVisibleIndex : 0;
 
   useEffect(() => {
     if (!tabW) return;
@@ -186,7 +192,7 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
   }));
 
   if (!props) return null;
-  const { state, descriptors, emitter, navigateToTab } = props;
+  const { descriptors, emitter, navigateToTab } = props;
 
   return (
     <Animated.View pointerEvents={away ? 'none' : 'box-none'} style={[styles.wrap, { left: side, right: side, bottom: Math.max(insets.bottom, space.sm) + space.xs }, slide]}>
@@ -220,9 +226,9 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
                 </View>
               </Animated.View>
             ) : null}
-            {state.routes.map((route, i) => {
+            {visibleRoutes.map((route) => {
               const { options } = descriptors[route.key]!;
-              const focused = state.index === i;
+              const focused = route.key === activeKey;
               const label = typeof options.title === 'string' ? options.title : route.name;
               return (
                 <TabItem

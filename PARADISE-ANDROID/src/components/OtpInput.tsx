@@ -39,12 +39,13 @@ const H = 60;
 const R = radius.md; // 14, the same corner as the original
 const sp = (stiffness: number, damping: number, reduce: boolean) => ({ stiffness, damping: reduce ? 2 * Math.sqrt(stiffness) : damping, mass: 1 });
 
-function Box({ i, digit, active, bw, m, g, err, reduce }: { i: number; digit: string; active: boolean; bw: number; m: SharedValue<number>; g: SharedValue<number>; err: SharedValue<number>; reduce: boolean }) {
+function Box({ i, digit, active, bw, m, g, err, reduce, staff }: { i: number; digit: string; active: boolean; bw: number; m: SharedValue<number>; g: SharedValue<number>; err: SharedValue<number>; reduce: boolean; staff: boolean }) {
   const c = useTheme();
-  const y = useSharedValue(0);
+  const y = useSharedValue(staff && !reduce ? 10 : 0);
   const o = useSharedValue(digit ? 1 : 0);
   const a = useSharedValue(active ? 1 : 0);
   const caret = useSharedValue(0);
+  const enterOp = useSharedValue(staff && !reduce ? 0 : 1);
   // The last digit stays on screen while it fades out (updated during render, not in an effect).
   const [shown, setShown] = useState(digit);
   const [prev, setPrev] = useState(digit);
@@ -52,6 +53,12 @@ function Box({ i, digit, active, bw, m, g, err, reduce }: { i: number; digit: st
     setPrev(digit);
     if (digit) setShown(digit);
   }
+
+  useEffect(() => {
+    if (!staff || reduce) return;
+    enterOp.set(withDelay(i * 42, withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) })));
+    y.set(withDelay(i * 42, withSpring(0, sp(380, 24, reduce))));
+  }, [staff, reduce, i, enterOp, y]);
 
   // A new digit drops in from 14 px above with a bounce; a removed one fades out.
   useEffect(() => {
@@ -80,18 +87,20 @@ function Box({ i, digit, active, bw, m, g, err, reduce }: { i: number; digit: st
     const mm = Math.min(Math.max(m.value, 0), 1);
     const gap = GAP * (1 - mm);
     const total = bw * N + gap * (N - 1);
-    return { transform: [{ translateX: i * (bw + gap) - (total - (bw * N + GAP * (N - 1))) / 2 }] };
+    return { opacity: enterOp.value, transform: [{ translateX: i * (bw + gap) - (total - (bw * N + GAP * (N - 1))) / 2 }] };
   });
   // The fill stretches right to cover the closing gap; inner corners square off as the boxes join.
+  const activeBg = staff ? 'rgba(217,188,134,0.16)' : c.accentSoft;
+  const activeEdge = staff ? '#F3DDAE' : c.accent;
   const fill = useAnimatedStyle(() => {
     const mm = Math.min(Math.max(m.value, 0), 1);
     const r = R * (1 - mm);
     const gg = Math.min(Math.max(g.value, 0), 1);
     const aa = Math.min(Math.max(a.value, 0), 1);
-    const base = interpolateColor(aa, [0, 1], [c.surface, c.accentSoft]);
+    const base = interpolateColor(aa, [0, 1], [c.surface, activeBg]);
     const green = interpolateColor(gg, [0, 1], [base, c.success]);
     const bg = interpolateColor(err.value, [0, 1], [green, c.dangerSoft]);
-    const edge = interpolateColor(err.value, [0, 1], [interpolateColor(aa * (1 - gg), [0, 1], [c.border, c.accent]), c.danger]);
+    const edge = interpolateColor(err.value, [0, 1], [interpolateColor(aa * (1 - gg), [0, 1], [c.border, activeEdge]), c.danger]);
     return {
       backgroundColor: bg,
       // Joined boxes become one pill: their edges melt into the fill so no seams show between them.
@@ -114,14 +123,35 @@ function Box({ i, digit, active, bw, m, g, err, reduce }: { i: number; digit: st
     <Animated.View style={[styles.box, { width: bw }, box]}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.fill, fill]} />
       <Animated.Text style={[styles.digit, { color: c.text }, digitStyle]}>{shown}</Animated.Text>
-      <Animated.View style={[styles.caret, { backgroundColor: c.text }, caretStyle]} />
+      <Animated.View style={[styles.caret, { backgroundColor: staff ? '#F3DDAE' : c.text }, caretStyle]} />
     </Animated.View>
   );
 }
 
-export function OtpInput({ value, onChange, error, status, autoFocus = true }: { value: string; onChange: (v: string) => void; error?: boolean; status?: OtpStatus; autoFocus?: boolean }) {
+export function OtpInput({
+  value,
+  onChange,
+  error,
+  status,
+  autoFocus = true,
+  variant = 'default',
+  successLabel = 'Verified',
+  shakeKey = 0,
+  disabled = false,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  error?: boolean;
+  status?: OtpStatus;
+  autoFocus?: boolean;
+  variant?: 'default' | 'staff';
+  successLabel?: string;
+  shakeKey?: number;
+  disabled?: boolean;
+}) {
   const c = useTheme();
   const reduce = useReduceMotion();
+  const staff = variant === 'staff';
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [w, setW] = useState(0);
   const m = useSharedValue(0);
@@ -132,6 +162,11 @@ export function OtpInput({ value, onChange, error, status, autoFocus = true }: {
   const ring = useSharedValue(0);
   const sheen = useSharedValue(0);
   const st: OtpStatus = status ?? (error ? 'error' : 'idle');
+  // Trigger a fresh shake whenever shakeKey increments (handles consecutive wrong codes).
+  useEffect(() => {
+    if (!shakeKey || reduce) return;
+    shake.set(withSpring(0, { stiffness: 520, damping: 12, mass: 1, velocity: 700 }));
+  }, [shakeKey, reduce, shake]);
   // The double pulse lands with the green, once per verification.
   useEffect(() => {
     if (st !== 'verified') return;
@@ -156,13 +191,13 @@ export function OtpInput({ value, onChange, error, status, autoFocus = true }: {
       m.set(withSpring(0, sp(260, 24, reduce)));
       g.set(withSpring(0, sp(220, 28, reduce)));
       err.set(withSequence(withTiming(1, { duration: 120 }), withDelay(900, withTiming(0, { duration: 400 }))));
-      // A quick sideways shake: a velocity kick on a stiff spring.
-      if (!reduce) shake.set(withSpring(0, { stiffness: 520, damping: 12, mass: 1, velocity: 700 }));
+      // A quick sideways shake: a velocity kick on a stiff spring (when shakeKey is not driving it).
+      if (!reduce && !shakeKey) shake.set(withSpring(0, { stiffness: 520, damping: 12, mass: 1, velocity: 700 }));
     } else {
       m.set(withSpring(0, sp(260, 24, reduce)));
       g.set(withSpring(0, sp(220, 28, reduce)));
     }
-  }, [st, m, g, err, shake, reduce, tick, ring, sheen]);
+  }, [st, m, g, err, shake, shakeKey, reduce, tick, ring, sheen]);
 
   const bw = w ? Math.min(52, (w - GAP * (N - 1)) / N) : 0;
   const row = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }));
@@ -181,15 +216,15 @@ export function OtpInput({ value, onChange, error, status, autoFocus = true }: {
         {bw ? (
           <View style={{ width: bw * N + GAP * (N - 1), height: H, alignSelf: 'center' }}>
             {Array.from({ length: N }, (_, i) => (
-              <Box key={i} i={i} digit={value[i] ?? ''} active={st !== 'checking' && st !== 'verified' && i === activeIndex} bw={bw} m={m} g={g} err={err} reduce={reduce} />
+              <Box key={i} i={i} digit={value[i] ?? ''} active={!disabled && st !== 'checking' && st !== 'verified' && i === activeIndex} bw={bw} m={m} g={g} err={err} reduce={reduce} staff={staff} />
             ))}
-            {/* One green ring ripples out from the pill as it turns green. */}
-            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: R, borderWidth: 2, borderColor: c.success }, ringStyle]} />
+            {/* One emerald/champagne ring ripples out from the pill as it turns green. */}
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: R, borderWidth: 2, borderColor: staff ? '#F3DDAE' : c.success }, ringStyle]} />
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.ok, ok]}>
               <Animated.View style={[styles.disc, discStyle]}>
                 <DrawnCheck size={24} progress={tick} color={c.success} strokeWidth={2.8} />
               </Animated.View>
-              <Animated.Text style={styles.okText}>Verified</Animated.Text>
+              <Animated.Text style={styles.okText}>{successLabel}</Animated.Text>
             </Animated.View>
             {/* A soft sheen crosses the green pill once (clipped to it). */}
             <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: R, overflow: 'hidden' }]}>
@@ -209,7 +244,7 @@ export function OtpInput({ value, onChange, error, status, autoFocus = true }: {
         autoComplete="sms-otp"
         maxLength={N}
         autoFocus={autoFocus}
-        editable={st !== 'checking' && st !== 'verified'}
+        editable={!disabled && st !== 'checking' && st !== 'verified'}
         accessibilityLabel={st === 'verified' ? 'Code verified' : '6-digit verification code'}
         style={styles.hidden}
         caretHidden

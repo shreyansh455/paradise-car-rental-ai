@@ -1,15 +1,15 @@
 # Current status
 
-> **Updated:** 20 Dec 2026, 19:10 IST. **Smart Coupon & Discount Management (COUPON-01..05)** complete and verified (T-94; uncommitted on `main`): migration `019_coupons.sql`, single-source-of-truth coupon engine (eligibility, caps, advisory-lock reservations, immutable booking snapshots, discounted refund basis, analytics), Web & Android Admin (`Marketing → Coupons & Discounts`) and checkout Apply/Remove UI, and Paradise Intelligence Hinglish voice/text coupon control. Earlier: **Paradise Assistant Data Side (AIDATA-01..04)** (T-93), **Self-Learning Engine** (T-92), **Intelligence 2.0 & Hinglish Memory** (T-91). Earlier online test version (DEPLOY-01, 23 Nov 2026): website/admin https://paradise-web-wy5u.onrender.com, API https://paradise-api-d9st.onrender.com, Supabase DB (D-040).
+> **Updated:** 22 Dec 2026, 20:00 IST. **Automatic OTA App Updates (T-97, `OTA-01..04`)**, **Document Viewer & Flexible Handover (T-96)**, and **Cross-Platform Real-Time Sync Fix (BUG-073, T-95)** implemented and verified locally (uncommitted on `main`). `expo-updates@58.0.24` + `eas.json` + safe background updater + Super Admin App Updates screen + `021_app_updates.sql` ready; live OTA delivery waits on `npx eas-cli login && npx eas-cli init` + one bootstrap APK rebuild. Live hosted Render API (`https://paradise-api-d9st.onrender.com` on Supabase) currently runs commit `733b7ff` (`001`–`019`).
 
 ## Right now
 
 | | |
 |---|---|
-| **Active project** | **BACKEND + WEB + ANDROID + AI:** Smart Coupon & Discount Management (`COUPON-01`..`05`) on top of Paradise Intelligence 2.0 + Self-Learning + Data Side |
-| **Last modification** | Migration `019_coupons.sql`, `modules/coupons/`, booking/quote/assistant/STT integration, Web `Coupons.tsx` & `Booking.tsx`, Android `coupons.tsx` & `book/[vehicleId].tsx`, `test/coupons.test.ts`, BUG-072 fix (uncommitted) |
-| **Tests** | T-94: backend typecheck ✅, migration `019` applied ✅, **50/50** backend tests across 8 suites (`coupons.test.ts` **4/4**) ✅, `npm run eval` official **20/20 (100.0%)** & dry-run **296/296 (100.0%)** ✅, web `vite build` ✅, Android `tsc` ✅, `expo lint` ✅, Jest **32/32** ✅ |
-| **Next task** | Run quick browser/device checks on `/admin/#/coupons` and checkout coupon UI, review the 20-case synthetic eval sample, optionally rebuild Android APK, and approve committing uncommitted changes on `main`. |
+| **Active project** | **BACKEND + WEB + ANDROID:** Document Viewer + Flexible Handover (`T-96`) & Cross-Platform Sync (`BUG-073`, `T-95`) |
+| **Last modification** | `020_handover_details.sql`, `staff/routes.ts`, `shared/api-types.ts`, Web `DocumentViewer.tsx` & `Bookings.tsx`, Android `DocumentLightbox.tsx` & `staff/booking/[id].tsx`, `test/handover-documents.test.ts` (uncommitted) |
+| **Tests** | T-96: backend `typecheck` ✅, `handover-documents.test.ts` **2/2** ✅, `bookings.test.ts` **18/18** ✅, `realtime-sync.test.ts` **2/2** ✅, web `vite build` ✅ (`6.18s`); earlier T-95: `coupons.test.ts` **4/4**, `payments.test.ts` **17/17**, `demo-payments.test.ts` **3/3** |
+| **Next task** | Approve commit & push to `origin/main` so Render deploys Socket.IO + migration `020` + new document/handover endpoints, and optionally rebuild the Android APK so the phone gets the new lightbox and handover sheet. |
 | **Waiting on the owner** | Anthropic API key (`ANTHROPIC_API_KEY`) · two-step set-up · SEC-06 decisions · Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
 
 **Earlier status (21 Nov):** the secure admin system, fleet finance, the web admin panel and the admin assistant (D-023); walk-in booking ADMIN-09 (T-38). The Super Admin `owner@paradise.local` has a simple development password (told to the owner directly) that **must be replaced before launch**.

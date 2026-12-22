@@ -1,6 +1,7 @@
 import { pool, query } from '../../db/pool.ts';
 import { log } from '../../lib/logger.ts';
 import { formatRupees } from '../../lib/format.ts';
+import { emitRealtime } from '../../lib/realtime.ts';
 import { sendPush } from '../../integrations/fcm.ts';
 import type { StaffPermission } from '../../../../shared/api-types.ts';
 
@@ -18,7 +19,8 @@ export interface NotificationInput {
  */
 export async function notify(userId: string, n: NotificationInput): Promise<void> {
   try {
-    await pool.query(`INSERT INTO notifications (user_id, type, title, body, link) VALUES ($1, $2, $3, $4, $5)`, [userId, n.type, n.title, n.body, n.link ?? null]);
+    const ins = await pool.query<{ id: string }>(`INSERT INTO notifications (user_id, type, title, body, link) VALUES ($1, $2, $3, $4, $5) RETURNING id`, [userId, n.type, n.title, n.body, n.link ?? null]);
+    emitRealtime('notification:created', { id: ins.rows[0]?.id, type: n.type }, { userId });
     const devices = await query<{ push_token: string }>(pool, 'SELECT push_token FROM devices WHERE user_id = $1', [userId]);
     await Promise.all(
       devices.map(async (d) => {
@@ -31,7 +33,6 @@ export async function notify(userId: string, n: NotificationInput): Promise<void
   }
 }
 
-/** Notifies every active staff member who holds the permission (and all admins). */
 /** Admins only (the owner and Super Admins), e.g. refunds waiting for approval (D-037). */
 export async function notifyAdmins(n: NotificationInput): Promise<void> {
   const admins = await query<{ id: string }>(pool, `SELECT id FROM users WHERE status = 'ACTIVE' AND role = 'ADMIN'`);
@@ -40,6 +41,11 @@ export async function notifyAdmins(n: NotificationInput): Promise<void> {
 
 /** Tells every admin that a refund is waiting for approval (D-037). Call after the booking change is committed. */
 export async function announceRefundRequest(booking: { id: string; reference: string }, suggestedPaise: number, what: string): Promise<void> {
+  emitRealtime(
+    'refund:requested',
+    { bookingId: booking.id, reference: booking.reference, status: 'PENDING' },
+    { rooms: ['staff:refunds', 'staff:admin'] },
+  );
   await notifyAdmins({
     type: 'REFUND_APPROVAL_NEEDED',
     title: 'Refund waiting for your approval',

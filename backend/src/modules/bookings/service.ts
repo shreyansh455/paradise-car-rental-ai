@@ -49,6 +49,9 @@ export interface BookingRow {
   driven_by: string | null;
   handed_over_at: Date | null;
   handed_over_by: string | null;
+  fuel_level_out?: 'EMPTY' | 'QUARTER' | 'HALF' | 'THREE_QUARTER' | 'FULL' | null;
+  handover_checklist?: Record<string, boolean> | null;
+  handover_notes?: string | null;
   returned_at: Date | null;
   returned_by: string | null;
   created_at: Date;
@@ -285,6 +288,12 @@ export type RefundPurpose = 'DEPOSIT' | 'CANCELLATION' | 'ADJUSTMENT';
  * only when an admin approves the request (staff routes: /refund-requests/:id/approve), which calls queueRefund.
  */
 export async function requestRefund(db: Db, bookingId: string, suggestedPaise: number, reason: string, actor: Actor, purpose: RefundPurpose): Promise<{ id: string; suggestedPaise: number } | null> {
+  const existing = await one<{ id: string; suggested_paise: number }>(
+    db,
+    `SELECT id, suggested_paise FROM refund_requests WHERE booking_id = $1 AND purpose = $2 AND status = 'PENDING' ORDER BY created_at DESC LIMIT 1`,
+    [bookingId, purpose],
+  );
+  if (existing) return { id: existing.id, suggestedPaise: existing.suggested_paise };
   const refundable = await netPaid(db, bookingId);
   if (refundable <= 0) return null;
   const suggested = Math.max(0, Math.min(Math.round(suggestedPaise), refundable));

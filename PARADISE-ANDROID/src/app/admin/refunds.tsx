@@ -1,16 +1,17 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { errorMessage } from '@/api/client';
-import { useRefundDecision, useRefundRequests } from '@/api/hooks';
+import { type RefundListStatus, useMarkRefundProcessed, useRefundDecision, useRefundRequests } from '@/api/hooks';
 import { useSession } from '@/auth/session';
 import { Button } from '@/components/Button';
+import { ConnectionPill } from '@/components/ConnectionPill';
 import { EmptyState, ErrorState, Skeleton, toast } from '@/components/Feedback';
 import { Field } from '@/components/Input';
 import { Screen } from '@/components/Screen';
 import { SegmentedControl } from '@/components/SegmentedControl';
-import { Card, KeyValue, Pill } from '@/components/Surface';
+import { Card, Chip, KeyValue, Pill } from '@/components/Surface';
 import { Text } from '@/components/Text';
 import { dateTime, rupees } from '@/lib/format';
 import { haptic } from '@/lib/haptics';
@@ -111,13 +112,45 @@ function Decide({ r }: { r: StaffRefundRequest }) {
   );
 }
 
-function RequestCard({ r, i, canDecide }: { r: StaffRefundRequest; i: number; canDecide: boolean }) {
+function RequestCard({ r, i, canDecide, canMarkProcessed }: { r: StaffRefundRequest; i: number; canDecide: boolean; canMarkProcessed: boolean }) {
   const c = useTheme();
+  const mark = useMarkRefundProcessed();
+  const isCompleted = r.status === 'APPROVED' && r.gatewayStatus === 'PROCESSED';
+  const pillLabel =
+    r.status === 'PENDING'
+      ? 'Waiting'
+      : isCompleted
+        ? 'Completed'
+        : r.status === 'APPROVED'
+          ? r.gatewayStatus === 'FAILED'
+            ? 'Payout failed'
+            : 'Approved · Processing'
+          : 'Rejected';
+  const pillTone = isCompleted ? 'success' : r.status === 'APPROVED' ? (r.gatewayStatus === 'FAILED' ? 'danger' : 'accent') : r.status === 'REJECTED' ? 'danger' : 'warning';
+
+  const confirmMarkPaid = () => {
+    if (!r.pendingOfflineRefundId) return;
+    Alert.alert('Mark counter refund paid?', `Confirm ${rupees(r.approvedPaise ?? r.suggestedPaise)} was returned to the customer.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Confirm paid',
+        onPress: () =>
+          mark.mutate(r.pendingOfflineRefundId!, {
+            onSuccess: () => {
+              haptic.success();
+              toast('Counter refund marked completed', 'success');
+            },
+            onError: (err) => toast(errorMessage(err), 'error'),
+          }),
+      },
+    ]);
+  };
+
   return (
     <Animated.View entering={enter(i)}>
       <Card style={{ gap: space.sm, borderColor: r.status === 'PENDING' ? c.warning : c.border }}>
         <View style={{ flexDirection: 'row', gap: space.xs, flexWrap: 'wrap' }}>
-          <Pill label={r.status === 'PENDING' ? 'Waiting' : r.status === 'APPROVED' ? 'Approved' : 'Rejected'} tone={r.status === 'PENDING' ? 'warning' : r.status === 'APPROVED' ? 'success' : 'danger'} />
+          <Pill label={pillLabel} tone={pillTone} />
           <Pill label={r.purposeLabel} />
         </View>
         <Text variant="heading" onPress={() => router.push({ pathname: '/staff/booking/[id]', params: { id: r.bookingId } })}>
@@ -130,13 +163,18 @@ function RequestCard({ r, i, canDecide }: { r: StaffRefundRequest; i: number; ca
           <Text variant="small">{r.reason}</Text>
         </View>
         <KeyValue label="Paid" value={rupees(r.paidPaise)} />
-        <KeyValue label={r.status === 'APPROVED' ? 'Refunded' : 'Suggested'} value={rupees(r.status === 'APPROVED' ? (r.approvedPaise ?? 0) : r.suggestedPaise)} strong tone="accent" />
+        <KeyValue label={isCompleted ? 'Refunded' : r.status === 'APPROVED' ? 'Approved' : 'Suggested'} value={rupees(r.status === 'APPROVED' ? (r.approvedPaise ?? 0) : r.suggestedPaise)} strong tone="accent" />
         {r.status !== 'PENDING' ? (
-          <Text variant="caption" tone="tertiary">
-            {r.status === 'APPROVED' ? 'Approved' : 'Rejected'} by {r.decidedBy ?? 'Admin'}
-            {r.decidedAt ? ` · ${dateTime(r.decidedAt)}` : ''}
-            {r.note ? ` · “${r.note}”` : ''}
-          </Text>
+          <View style={{ gap: space.sm }}>
+            <Text variant="caption" tone="tertiary">
+              {r.status === 'APPROVED' ? (isCompleted ? 'Completed' : 'Approved') : 'Rejected'} by {r.decidedBy ?? 'Admin'}
+              {r.decidedAt ? ` · ${dateTime(r.decidedAt)}` : ''}
+              {r.note ? ` · “${r.note}”` : ''}
+            </Text>
+            {canMarkProcessed && r.pendingOfflineRefundId ? (
+              <Button label="Mark counter refund paid" variant="secondary" icon="checkmark-done" loading={mark.isPending} onPress={confirmMarkPaid} />
+            ) : null}
+          </View>
         ) : canDecide ? (
           <Decide r={r} />
         ) : (
@@ -149,30 +187,56 @@ function RequestCard({ r, i, canDecide }: { r: StaffRefundRequest; i: number; ca
   );
 }
 
+const TABS: { key: RefundListStatus; label: string }[] = [
+  { key: 'PENDING', label: 'Waiting' },
+  { key: 'APPROVED', label: 'Approved' },
+  { key: 'COMPLETED', label: 'Completed' },
+  { key: 'REJECTED', label: 'Rejected' },
+  { key: 'DECIDED', label: 'History' },
+];
+
+const CITIES = [
+  { key: undefined, label: 'All branches' },
+  { key: 'BHILAI', label: 'Bhilai' },
+  { key: 'DURG', label: 'Durg' },
+  { key: 'RAJNANDGAON', label: 'Rajnandgaon' },
+] as const;
+
 export default function AdminRefunds() {
-  const role = useSession((s) => s.user?.role);
-  const [tab, setTab] = useState<'PENDING' | 'DECIDED'>('PENDING');
-  const q = useRefundRequests(tab);
+  const user = useSession((s) => s.user);
+  const [tab, setTab] = useState<RefundListStatus>('PENDING');
+  const [city, setCity] = useState<string | undefined>(undefined);
+  const q = useRefundRequests(tab, true, city);
   const items = q.data?.items;
-  const canDecide = role === 'ADMIN';
+  const canDecide = user?.role === 'ADMIN';
+  const canMarkProcessed = Boolean(user && (user.role === 'ADMIN' || user.permissions.includes('payments:refund')));
   return (
-    <Screen back title="Refunds" subtitle={canDecide ? 'No refund goes out until you approve it' : 'An admin approves every refund'} refreshing={q.isRefetching} onRefresh={() => void q.refetch()}>
-      <SegmentedControl
-        options={[
-          { key: 'PENDING', label: 'Waiting' },
-          { key: 'DECIDED', label: 'Decided' },
-        ]}
-        value={tab}
-        onChange={setTab}
-      />
+    <Screen
+      back
+      title="Refunds"
+      subtitle={canDecide ? 'Completed shows only after verified payout processing' : 'An admin approves every refund'}
+      right={<ConnectionPill />}
+      refreshing={q.isRefetching}
+      onRefresh={() => void q.refetch()}
+    >
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+        {TABS.map((t) => (
+          <Chip key={t.key} label={t.label} selected={tab === t.key} onPress={() => setTab(t.key)} />
+        ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+        {CITIES.map((ct) => (
+          <Chip key={ct.label} label={ct.label} selected={city === ct.key} onPress={() => setCity(ct.key)} />
+        ))}
+      </ScrollView>
       {q.isLoading ? (
         <Skeleton height={260} rounded={radius.xl} />
       ) : q.error && !items ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
       ) : !items?.length ? (
-        <EmptyState icon="return-down-back-outline" title={tab === 'PENDING' ? 'No refunds waiting' : 'No decisions yet'} body={tab === 'PENDING' ? 'Cancellations, deposit returns and payment errors appear here for approval.' : undefined} />
+        <EmptyState icon="return-down-back-outline" title={tab === 'PENDING' ? 'No refunds waiting' : 'No refunds here'} body={tab === 'PENDING' ? 'Cancellations, deposit returns and payment errors appear here for approval.' : undefined} />
       ) : (
-        items.map((r, i) => <RequestCard key={r.id} r={r} i={i} canDecide={canDecide} />)
+        items.map((r, i) => <RequestCard key={r.id} r={r} i={i} canDecide={Boolean(canDecide)} canMarkProcessed={canMarkProcessed} />)
       )}
     </Screen>
   );

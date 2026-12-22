@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { BookingStatus, ExpenseCategory, FleetUnitState, ServiceType } from '../../../shared/api-types';
+import type { BookingStatus, ExpenseCategory, FleetUnitState, RealtimeEvent, ServiceType } from '../../../shared/api-types';
 import { flushSync } from 'react-dom';
 import { ApiError, onSession } from './api';
+import { subscribeRealtime, useRealtimeStatus } from './realtime';
 
 // ---------------------------------------------------------------- formatting (display only; all maths is on the server)
 
@@ -178,11 +179,21 @@ export async function warmLoad<T>(key: string, fetcher: () => Promise<T>): Promi
   }
 }
 
+export interface LoadOptions {
+  /** Real-time Socket.IO events that trigger an automatic quiet refetch. */
+  events?: readonly RealtimeEvent[];
+  /** Fallback polling interval (ms) while Socket.IO is offline or reconnecting. */
+  pollMs?: number;
+  /** Automatically refetch when the browser tab becomes visible again (default true). */
+  refetchOnFocus?: boolean;
+}
+
 /** Fetches when `key` changes; shows the last data for that key (or the previous data) while reloading, so screens do not flash. */
-export function useLoad<T>(key: string | null, fetcher: () => Promise<T>): Loaded<T> {
+export function useLoad<T>(key: string | null, fetcher: () => Promise<T>, opts?: LoadOptions): Loaded<T> {
   const [data, setDataState] = useState<T | undefined>(() => (key ? (loadCache.get(key) as T | undefined) : undefined));
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(Boolean(key));
+  const rtStatus = useRealtimeStatus();
   const setData = useCallback(
     (d: T) => {
       if (key) loadCache.set(key, d);
@@ -193,6 +204,7 @@ export function useLoad<T>(key: string | null, fetcher: () => Promise<T>): Loade
   const [tick, setTick] = useState(0);
   const fetchRef = useRef(fetcher);
   fetchRef.current = fetcher;
+  const reload = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => {
     if (!key) return;
     let live = true;
@@ -212,7 +224,38 @@ export function useLoad<T>(key: string | null, fetcher: () => Promise<T>): Loade
       live = false;
     };
   }, [key, tick]);
-  const reload = useCallback(() => setTick((t) => t + 1), []);
+
+  const eventsKey = opts?.events?.join(',') ?? '';
+  const refetchOnFocus = opts?.refetchOnFocus !== false;
+  useEffect(() => {
+    if (!key || (!eventsKey && !refetchOnFocus)) return;
+    const wanted = new Set(eventsKey ? eventsKey.split(',') : []);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (document.visibilityState === 'hidden') return;
+      clearTimeout(timer);
+      timer = setTimeout(() => setTick((t) => t + 1), 150);
+    };
+    const off = subscribeRealtime((ev) => {
+      if (ev === '__sync' && refetchOnFocus) schedule();
+      else if (wanted.has(ev)) schedule();
+    });
+    return () => {
+      clearTimeout(timer);
+      off();
+    };
+  }, [key, eventsKey, refetchOnFocus]);
+
+  useEffect(() => {
+    if (!key || !opts?.pollMs) return;
+    // Fast fallback polling when disconnected; gentle safety-net poll when Socket.IO is connected.
+    const interval = rtStatus === 'connected' ? Math.max(60_000, opts.pollMs * 3) : opts.pollMs;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') setTick((t) => t + 1);
+    }, interval);
+    return () => window.clearInterval(id);
+  }, [key, opts?.pollMs, rtStatus]);
+
   return { data, error, loading, reload, setData };
 }
 

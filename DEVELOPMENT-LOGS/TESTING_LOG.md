@@ -1582,3 +1582,38 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
 - **Web build:** `npm --prefix PARADISE-WEB run build` → ✅ exit 0 (`built in 8.62s`, `Coupons` & `Booking` chunks emitted).
 - **Android checks:** `tsc --noEmit` → ✅ exit 0 · `npx expo lint` → ✅ exit 0 · `TZ=America/Los_Angeles npx jest` → ✅ **6 suites / 32 tests pass**.
 - **Not tested:** interactive browser E2E of `/admin/#/coupons` and checkout coupon UI, live Razorpay webhook capture/refund with a coupon, fresh Android APK build/on-device check, live `ANTHROPIC_API_KEY`, full backend suite outside these 8 files.
+
+
+## T-95 · Cross-Platform Real-Time Sync & Unified Dashboards (SYNC-01..04) · 22 Dec 2026, 19:20 IST
+- **Phase 1 diagnosis:** Queried both databases directly: local `paradise_dev` (`45` bookings, latest `2026-11-23`; `3` refunds, latest `2026-11-23`) vs Supabase `zrhgiodmzyteqvfwmtii` (`8` bookings, latest `2026-12-22T13:32:27Z`; `5` refunds, latest `2026-12-22T13:33:59Z`). Confirmed split databases caused MacBook `localhost:3000/admin/` mismatch vs iPhone + Android APK on Render/Supabase.
+- **Backend typecheck:** `npm --prefix backend run typecheck` → ✅ exit 0.
+- **Backend tests** (PostgreSQL `paradise_test`, `--test-concurrency=1`):
+  - `test/realtime-sync.test.ts` → ✅ **2/2** (rejects unauthenticated/invalid JWT Socket.IO handshakes; real Socket.IO sync across Admin A + Admin B for `booking:created`, `booking:updated`, `payment:updated`, `booking:cancelled`, `refund:requested`, `refund:approved`, `refund:updated`; no cross-customer leaks; no phone/PII in event payloads; city filters; idempotent `requestRefund()`; offline refund stays `APPROVED`/`PENDING` until `mark-processed` transitions to `COMPLETED`/`PROCESSED`; disconnect & reconnect delivery).
+  - `test/coupons.test.ts` → ✅ **4/4**.
+  - `test/bookings.test.ts` → ✅ **18/18**.
+  - `test/payments.test.ts` → ✅ **17/17**.
+  - `test/demo-payments.test.ts` → ✅ **3/3**.
+  - `test/admin-fleet.test.ts` → **18/19** (1 unrelated pre-existing failure at line 482: `"Creta ko available kar do"` returned `ANSWER` instead of `PROPOSAL` from earlier Self-Learning availability handler).
+- **Web build:** `npm --prefix PARADISE-WEB run build` → ✅ exit 0 (`built in 13.57s`).
+- **Android checks:** `tsc --noEmit` → ✅ exit 0 · `npx expo lint` → ✅ exit 0 · `TZ=America/Los_Angeles npx jest` → ✅ **6 suites / 32 tests pass**.
+- **Not yet tested:** live multi-device browser + iPhone + Android APK walkthrough against Render/Supabase (needs commit/push to deploy Socket.IO backend to Render and installing the rebuilt APK on Android).
+
+
+## T-96 · Driving Licence Document Viewer & Flexible Vehicle Handover (DOCVIEW-01, HANDOVER-01) · 22 Dec 2026, 19:50 IST
+- **Migration:** `020_handover_details.sql` applied cleanly to local `paradise_dev` (`fuel_level_out`, `handover_checklist`, `handover_notes`; reused existing `pickup_at`, `handed_over_at`, `handed_over_by`).
+- **Backend typecheck:** `npm --prefix backend run typecheck` → ✅ exit 0.
+- **Backend tests** (PostgreSQL `paradise_test`, `--test-concurrency=1`):
+  - `test/handover-documents.test.ts` → ✅ **2/2** (auth blocks customer & limited staff with `403`; `?download=1` returns exact original bytes with `attachment` & `no-store` headers; `REJECT` requires reason `400`; `REUPLOAD` sets `REUPLOAD_REQUIRED:` prefix; `APPROVE` restores `VERIFIED`; confirmed APP booking scheduled **72h ahead** hands over immediately with no `TOO_EARLY` block; `scheduledPickupAt` preserved separately from `actualHandoverAt`; `fuelLevelOut`/`handoverChecklist`/`handoverNotes` persisted; early handover audit note written; blocks unapproved/unpaid/`DOCUMENTS_NOT_VERIFIED`/unauthorized handover).
+  - `test/bookings.test.ts` → ✅ **18/18**.
+  - `test/realtime-sync.test.ts` → ✅ **2/2**.
+  - Total: **22/22 pass** (5.36s).
+- **Web build:** `npm --prefix PARADISE-WEB run build` → ✅ exit 0 (`built in 6.18s`, `Bookings` chunk updated).
+- **Not yet tested:** interactive browser desktop/mobile pinch-to-zoom test of `DocumentLightbox`, fresh Android APK rebuild/on-device gesture test, live Render deploy of migration `020` + updated endpoints.
+
+
+## T-97 · Automatic OTA App Updates Infrastructure (OTA-01..04) · 22 Dec 2026, 20:00 IST
+- **Architecture confirmed:** Expo SDK 58 (`~58.0.26`) + React Native `0.88.1` + prebuilt `android/` → installed `expo-updates@58.0.24`.
+- **Backend typecheck:** `npm --prefix backend run typecheck` → ✅ exit 0.
+- **Backend tests:** `test/app-updates.test.ts` → ✅ **1/1** (customer & ordinary staff denied `403`, Super Admin lists/records release metadata, filters by channel/runtimeVersion, marks rollback with mandatory reason).
+- **Android checks:** `tsc --noEmit` → ✅ exit 0 · `expo lint` → ✅ exit 0 · Jest → ✅ **7 suites / 34 tests pass** (including `updates.test.ts`) · `expo config --type public` → ✅ `runtimeVersion: { policy: 'appVersion' }`, `updates: { enabled: false, checkAutomatically: 'ON_ERROR_RECOVERY', fallbackToCacheTimeout: 0 }`.
+- **Not tested yet (cannot claim live OTA works yet):** `EAS_PROJECT_ID` is not linked (`npx eas-cli login && npx eas-cli init`), so `Updates.isEnabled` stays safely `false` until the owner links an Expo project ID, runs `expo prebuild --platform android`, builds **one** bootstrap APK containing `expo-updates`, and verifies download/install/restart/rollback/offline on a physical Android device.

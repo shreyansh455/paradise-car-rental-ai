@@ -11,7 +11,6 @@ import DriveBackdrop from './shared/DriveBackdrop';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Home from './pages/Home';
-import NeuralAssistant from './components/NeuralAssistant';
 import AppTabBar from './components/AppTabBar';
 import { useInstallPrompt } from './shared/mobile';
 import { useScrolledPast } from './shared/motion';
@@ -331,7 +330,6 @@ const App: React.FC = () => {
       <main className="flex-grow">
         <Suspense fallback={<PageFallback />}>{renderPage()}</Suspense>
       </main>
-      {currentPage !== 'login' && <NeuralAssistant key={currentUser?.id ?? 'guest'} signedIn={Boolean(currentUser)} />}
       {showTabs && (
         <AppTabBar
           page={currentPage}

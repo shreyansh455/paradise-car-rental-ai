@@ -3,6 +3,7 @@ import { AlarmClock, BellRing, CheckCircle2, FileText, Hourglass, MessagesSquare
 import type { AppNotification, Paginated } from '../../../shared/api-types';
 import { get, post } from './api';
 import { navigate } from './lib';
+import { subscribeRealtime } from './realtime';
 
 /*
  * In-panel notification banner, as in the app: when something new lands in the staff inbox while the panel is open
@@ -57,10 +58,14 @@ export function NotificationBanner() {
     void check();
     const t = window.setInterval(check, 20_000);
     document.addEventListener('visibilitychange', check);
+    const offRt = subscribeRealtime((ev) => {
+      if (ev === 'notification:created' || ev === '__sync') void check();
+    });
     return () => {
       alive = false;
       clearInterval(t);
       document.removeEventListener('visibilitychange', check);
+      offRt();
     };
   }, []);
 
@@ -76,6 +81,11 @@ export function NotificationBanner() {
   const Icon = kind.icon;
   const open = () => {
     void post('/v1/me/notifications/read', { ids: [n.id] }).catch(() => undefined);
+    if (n.link === '/admin/refunds') {
+      navigate('/refunds');
+      setLeaving(true);
+      return;
+    }
     const id = n.link?.match(/\/booking\/([0-9a-f-]{36})$/)?.[1];
     navigate(id ? `/bookings/${id}` : '/bookings');
     setLeaving(true);

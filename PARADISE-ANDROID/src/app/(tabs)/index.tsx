@@ -187,21 +187,6 @@ export default function Home() {
       ) : null}
 
       <Animated.View entering={enter(7)}>
-        <Card onPress={() => router.push('/assistant')} accessibilityLabel="Need help choosing? Ask the assistant" style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-          <View style={[styles.assist, { backgroundColor: c.accentSoft }]}>
-            <Ionicons name="sparkles" size={20} color={c.accentText} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text variant="bodyStrong">Need help choosing?</Text>
-            <Text variant="small" tone="secondary">
-              Ask the assistant in English, Hindi or Hinglish.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={c.textTertiary} />
-        </Card>
-      </Animated.View>
-
-      <Animated.View entering={enter(8)}>
         <ContactCard />
       </Animated.View>
     </Screen>
@@ -243,12 +228,5 @@ const styles = StyleSheet.create({
     right: -14,
     bottom: -18,
     transform: [{ rotate: '-18deg' }],
-  },
-  assist: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

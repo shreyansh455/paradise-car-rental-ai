@@ -12,7 +12,7 @@ import { config } from '../../config.ts';
 import { verifyGoogleIdToken } from '../../integrations/google.ts';
 import { createSession, revokeAllForUser, revokeByRefreshToken, rotateSession } from './sessions.ts';
 import { normalizeDestination, requestOtp, verifyOtp } from './otp.ts';
-import { CHALLENGE_MAX_ATTEMPTS, backupCodesLeft, checkCode, findChallenge, replaceBackupCodes, startChallenge } from './staff-two-factor.ts';
+import { CHALLENGE_MAX_ATTEMPTS, OTP_RESEND_COOLDOWN_SECONDS, backupCodesLeft, checkCode, findChallenge, replaceBackupCodes, resendOtpChallenge, startChallenge } from './staff-two-factor.ts';
 import { findUserByEmail, findUserById, findUserByPhone, toUser, type UserRow } from '../users/repo.ts';
 import type { AuthResponse, StaffLoginResponse } from '../../../../shared/api-types.ts';
 
@@ -338,6 +338,27 @@ authRouter.post('/staff/2fa/verify', async (req, res) => {
     throw new AppError(401, 'TWO_FACTOR_INCORRECT', `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.`);
   }
   throw new AppError(401, 'TWO_FACTOR_EXPIRED', TWO_FACTOR_EXPIRED);
+});
+
+// POST /v1/auth/staff/2fa/resend  (step 2 of 2, OTP mode only: rotates the open challenge and sends a fresh code)
+authRouter.post('/staff/2fa/resend', async (req, res) => {
+  const body = parse(z.object({ challenge: z.string().min(20).max(200) }), req.body);
+  const net = networkKey(req);
+  await consume(`staff-2fa-resend:ip:${net}`, 20, 900, 'Too many code requests from this network. Try again in 15 minutes.');
+
+  const twoFactor = await tx(async (client) => {
+    const c = await findChallenge(client, body.challenge);
+    if (!c || c.mode !== 'OTP') throw new AppError(401, 'TWO_FACTOR_EXPIRED', TWO_FACTOR_EXPIRED);
+    const user = await one<UserRow>(client, `SELECT * FROM users WHERE id = $1 FOR UPDATE`, [c.user_id]);
+    if (!user || user.role === 'CUSTOMER' || user.status !== 'ACTIVE') throw new AppError(401, 'TWO_FACTOR_EXPIRED', TWO_FACTOR_EXPIRED);
+    const waitMs = c.created_at.getTime() + OTP_RESEND_COOLDOWN_SECONDS * 1000 - Date.now();
+    if (waitMs > 0) throw tooMany('Please wait before requesting another code.', Math.ceil(waitMs / 1000));
+    const next = await resendOtpChallenge(client, c, user);
+    await audit(client, { actor: null, action: 'auth.staff_otp_resent', entityType: 'user', entityId: user.id, after: { mode: 'OTP' }, ip: clientIp(req) });
+    return next;
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ twoFactor } satisfies StaffLoginResponse);
 });
 
 // POST /v1/auth/staff/2fa/backup-codes  (signed-in staff: ten new backup codes; needs a current code from the app)

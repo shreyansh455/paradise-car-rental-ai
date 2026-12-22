@@ -2,6 +2,34 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-12-22 · Automatic OTA App Updates (Expo Updates / EAS Update)
+
+### Added
+- **Expo Updates & EAS Update config:** installed `expo-updates@58.0.24`, added `PARADISE-ANDROID/eas.json` (`development`, `staging`, `production`, `production-apk` channels), and configured `runtimeVersion: { policy: 'appVersion' }` + conditional `updates` in `app.config.ts` (safely disabled until `EAS_PROJECT_ID` is linked).
+- **Safe background updater (`src/lib/updates.tsx`):** checks on startup, foreground resume (throttled), and every 30 min; downloads silently; defers restart banner during booking/payment/handover flows; preserves `SecureStore` sessions and cached data.
+- **Super Admin App Updates screen & audit registry:** `src/app/admin/updates.tsx` (ADMIN-only), migration `021_app_updates.sql`, and ADMIN-only `/v1/staff/app-updates` endpoints (zero EAS/signing tokens stored).
+- **Deployment guide:** `PROJECT-DOCUMENTATION/guides/OTA_UPDATES.md` (one-time bootstrap, OTA vs APK matrix, staging-first workflow, rollback, limitations).
+
+## 2026-12-22 · Driving Licence Document Viewer & Flexible Vehicle Handover
+
+### Added
+- **Spacious Document Verification Viewer (Web & Android):** large full-aspect Driving Licence Front/Back & Aadhaar cards (`object-fit: contain` / `contentFit="contain"`, zero cropping), full-screen lightbox with zoom/pinch-to-zoom/pan/rotate/prev-next, protected original-quality download (`?download=1`), and inline **Approve / Re-upload / Reject (mandatory reason)** via `POST /v1/staff/documents/:id/review`.
+- **Handover details (migration `020_handover_details.sql`):** `fuel_level_out`, `handover_checklist`, `handover_notes` alongside reused `pickup_at`, `handed_over_at`, `handed_over_by`.
+
+### Changed
+- **Removed fixed 3-hour handover restriction (`TOO_EARLY`):** authorized admins/staff can now complete vehicle handover at any time for confirmed bookings while preserving `scheduledPickupAt` separately from `actualHandoverAt`, recording early/late timing notes in the audit history, and keeping mandatory document verification (APP bookings), payment, booking status, and RBAC checks intact.
+
+## 2026-12-22 · Cross-Platform Real-Time Synchronization (BUG-073)
+
+### Added
+- **Authenticated Socket.IO hub (`backend/src/lib/realtime.ts`):** JWT handshake via `verifyAccessToken()` checking live PostgreSQL session status, Express-matched CORS, role/permission rooms, non-sensitive invalidation payloads, and all 10 events (`booking:created`, `booking:updated`, `booking:cancelled`, `refund:requested`, `refund:updated`, `refund:approved`, `refund:rejected`, `payment:updated`, `inventory:updated`, `notification:created`).
+- **Web Admin & Android real-time clients:** `PARADISE-WEB/src/admin/realtime.ts` (with `VITE_WS_URL` / Render direct-origin support) and `PARADISE-ANDROID/src/api/realtime.ts` (with `NetInfo` + `AppState` recovery), live `Live` / `Reconnecting` / `Offline` status badges, tab-focus refetch, and polling fallback when disconnected.
+- **Unified Bookings & Refunds dashboards:** consistent status filters (`IN_REVIEW`..`EXPIRED`, `PENDING`/`APPROVED`/`COMPLETED`/`REJECTED`/`DECIDED`), branch/city filters, `"Mark counter refund paid"`, and truthful `gatewayStatus` so approved refunds are never marked completed until verified as `PROCESSED`.
+- **Docs & config:** `PARADISE-WEB/.env.example` and `VITE_WS_URL` in `render.yaml`.
+
+### Fixed
+- **BUG-073:** diagnosed split-database setup (MacBook `localhost:3000/admin/` on local PG vs iPhone & Android APK on Render/Supabase) and added idempotency guard inside `requestRefund()`.
+
 ## 2026-12-20 · Smart Coupon & Discount Management (COUPON-01..05)
 
 ### Added

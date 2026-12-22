@@ -13,6 +13,19 @@ import type { ApiErrorBody, AuthResponse, StaffLoginResponse, StaffTwoFactorChal
 export const API_URL: string =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || `${window.location.protocol}//${window.location.hostname}:4000`;
 
+/**
+ * WebSocket origin for Socket.IO.
+ * On Render static sites (`paradise-web`), `/v1/*` rewrites do not proxy WebSocket upgrades reliably, so connect
+ * directly to the API origin via `VITE_WS_URL` (or default Render API origin when served from `*.onrender.com`).
+ */
+export const WS_URL: string =
+  (import.meta.env.VITE_WS_URL as string | undefined)?.replace(/\/+$/, '') ||
+  (typeof window !== 'undefined' && window.location.hostname.endsWith('.onrender.com')
+    ? 'https://paradise-api-d9st.onrender.com'
+    : API_URL);
+
+export const getAccessToken = (): string | null => accessToken;
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -103,6 +116,12 @@ export async function signIn(identifier: string, password: string): Promise<Staf
 export async function verifyTwoFactor(challenge: string, code: string): Promise<{ user: User; backupCodes?: string[]; begin: () => User }> {
   const res = await parse<AuthResponse>(await raw('POST', '/v1/auth/staff/2fa/verify', { challenge, code }));
   return { user: res.user, backupCodes: res.backupCodes, begin: () => startSession(res) };
+}
+
+/** Rotates an active OTP challenge and sends a fresh 6-digit code. */
+export async function resendTwoFactor(challenge: string): Promise<StaffTwoFactorChallenge> {
+  const res = await parse<StaffLoginResponse>(await raw('POST', '/v1/auth/staff/2fa/resend', { challenge }));
+  return res.twoFactor;
 }
 
 /** Ten new backup codes (the old ones stop working). Needs a current code from the app. */

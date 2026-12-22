@@ -125,6 +125,38 @@ describe('Customer and staff sign-in are separate', () => {
     assert.equal((await api.post('/v1/auth/staff/2fa/verify', { challenge: third.body.twoFactor.challenge, code: third.body.twoFactor.devCode })).body.error.code, 'TWO_FACTOR_EXPIRED');
   });
 
+  test('staff OTP resend enforces cooldown, rotates the challenge, invalidates the old code and is audited', async () => {
+    await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-%'`);
+    const first = await api.post('/v1/auth/staff/login', { identifier: adminEmail, password: adminPassword, device: { platform: 'web' } });
+    assert.equal(first.status, 200);
+    const ch1 = first.body.twoFactor;
+    // Immediate resend hits the 30-second cooldown.
+    const tooSoon = await api.post('/v1/auth/staff/2fa/resend', { challenge: ch1.challenge });
+    assert.equal(tooSoon.status, 429);
+    // Backdate creation past cooldown, then resend.
+    await h.db.pool.query(`UPDATE staff_login_challenges SET created_at = now() - interval '35 seconds' WHERE mode = 'OTP' AND used_at IS NULL`);
+    const resent = await api.post('/v1/auth/staff/2fa/resend', { challenge: ch1.challenge });
+    assert.equal(resent.status, 200, JSON.stringify(resent.body));
+    const ch2 = resent.body.twoFactor;
+    assert.equal(ch2.mode, 'otp');
+    assert.notEqual(ch2.challenge, ch1.challenge);
+    assert.match(ch2.devCode, /^\d{6}$/);
+    // Old challenge/code is invalidated.
+    const oldCheck = await api.post('/v1/auth/staff/2fa/verify', { challenge: ch1.challenge, code: ch1.devCode });
+    assert.equal(oldCheck.status, 401);
+    assert.equal(oldCheck.body.error.code, 'TWO_FACTOR_EXPIRED');
+    // New code succeeds and creates a real session.
+    const newCheck = await api.post('/v1/auth/staff/2fa/verify', { challenge: ch2.challenge, code: ch2.devCode });
+    assert.equal(newCheck.status, 200, JSON.stringify(newCheck.body));
+    assert.ok(newCheck.body.tokens.accessToken);
+    // Used challenge cannot resend.
+    const afterUse = await api.post('/v1/auth/staff/2fa/resend', { challenge: ch2.challenge });
+    assert.equal(afterUse.status, 401);
+    assert.equal(afterUse.body.error.code, 'TWO_FACTOR_EXPIRED');
+    const audited = await h.db.pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action = 'auth.staff_otp_resent'`);
+    assert.ok(audited.rows[0].n >= 1);
+  });
+
   test('at most 6 sign-in codes an hour per account (no SMS flooding)', async () => {
     await h.db.pool.query(`DELETE FROM rate_limits WHERE key LIKE 'staff-%'`);
     let last;

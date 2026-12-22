@@ -3,6 +3,7 @@ import { BarChart3, Brain, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sp
 import type { FleetUnit, StaffRefundRequest, User } from '../../../shared/api-types';
 import { get, onSession, restoreSession, signOut } from './api';
 import { navigate, useLoad, useRoute, warmLoad } from './lib';
+import { useRealtimeStatus } from './realtime';
 import { Skeleton, Toasts } from './ui';
 import { haptic } from '../shared/mobile';
 import { NotificationBanner } from './NotificationBanner';
@@ -136,11 +137,32 @@ export default function App() {
   return <Console user={user} notice={notice} theme={theme} toggleTheme={toggleTheme} route={route} />;
 }
 
+function ConnectionBadge() {
+  const status = useRealtimeStatus();
+  const label = status === 'connected' ? 'Live' : status === 'reconnecting' ? 'Reconnecting' : 'Offline';
+  const color = status === 'connected' ? '#22c55e' : status === 'reconnecting' ? '#f59e0b' : '#ef4444';
+  return (
+    <span
+      className="small"
+      title={`Real-time sync: ${label}`}
+      aria-live="polite"
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: 0.85, whiteSpace: 'nowrap', padding: '2px 8px', borderRadius: 999, border: '1px solid var(--border, rgba(255,255,255,0.12))' }}
+    >
+      <span style={{ width: 7, height: 7, borderRadius: '50%', background: color, display: 'inline-block' }} />
+      {label}
+    </span>
+  );
+}
+
 function Console({ user, notice, theme, toggleTheme, route }: { user: User | null; notice?: string; theme: Theme; toggleTheme: () => void; route: string }) {
   const staff = Boolean(user && user.role !== 'CUSTOMER' && !user.mustChangePassword);
-  // Refunds waiting for approval (D-037): the sidebar badge. Reloaded on every page change.
-  const seesRefunds = staff && Boolean(user && (user.role === 'ADMIN' || user.permissions.includes('payments:refund')));
-  const waiting = useLoad<{ items: StaffRefundRequest[] }>(seesRefunds ? `refunds-waiting:${route}` : null, () => get('/v1/staff/refund-requests?status=PENDING'));
+  // Refunds waiting for approval (D-037): stays live via Socket.IO + fallback polling across every route.
+  const seesRefunds = staff && Boolean(user && (user.role === 'ADMIN' || user.permissions.includes('payments:refund') || user.permissions.includes('bookings:manage')));
+  const waiting = useLoad<{ items: StaffRefundRequest[] }>(
+    seesRefunds ? 'refunds-waiting' : null,
+    () => get('/v1/staff/refund-requests?status=PENDING'),
+    { events: ['refund:requested', 'refund:approved', 'refund:rejected', 'refund:updated', 'booking:cancelled'], pollMs: 20_000 },
+  );
   const waitingRefunds = waiting.data?.items.length ?? 0;
   useEffect(() => {
     if (staff) prefetchConsole();
@@ -218,6 +240,9 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
           ))}
         </nav>
         <div className="side-foot">
+          <div style={{ padding: '0 4px 8px' }}>
+            <ConnectionBadge />
+          </div>
           <button className="side-btn" onClick={toggleTheme} title="Switch theme">
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
@@ -241,6 +266,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
           <div className="brand-word">PARADISE</div>
         </div>
         <div className="row gap-xs">
+          <ConnectionBadge />
           {/* Phones: the assistant lives here instead of floating over the page (BUG-056). */}
           {section !== 'assistant' ? (
             <button className="icon-btn top-orb" onClick={() => window.dispatchEvent(new Event('paradise:admin-assistant'))} aria-label="Open Paradise Assistant">

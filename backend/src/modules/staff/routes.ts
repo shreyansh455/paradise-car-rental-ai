@@ -9,6 +9,7 @@ import { sha256Hex } from '../../lib/security.ts';
 import { audit } from '../../lib/audit.ts';
 import { clearSettingsCache, getSettings, settingsSchema } from '../../lib/settings.ts';
 import { formatIst, formatRupees, istDate } from '../../lib/format.ts';
+import { emitRealtime } from '../../lib/realtime.ts';
 import { getDocument, putDocument } from '../../integrations/storage.ts';
 import { validateTrip, tripSchema } from '../bookings/trip.ts';
 import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, requestRefund, transition, type BookingRow } from '../bookings/service.ts';
@@ -62,7 +63,7 @@ import {
 } from './intelligence/memory.ts';
 import { getPublicFieldRegistry } from './vehicle-registry.ts';
 import { getVehicleExpiryAlerts, getVehicleHistory, searchVehicles, undoVehicleChange, updateVehicleFields } from './vehicle-profile.ts';
-import type { Paginated, StaffBooking, StaffBookingDocument, VehicleExpiryKind, VehicleExpiryStatus } from '../../../../shared/api-types.ts';
+import type { AppUpdateRelease, Paginated, StaffBooking, StaffBookingDocument, VehicleExpiryKind, VehicleExpiryStatus } from '../../../../shared/api-types.ts';
 
 export const staffRouter = Router();
 const idParam = z.uuid('Booking not found.');
@@ -94,6 +95,13 @@ async function toStaffBookings(rows: BookingRow[]): Promise<StaffBooking[]> {
           odometerInKm: row.odometer_in_km,
           kmDriven: row.odometer_in_km !== null && row.odometer_out_km !== null ? row.odometer_in_km - row.odometer_out_km : null,
           drivenBy: row.driven_by,
+          scheduledPickupAt: row.pickup_at.toISOString(),
+          actualHandoverAt: row.handed_over_at?.toISOString() ?? null,
+          handoverCompletedBy: nameOf(row.handed_over_by),
+          handoverStatus: row.handed_over_at ? 'COMPLETED' : 'PENDING',
+          fuelLevelOut: row.fuel_level_out ?? null,
+          handoverChecklist: row.handover_checklist ?? {},
+          handoverNotes: row.handover_notes ?? null,
           handedOverAt: row.handed_over_at?.toISOString() ?? null,
           returnedAt: row.returned_at?.toISOString() ?? null,
           handedOverBy: nameOf(row.handed_over_by),
@@ -110,12 +118,16 @@ async function toStaffBookings(rows: BookingRow[]): Promise<StaffBooking[]> {
 // ---------------------------------------------------------------- staff coupons & discounts
 staffRouter.use('/coupons', staffCouponsRouter);
 
-// GET /v1/staff/bookings?status=IN_REVIEW
+// GET /v1/staff/bookings?status=IN_REVIEW&city=BHILAI&sort=newest
 staffRouter.get('/bookings', async (req, res) => {
   requirePermission(req, 'bookings:review');
   const q = parse(
     z.object({
       status: z.enum(['IN_REVIEW', 'APPROVED', 'CONFIRMED', 'ON_RENT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'EXPIRED']).optional(),
+      city: z.enum(['BHILAI', 'DURG', 'RAJNANDGAON']).optional(),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      sort: z.enum(['newest', 'oldest', 'pickup', 'urgent']).optional(),
       q: z.string().trim().max(40).optional(),
       limit: z.coerce.number().int().min(1).max(50).default(20),
       cursor: z.string().max(20).optional(),
@@ -128,13 +140,34 @@ staffRouter.get('/bookings', async (req, res) => {
     params.push(q.status);
     where.push(`status = $${params.length}`);
   }
+  if (q.city) {
+    params.push(q.city);
+    where.push(`pickup_city = $${params.length}`);
+  }
+  if (q.from) {
+    params.push(`${q.from}T00:00:00+05:30`);
+    where.push(`pickup_at >= $${params.length}`);
+  }
+  if (q.to) {
+    params.push(`${q.to}T23:59:59+05:30`);
+    where.push(`pickup_at <= $${params.length}`);
+  }
   if (q.q) {
     params.push(`%${q.q.replace(/[%_\\]/g, '\\$&')}%`);
     where.push(`(reference ILIKE $${params.length} OR customer_name ILIKE $${params.length} OR customer_phone ILIKE $${params.length})`);
   }
   const offset = q.cursor ? Number.parseInt(Buffer.from(q.cursor, 'base64url').toString(), 10) || 0 : 0;
   params.push(q.limit + 1, offset);
-  const order = q.status === 'IN_REVIEW' ? 'review_expires_at ASC' : 'created_at DESC';
+  const order =
+    q.sort === 'oldest'
+      ? 'created_at ASC'
+      : q.sort === 'pickup'
+        ? 'pickup_at ASC'
+        : q.sort === 'newest'
+          ? 'created_at DESC'
+          : q.status === 'IN_REVIEW'
+            ? 'review_expires_at ASC'
+            : 'created_at DESC';
   const rows = await query<BookingRow>(pool, `SELECT * FROM bookings WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
   const items = await toStaffBookings(rows.slice(0, q.limit));
   res.json({ items, nextCursor: rows.length > q.limit ? Buffer.from(String(offset + q.limit)).toString('base64url') : null } satisfies Paginated<StaffBooking>);
@@ -148,14 +181,71 @@ staffRouter.get('/bookings/:id', async (req, res) => {
   res.json((await toStaffBookings([b]))[0]);
 });
 
-// GET /v1/staff/documents/:id/file  (decrypted on the fly; every view is audited)
+// GET /v1/staff/documents/:id/file  (decrypted on the fly; original resolution preserved; every view is audited)
 staffRouter.get('/documents/:id/file', async (req, res) => {
   const auth = requirePermission(req, 'documents:view');
   const doc = await one<{ id: string; storage_key: string; mime_type: string; user_id: string; type: string }>(pool, `SELECT id, storage_key, mime_type, user_id, type FROM documents WHERE id = $1 AND status <> 'DELETED'`, [parse(z.uuid(), req.params.id)]);
   if (!doc) throw notFound('Document');
   const bytes = await getDocument(doc.storage_key);
-  await audit(pool, { actor: auth, action: 'document.viewed', entityType: 'document', entityId: doc.id, after: { customer: doc.user_id, type: doc.type }, ip: clientIp(req) });
-  res.set({ 'Content-Type': doc.mime_type, 'Cache-Control': 'no-store, private', 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff' }).send(bytes);
+  const download = req.query.download === '1' || req.query.download === 'true';
+  const ext = doc.mime_type === 'image/png' ? 'png' : doc.mime_type === 'image/webp' ? 'webp' : 'jpg';
+  const filename = `${doc.type.toLowerCase()}-${doc.id.slice(0, 8)}.${ext}`;
+  await audit(pool, { actor: auth, action: download ? 'document.downloaded' : 'document.viewed', entityType: 'document', entityId: doc.id, after: { customer: doc.user_id, type: doc.type }, ip: clientIp(req) });
+  res
+    .set({
+      'Content-Type': doc.mime_type,
+      'Cache-Control': 'no-store, private',
+      'Content-Disposition': download ? `attachment; filename="${filename}"` : 'inline',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    .send(bytes);
+});
+
+// POST /v1/staff/documents/:id/review  (approve, reject with mandatory reason, or mark requiring re-upload)
+staffRouter.post('/documents/:id/review', async (req, res) => {
+  const auth = requirePermission(req, 'documents:view');
+  const id = parse(z.uuid(), req.params.id);
+  const body = parse(
+    z.object({
+      action: z.enum(['APPROVE', 'REJECT', 'REUPLOAD']),
+      reason: z.string().trim().max(300).optional(),
+    }),
+    req.body ?? {},
+  );
+  if (body.action === 'REJECT' && (!body.reason || body.reason.length < 3)) {
+    throw badRequest('REASON_REQUIRED', 'Enter a rejection reason for the customer.', { reason: 'Enter at least 3 characters.' });
+  }
+  const updated = await tx(async (db) => {
+    const doc = await one<DocumentRow>(db, `SELECT * FROM documents WHERE id = $1 AND status IN ('PENDING', 'VERIFIED', 'REJECTED') FOR UPDATE`, [id]);
+    if (!doc) throw notFound('Document');
+    const nextStatus = body.action === 'APPROVE' ? 'VERIFIED' : 'REJECTED';
+    const nextReason =
+      body.action === 'APPROVE'
+        ? null
+        : body.action === 'REUPLOAD'
+          ? `REUPLOAD_REQUIRED: ${body.reason?.trim() || 'Please upload a clearer photo of this document.'}`
+          : body.reason!.trim();
+    const row = (await one<DocumentRow>(
+      db,
+      `UPDATE documents SET status = $2, rejection_reason = $3, reviewed_by = $4, reviewed_at = now() WHERE id = $1 RETURNING *`,
+      [id, nextStatus, nextReason, auth.userId],
+    ))!;
+    const actionName = body.action === 'APPROVE' ? 'document.approved' : body.action === 'REUPLOAD' ? 'document.reupload_requested' : 'document.rejected';
+    await audit(db, { actor: auth, action: actionName, entityType: 'document', entityId: id, before: { status: doc.status }, after: { status: nextStatus, reason: nextReason, customer: doc.user_id, type: doc.type }, ip: clientIp(req) });
+    return row;
+  });
+  if (body.action !== 'APPROVE') {
+    const label = updated.type.replace('_', ' ').toLowerCase();
+    const text = (updated.rejection_reason ?? '').replace(/^REUPLOAD_REQUIRED:\s*/, '');
+    await notify(updated.user_id, {
+      type: 'DOCUMENT_UPDATE',
+      title: body.action === 'REUPLOAD' ? 'Document re-upload requested' : 'Document rejected',
+      body: `Please update your ${label}: ${text}`,
+      link: '/documents',
+    });
+  }
+  emitRealtime('booking:updated', { status: updated.status }, { userId: updated.user_id, rooms: ['staff:bookings', 'staff:admin'] });
+  res.json({ ...toDocument(updated), filePath: `/v1/staff/documents/${updated.id}/file` } satisfies StaffBookingDocument);
 });
 
 // POST /v1/staff/bookings/:id/approve
@@ -177,6 +267,7 @@ staffRouter.post('/bookings/:id/approve', async (req, res) => {
     const paymentExpiresAt = new Date(Math.max(now + 15 * 60_000, Math.min(now + settings.paymentWindowMinutes * 60_000, b.pickup_at.getTime())));
     return transition(db, b, 'APPROVED', auth, body.note ?? 'Documents verified.', { reviewed_by: auth.userId, reviewed_at: new Date(), payment_expires_at: paymentExpiresAt }, clientIp(req));
   });
+  emitRealtime('booking:updated', { bookingId: updated.id, reference: updated.reference, status: updated.status, cityCode: updated.pickup_city, vehicleId: updated.vehicle_id, unitId: updated.unit_id }, { userId: updated.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
   await notify(updated.user_id, {
     type: 'BOOKING_APPROVED',
     title: 'Approved: complete your payment',
@@ -206,6 +297,8 @@ staffRouter.post('/bookings/:id/reject', async (req, res) => {
     }
     return transition(db, b, 'REJECTED', auth, body.reason, { rejection_reason: body.reason, reviewed_by: auth.userId, reviewed_at: new Date() }, clientIp(req));
   });
+  emitRealtime('booking:updated', { bookingId: updated.id, reference: updated.reference, status: updated.status, cityCode: updated.pickup_city, vehicleId: updated.vehicle_id, unitId: updated.unit_id }, { userId: updated.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+  emitRealtime('inventory:updated', { vehicleId: updated.vehicle_id, unitId: updated.unit_id, cityCode: updated.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
   await notify(updated.user_id, { type: 'BOOKING_REJECTED', title: 'Booking not approved', body: `${updated.reference}: ${body.reason}`, link: `/booking/${updated.id}` });
   res.json((await toStaffBookings([updated]))[0]);
 });
@@ -222,15 +315,56 @@ const UNUSUAL_JUMP_KM = 3000;
 /** km per rental day above which a return reading needs an explicit confirmation. */
 const UNUSUAL_KM_PER_DAY = 1000;
 
-// POST /v1/staff/bookings/:id/start  (car handed over: odometer, who is driving, when; photos are uploaded separately)
+const fuelLevelSchema = z.enum(['EMPTY', 'QUARTER', 'HALF', 'THREE_QUARTER', 'FULL']);
+const checklistSchema = z
+  .object({
+    spareTyre: z.boolean().optional(),
+    jackAndTools: z.boolean().optional(),
+    firstAidKit: z.boolean().optional(),
+    warningTriangle: z.boolean().optional(),
+    rcCopy: z.boolean().optional(),
+    insuranceCopy: z.boolean().optional(),
+    cleanInterior: z.boolean().optional(),
+    noNewDamage: z.boolean().optional(),
+  })
+  .default({});
+
+// POST /v1/staff/bookings/:id/start  (flexible handover at any time for confirmed bookings; keeps scheduled pickup_at separate)
 staffRouter.post('/bookings/:id/start', async (req, res) => {
   const auth = requirePermission(req, 'bookings:manage');
   const id = parse(idParam, req.params.id);
-  const body = parse(z.object({ odometerOutKm: odometer, drivenBy: z.string().trim().min(2).max(80).optional(), handedOverAt: eventTime, confirmUnusual: z.boolean().default(false) }), req.body ?? {});
+  const body = parse(
+    z.object({
+      odometerOutKm: odometer,
+      drivenBy: z.string().trim().min(2).max(80).optional(),
+      handedOverAt: eventTime,
+      confirmUnusual: z.boolean().default(false),
+      fuelLevelOut: fuelLevelSchema.optional(),
+      handoverChecklist: checklistSchema.optional(),
+      handoverNotes: z.string().trim().max(500).optional(),
+    }),
+    req.body ?? {},
+  );
+  const settings = await getSettings();
   const updated = await tx(async (db) => {
     const b = await lockBooking(db, id);
     if (!b) throw notFound('Booking');
-    if (b.pickup_at.getTime() - Date.now() > 3 * 3_600_000) throw conflict('TOO_EARLY', 'The car can be handed over from 3 hours before pickup time.');
+    if (b.status !== 'CONFIRMED') {
+      throw conflict('INVALID_STATUS', 'Only confirmed (approved & paid) bookings can be handed over.');
+    }
+    // Keep mandatory document verification intact for app/online bookings (walk-ins checked in person).
+    if (b.channel === 'APP') {
+      const required = settings.requireAadhaar ? ['DL_FRONT', 'DL_BACK', 'AADHAAR_FRONT', 'AADHAAR_BACK'] : ['DL_FRONT', 'DL_BACK'];
+      const docs = await query<{ type: string; status: string }>(
+        db,
+        `SELECT DISTINCT ON (type) type, status FROM documents WHERE user_id = $1 AND status IN ('PENDING', 'VERIFIED', 'REJECTED') ORDER BY type, (status IN ('PENDING','VERIFIED')) DESC, created_at DESC`,
+        [b.user_id],
+      );
+      const unverified = required.filter((t) => docs.find((d) => d.type === t)?.status !== 'VERIFIED');
+      if (unverified.length) {
+        throw conflict('DOCUMENTS_NOT_VERIFIED', `Verify required customer documents before handover: ${unverified.map((t) => t.replace('_', ' ').toLowerCase()).join(', ')}.`);
+      }
+    }
     const unit = await one<{ odometer_km: number }>(db, 'SELECT odometer_km FROM vehicle_units WHERE id = $1 FOR UPDATE', [b.unit_id]);
     const last = unit!.odometer_km;
     if (body.odometerOutKm < last) {
@@ -240,12 +374,44 @@ staffRouter.post('/bookings/:id/start', async (req, res) => {
     if (last > 0 && jump > UNUSUAL_JUMP_KM && !body.confirmUnusual) {
       throw new AppError(409, 'ODOMETER_UNUSUAL', `That is ${jump.toLocaleString('en-IN')} km more than the car's last reading (${last.toLocaleString('en-IN')} km). Check the meter. If the reading is right, confirm it.`, { odometerOutKm: 'Unusual jump: confirm to continue.' });
     }
+    // Actual handover timestamp defaults to backend server time; scheduled pickup_at is never overwritten.
     const at = body.handedOverAt ? new Date(body.handedOverAt) : new Date();
+    const diffMinutes = Math.round((at.getTime() - b.pickup_at.getTime()) / 60_000);
+    const timingNote =
+      diffMinutes < -15
+        ? `Early handover (${Math.abs(diffMinutes)} min before scheduled pickup).`
+        : diffMinutes > 15
+          ? `Late handover (${diffMinutes} min after scheduled pickup).`
+          : 'On-time handover.';
     await db.query('UPDATE vehicle_units SET odometer_km = $2, updated_at = now() WHERE id = $1', [b.unit_id, body.odometerOutKm]);
     await logReading(db, { unitId: b.unit_id, bookingId: b.id, kind: 'PICKUP', km: body.odometerOutKm, previousKm: last, reason: jump > UNUSUAL_JUMP_KM && last > 0 ? 'Unusual jump confirmed by staff' : null, by: auth.userId, at });
     const drivenBy = body.drivenBy ?? b.customer_name;
-    return transition(db, b, 'ON_RENT', auth, `Car handed over at ${body.odometerOutKm.toLocaleString('en-IN')} km to ${drivenBy}.`, { odometer_out_km: body.odometerOutKm, driven_by: drivenBy, handed_over_at: at, handed_over_by: auth.userId }, clientIp(req));
+    const noteParts = [
+      `Car handed over at ${body.odometerOutKm.toLocaleString('en-IN')} km to ${drivenBy}.`,
+      timingNote,
+      body.fuelLevelOut ? `Fuel: ${body.fuelLevelOut.toLowerCase().replace('_', ' ')}.` : '',
+      body.handoverNotes ? `Notes: ${body.handoverNotes}` : '',
+    ].filter(Boolean);
+    return transition(
+      db,
+      b,
+      'ON_RENT',
+      auth,
+      noteParts.join(' '),
+      {
+        odometer_out_km: body.odometerOutKm,
+        driven_by: drivenBy,
+        handed_over_at: at,
+        handed_over_by: auth.userId,
+        fuel_level_out: body.fuelLevelOut ?? null,
+        handover_checklist: JSON.stringify(body.handoverChecklist ?? {}),
+        handover_notes: body.handoverNotes ?? null,
+      },
+      clientIp(req),
+    );
   });
+  emitRealtime('booking:updated', { bookingId: updated.id, reference: updated.reference, status: updated.status, cityCode: updated.pickup_city, vehicleId: updated.vehicle_id, unitId: updated.unit_id }, { userId: updated.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+  emitRealtime('inventory:updated', { vehicleId: updated.vehicle_id, unitId: updated.unit_id, cityCode: updated.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
   res.json((await toStaffBookings([updated]))[0]);
 });
 
@@ -293,6 +459,8 @@ staffRouter.post('/bookings/:id/complete', async (req, res) => {
     return next;
   });
   const depositReq = request as { id: string; suggestedPaise: number } | null;
+  emitRealtime('booking:updated', { bookingId: updated.id, reference: updated.reference, status: updated.status, cityCode: updated.pickup_city, vehicleId: updated.vehicle_id, unitId: updated.unit_id }, { userId: updated.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+  emitRealtime('inventory:updated', { vehicleId: updated.vehicle_id, unitId: updated.unit_id, cityCode: updated.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
   await notify(updated.user_id, {
     type: 'BOOKING_COMPLETED',
     title: 'Trip complete',
@@ -420,6 +588,8 @@ staffRouter.post('/bookings/:id/cancel', async (req, res) => {
     return next;
   });
   const cancelReq = request as { id: string; suggestedPaise: number } | null;
+  emitRealtime('booking:cancelled', { bookingId: updated.id, reference: updated.reference, status: updated.status, cityCode: updated.pickup_city, vehicleId: updated.vehicle_id, unitId: updated.unit_id }, { userId: updated.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+  emitRealtime('inventory:updated', { vehicleId: updated.vehicle_id, unitId: updated.unit_id, cityCode: updated.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
   await notify(updated.user_id, {
     type: 'BOOKING_CANCELLED',
     title: 'Booking cancelled by Paradise',
@@ -477,15 +647,25 @@ staffRouter.post('/bookings', async (req, res) => {
     if (body.offlinePayment) await recordOfflinePayment(db, booking, body.offlinePayment.method, body.offlinePayment.reference, auth);
     return booking;
   });
+  emitRealtime('booking:created', { bookingId: booking.id, reference: booking.reference, status: booking.status, cityCode: booking.pickup_city, vehicleId: booking.vehicle_id, unitId: booking.unit_id }, { userId: booking.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+  if (body.offlinePayment) emitRealtime('payment:updated', { bookingId: booking.id, reference: booking.reference, status: 'CAPTURED' }, { userId: booking.user_id, rooms: ['staff:bookings', 'staff:admin'] });
+  emitRealtime('inventory:updated', { vehicleId: booking.vehicle_id, unitId: booking.unit_id, cityCode: booking.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
   res.status(201).json((await toStaffBookings([booking]))[0]);
 });
 
-// GET /v1/staff/refund-requests?status=PENDING|DECIDED  (refunds waiting for an admin, and recent decisions; D-037)
+// GET /v1/staff/refund-requests?status=PENDING|APPROVED|REJECTED|COMPLETED|DECIDED|ALL&city=&q=
 staffRouter.get('/refund-requests', async (req, res) => {
   const auth = requireAuth(req);
   if (!hasPermission(auth, 'payments:refund') && !hasPermission(auth, 'bookings:manage')) throw new AppError(403, 'FORBIDDEN', 'You do not have permission to do that.');
-  const q = parse(z.object({ status: z.enum(['PENDING', 'DECIDED']).default('PENDING') }), req.query);
-  res.json({ items: await listRefundRequests(q.status) });
+  const q = parse(
+    z.object({
+      status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'COMPLETED', 'DECIDED', 'ALL']).default('PENDING'),
+      city: z.enum(['BHILAI', 'DURG', 'RAJNANDGAON']).optional(),
+      q: z.string().trim().max(40).optional(),
+    }),
+    req.query,
+  );
+  res.json({ items: await listRefundRequests(q.status, { city: q.city, q: q.q }) });
 });
 
 // POST /v1/staff/refund-requests/:id/approve  { amountPaise, note? }  (admins only; the amount is the admin's choice)
@@ -517,6 +697,7 @@ staffRouter.post('/refunds/:id/mark-processed', async (req, res) => {
   );
   if (!r) throw notFound('Pending counter refund');
   await audit(pool, { actor: auth, action: 'refund.marked_processed', entityType: 'booking', entityId: r.booking_id, after: { refundId: id }, ip: clientIp(req) });
+  emitRealtime('refund:updated', { id, bookingId: r.booking_id, status: 'PROCESSED' }, { rooms: ['staff:refunds', 'staff:bookings', 'staff:admin'] });
   res.status(204).end();
 });
 
@@ -1343,4 +1524,105 @@ staffRouter.get('/audit', async (req, res) => {
   requirePermission(req, 'reports:view');
   const q = parse(z.object({ entityType: z.string().max(40), entityId: z.string().max(80) }), req.query);
   res.json(await query(pool, 'SELECT id, actor_id, actor_role, action, before, after, created_at FROM audit_log WHERE entity_type = $1 AND entity_id = $2 ORDER BY id', [q.entityType, q.entityId]));
+});
+
+// ---------------------------------------------------------------- OTA app update metadata (Super Admin ONLY; no credentials stored)
+
+type UpdateRow = {
+  id: string;
+  channel: 'development' | 'staging' | 'production';
+  runtime_version: string;
+  update_id: string;
+  release_notes: string;
+  rollout_percent: number;
+  status: 'ACTIVE' | 'ROLLED_BACK';
+  published_by_name: string | null;
+  rolled_back_by_name: string | null;
+  rolled_back_reason: string | null;
+  created_at: Date;
+  rolled_back_at: Date | null;
+};
+
+const mapUpdate = (r: UpdateRow): AppUpdateRelease => ({
+  id: r.id,
+  channel: r.channel,
+  runtimeVersion: r.runtime_version,
+  updateId: r.update_id,
+  releaseNotes: r.release_notes,
+  rolloutPercent: r.rollout_percent,
+  status: r.status,
+  publishedBy: r.published_by_name,
+  rolledBackBy: r.rolled_back_by_name,
+  rolledBackReason: r.rolled_back_reason,
+  createdAt: r.created_at.toISOString(),
+  rolledBackAt: r.rolled_back_at?.toISOString() ?? null,
+});
+
+staffRouter.get('/app-updates', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only a Super Admin can view app update records.');
+  const q = parse(
+    z.object({
+      channel: z.enum(['development', 'staging', 'production']).optional(),
+      runtimeVersion: z.string().trim().max(32).optional(),
+    }),
+    req.query,
+  );
+  const params: unknown[] = [];
+  const where: string[] = ['TRUE'];
+  if (q.channel) { params.push(q.channel); where.push(`r.channel = $${params.length}`); }
+  if (q.runtimeVersion) { params.push(q.runtimeVersion); where.push(`r.runtime_version = $${params.length}`); }
+  const rows = await query<UpdateRow>(
+    pool,
+    `SELECT r.*, pu.name AS published_by_name, ru.name AS rolled_back_by_name
+       FROM app_update_releases r
+       LEFT JOIN users pu ON pu.id = r.published_by
+       LEFT JOIN users ru ON ru.id = r.rolled_back_by
+      WHERE ${where.join(' AND ')}
+      ORDER BY r.created_at DESC LIMIT 50`,
+    params,
+  );
+  res.json({ items: rows.map(mapUpdate) });
+});
+
+staffRouter.post('/app-updates', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only a Super Admin can record app update releases.');
+  const body = parse(
+    z.object({
+      channel: z.enum(['development', 'staging', 'production']),
+      runtimeVersion: z.string().trim().min(1).max(32),
+      updateId: z.string().trim().min(4).max(100),
+      releaseNotes: z.string().trim().max(1000).default(''),
+      rolloutPercent: z.number().int().min(1).max(100).default(100),
+    }),
+    req.body ?? {},
+  );
+  const row = await one<UpdateRow>(
+    pool,
+    `INSERT INTO app_update_releases (channel, runtime_version, update_id, release_notes, rollout_percent, published_by)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING *, (SELECT name FROM users WHERE id = $6) AS published_by_name, NULL::text AS rolled_back_by_name`,
+    [body.channel, body.runtimeVersion, body.updateId, body.releaseNotes, body.rolloutPercent, auth.userId],
+  );
+  await audit(pool, { actor: auth, action: 'app_update.recorded', entityType: 'app_update', entityId: row!.id, after: body, ip: clientIp(req) });
+  res.status(201).json(mapUpdate(row!));
+});
+
+staffRouter.post('/app-updates/:id/rollback', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only a Super Admin can mark an app update rolled back.');
+  const id = parse(z.uuid(), req.params.id);
+  const body = parse(z.object({ reason: z.string().trim().min(5).max(300) }), req.body ?? {});
+  const row = await one<UpdateRow>(
+    pool,
+    `UPDATE app_update_releases
+        SET status = 'ROLLED_BACK', rolled_back_by = $2, rolled_back_reason = $3, rolled_back_at = now()
+      WHERE id = $1
+      RETURNING *, (SELECT name FROM users WHERE id = published_by) AS published_by_name, (SELECT name FROM users WHERE id = $2) AS rolled_back_by_name`,
+    [id, auth.userId, body.reason],
+  );
+  if (!row) throw notFound('App update release');
+  await audit(pool, { actor: auth, action: 'app_update.rolled_back', entityType: 'app_update', entityId: id, after: { updateId: row.update_id, reason: body.reason }, ip: clientIp(req) });
+  res.json(mapUpdate(row));
 });

@@ -1,10 +1,14 @@
 import { GoldBeam } from '../../shared/GoldBeam';
 import DriveBackdrop from '../../shared/DriveBackdrop';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Check, Copy, Download, Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck, Smartphone } from 'lucide-react';
-import { ApiError, changePassword, signIn, signOut, verifyTwoFactor } from '../api';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Check, Copy, Download, Eye, EyeOff, KeyRound, Loader2, LockKeyhole, RotateCcw, ShieldCheck, Smartphone } from 'lucide-react';
+import { ApiError, changePassword, resendTwoFactor, signIn, signOut, verifyTwoFactor } from '../api';
 import type { StaffTwoFactorChallenge } from '../../../../shared/api-types';
+import { StaffOtpDispatchCard, StaffOtpExpiryBar, StaffOtpInput, StaffOtpSentBanner, StaffOtpSuccessPanel, type StaffOtpStatus } from '../components/StaffOtp';
 import { Button, Field, Input } from '../ui';
+
+const RESEND_COOLDOWN_SECONDS = 30;
+const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function Brand() {
   return (
@@ -20,7 +24,9 @@ function Brand() {
 
 type Step =
   | { kind: 'password' }
-  | { kind: 'code'; challenge: StaffTwoFactorChallenge }
+  | { kind: 'dispatch'; challenge: StaffTwoFactorChallenge; expiresAt: number; resendAt: number }
+  | { kind: 'code'; challenge: StaffTwoFactorChallenge; expiresAt: number; resendAt: number; resentCount: number }
+  | { kind: 'verified'; title: string; roleLabel: 'Admin' | 'Staff'; next: () => void }
   | { kind: 'backup'; codes: string[]; begin: () => void };
 
 /** The authenticator link as a QR code (drawn in the browser; the secret never leaves this page). */
@@ -57,13 +63,35 @@ export function SignIn({ notice }: { notice?: string }) {
   const [pw, setPw] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [step, setStep] = useState<Step>({ kind: 'password' });
   const [code, setCode] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
   const [useBackup, setUseBackup] = useState(false);
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const timers = useRef<number[]>([]);
+
+  const schedule = (ms: number, fn: () => void) => {
+    const t = window.setTimeout(fn, ms);
+    timers.current.push(t);
+    return t;
+  };
+  useEffect(() => {
+    const list = timers.current;
+    return () => {
+      list.forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
+
+  useEffect(() => {
+    if (step.kind !== 'code') return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [step.kind]);
 
   const explain = (err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 429) {
@@ -85,7 +113,14 @@ export function SignIn({ notice }: { notice?: string }) {
       // Test mode only (SMS not set up): the sent code is shown and filled in, as in customer sign-in (D-038).
       setCode(challenge.devCode ?? '');
       setUseBackup(false);
-      setStep({ kind: 'code', challenge });
+      const t0 = Date.now();
+      const expiresAt = t0 + challenge.expiresIn * 1000;
+      const resendAt = t0 + RESEND_COOLDOWN_SECONDS * 1000;
+      setNow(t0);
+      setStep({ kind: 'dispatch', challenge, expiresAt, resendAt });
+      schedule(prefersReducedMotion() ? 220 : 620, () => {
+        setStep({ kind: 'code', challenge, expiresAt, resendAt, resentCount: 0 });
+      });
     } catch (err) {
       setError(explain(err, 'Could not sign in.'));
     } finally {
@@ -94,30 +129,85 @@ export function SignIn({ notice }: { notice?: string }) {
   }
 
   async function submitCode(value = code) {
-    if (step.kind !== 'code' || busy) return;
+    if (step.kind !== 'code' || busy || resending) return;
     const clean = value.trim();
-    if (!clean) return setError(useBackup ? 'Enter one of your backup codes.' : 'Enter the 6-digit code from your authenticator app.');
+    if (!clean) {
+      setError(useBackup ? 'Enter one of your backup codes.' : 'Enter the 6-digit code.');
+      setShakeKey((k) => k + 1);
+      return;
+    }
+    if (!useBackup && clean.length !== 6) {
+      setError('Enter all 6 digits of your code.');
+      setShakeKey((k) => k + 1);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const res = await verifyTwoFactor(step.challenge.challenge, clean);
       if (res.user.role === 'CUSTOMER') {
         setError('This is not a staff account.');
+        setShakeKey((k) => k + 1);
         return;
       }
-      if (res.backupCodes?.length) setStep({ kind: 'backup', codes: res.backupCodes, begin: () => void res.begin() });
-      else res.begin();
+      const roleLabel: 'Admin' | 'Staff' = res.user.role === 'ADMIN' ? 'Admin' : 'Staff';
+      const title = step.challenge.mode === 'otp' ? 'OTP Verified Successfully' : 'Verification Successful';
+      const next = res.backupCodes?.length
+        ? () => setStep({ kind: 'backup', codes: res.backupCodes!, begin: () => void res.begin() })
+        : () => void res.begin();
+      // Show the verified animation strictly AFTER the backend confirms the code.
+      setStep({ kind: 'verified', title, roleLabel, next });
+      schedule(prefersReducedMotion() ? 280 : 1200, next);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'TWO_FACTOR_EXPIRED') {
         setStep({ kind: 'password' });
         setInfo(null);
+        setCode('');
         setError(err.message);
       } else {
         setError(explain(err, 'Could not check the code.'));
-        setCode('');
+        setShakeKey((k) => k + 1);
+        schedule(450, () => setCode(''));
       }
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleResend() {
+    if (step.kind !== 'code' || step.challenge.mode !== 'otp' || busy || resending) return;
+    if (now < step.resendAt) return;
+    setResending(true);
+    setError(null);
+    try {
+      const next = await resendTwoFactor(step.challenge.challenge);
+      const t0 = Date.now();
+      setNow(t0);
+      setCode(next.devCode ?? '');
+      setStep({
+        kind: 'code',
+        challenge: next,
+        expiresAt: t0 + next.expiresIn * 1000,
+        resendAt: t0 + RESEND_COOLDOWN_SECONDS * 1000,
+        resentCount: step.resentCount + 1,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        setStep({ kind: 'password' });
+        setCode('');
+        setInfo('Enter your password again to request a fresh code.');
+      } else if (err instanceof ApiError && err.code === 'TWO_FACTOR_EXPIRED') {
+        setStep({ kind: 'password' });
+        setCode('');
+        setError(err.message);
+      } else if (err instanceof ApiError && err.status === 429 && err.retryAfterSeconds) {
+        setStep({ ...step, resendAt: Date.now() + err.retryAfterSeconds * 1000 });
+        setError(explain(err, 'Please wait before requesting another code.'));
+      } else {
+        setError(explain(err, 'Could not resend the code. Please try again.'));
+      }
+    } finally {
+      setResending(false);
     }
   }
 
@@ -145,12 +235,10 @@ export function SignIn({ notice }: { notice?: string }) {
       <DriveBackdrop bgVar="--bg" zIndex={-1} strength={0.85} />
       <div className="auth-aurora" aria-hidden />
       <GoldBeam className="auth-beam" strength={0.85}>
-        <GoldBeam className="auth-beam" strength={0.85}>
-          <form className="auth-card glass" onSubmit={onSubmit ?? ((e) => e.preventDefault())} noValidate>
-            <Brand />
-            {children}
-          </form>
-        </GoldBeam>
+        <form className="auth-card glass" onSubmit={onSubmit ?? ((e) => e.preventDefault())} noValidate>
+          <Brand />
+          {children}
+        </form>
       </GoldBeam>
     </div>
   );
@@ -160,9 +248,17 @@ export function SignIn({ notice }: { notice?: string }) {
     </div>
   ) : null;
 
+  if (step.kind === 'dispatch') {
+    return card(<StaffOtpDispatchCard mode={step.challenge.mode} sentTo={step.challenge.sentTo} />);
+  }
+
+  if (step.kind === 'verified') {
+    return card(<StaffOtpSuccessPanel title={step.title} roleLabel={step.roleLabel} />);
+  }
+
   if (step.kind === 'backup') {
     return card(
-      <>
+      <div className="sotp-step">
         <div>
           <h1 className="auth-title">Save your backup codes</h1>
           <p className="muted">If your phone is lost or changed, each code below signs you in once instead of the app's code. Keep them somewhere safe, away from your phone. They are shown only now.</p>
@@ -188,22 +284,26 @@ export function SignIn({ notice }: { notice?: string }) {
         <Button variant="primary" type="button" disabled={!saved} className="w-full" onClick={step.begin}>
           Continue to the admin panel
         </Button>
-      </>,
+      </div>,
     );
   }
 
   if (step.kind === 'code') {
     const enroll = step.challenge.mode === 'enroll' ? step.challenge.enroll : undefined;
     const otp = step.challenge.mode === 'otp';
+    const expiresInLeft = Math.max(0, Math.ceil((step.expiresAt - now) / 1000));
+    const resendWait = Math.max(0, Math.ceil((step.resendAt - now) / 1000));
+    const otpStatus: StaffOtpStatus = busy ? 'checking' : error ? 'error' : 'idle';
     return card(
-      <>
+      <div className="sotp-step">
+        <StaffOtpSentBanner mode={step.challenge.mode} sentTo={step.challenge.sentTo} resentCount={step.resentCount} />
         <div>
-          <h1 className="auth-title">{enroll ? 'Set up two-step sign-in' : otp ? 'Enter the code we sent' : 'Enter your code'}</h1>
+          <h1 className="auth-title">{enroll ? 'Set up two-step sign-in' : otp ? 'Verify your identity' : 'Enter your code'}</h1>
           <p className="muted">
             {enroll
               ? 'Every owner and staff sign-in now needs a code from an authenticator app as well as the password. This is a one-time set-up.'
               : otp
-                ? `We sent a 6-digit code to ${step.challenge.sentTo ?? 'your phone'}. It works once, for 5 minutes.`
+                ? `Enter the 6-digit verification code sent to ${step.challenge.sentTo ?? 'your phone'}.`
                 : useBackup
                   ? 'Type one of your backup codes. Each one works once.'
                   : 'Open your authenticator app and type the 6-digit code for Paradise Car Rental.'}
@@ -231,51 +331,84 @@ export function SignIn({ notice }: { notice?: string }) {
             <li>Type the 6-digit code the app shows.</li>
           </ol>
         ) : null}
-        <Field label={useBackup ? 'Backup code' : '6-digit code'}>
-          <Input
-            key={useBackup ? 'backup' : 'totp'}
-            value={code}
-            onChange={(e) => {
-              const v = useBackup ? e.target.value.toUpperCase().slice(0, 9) : e.target.value.replace(/\D/g, '').slice(0, 6);
-              setCode(v);
-              if (!useBackup && v.length === 6) void submitCode(v);
-            }}
-            autoComplete="one-time-code"
-            inputMode={useBackup ? 'text' : 'numeric'}
-            autoFocus
-            className="input tf-input num"
-            placeholder={useBackup ? 'XXXX-XXXX' : '123 456'}
-            aria-label={useBackup ? 'Backup code' : 'Code from the authenticator app'}
-          />
-        </Field>
+        {useBackup ? (
+          <Field label="Backup code">
+            <Input
+              key="backup"
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value.toUpperCase().slice(0, 9));
+                setError(null);
+              }}
+              autoComplete="one-time-code"
+              inputMode="text"
+              autoFocus
+              className="input tf-input num"
+              placeholder="XXXX-XXXX"
+              aria-label="Backup code"
+            />
+          </Field>
+        ) : (
+          <div className="field">
+            <span className="field-label">6-digit code</span>
+            <StaffOtpInput
+              value={code}
+              status={otpStatus}
+              shakeKey={shakeKey}
+              disabled={resending || (otp && expiresInLeft === 0)}
+              onChange={(v) => {
+                setCode(v);
+                setError(null);
+                if (v.length === 6 && !busy && !resending && (!otp || expiresInLeft > 0)) void submitCode(v);
+              }}
+            />
+          </div>
+        )}
+        {otp ? <StaffOtpExpiryBar secondsLeft={expiresInLeft} totalSeconds={step.challenge.expiresIn} /> : null}
         {errorNote}
-        <Button variant="primary" type="submit" busy={busy} className="w-full">
-          {enroll ? 'Turn on and sign in' : 'Sign in'}
+        <Button variant="primary" type="submit" busy={busy} disabled={resending || (otp && expiresInLeft === 0) || (!useBackup && code.length !== 6)} className="w-full">
+          {busy ? 'Verifying code…' : enroll ? 'Turn on and sign in' : 'Verify & sign in'}
         </Button>
-        {!enroll && !otp ? (
+        <div className="sotp-meta-row">
           <button
             type="button"
             className="link-btn"
             onClick={() => {
-              setUseBackup((b) => !b);
-              setCode('');
+              setStep({ kind: 'password' });
               setError(null);
+              setInfo(null);
+              setCode('');
             }}
           >
-            {useBackup ? 'Use the code from the app' : 'Lost your phone? Use a backup code'}
+            {otp ? 'Change account' : 'Back'}
           </button>
-        ) : null}
-        <button
-          type="button"
-          className="link-btn"
-          onClick={() => {
-            setStep({ kind: 'password' });
-            setError(null);
-          }}
-        >
-          {otp ? 'No code? Go back and sign in again' : 'Back'}
-        </button>
-      </>,
+          {otp ? (
+            <button type="button" className="sotp-resend-btn num" disabled={resendWait > 0 || resending || busy} onClick={() => void handleResend()}>
+              {resending ? (
+                <>
+                  <Loader2 size={14} className="spin" /> Sending new code…
+                </>
+              ) : (
+                <>
+                  <RotateCcw size={14} /> {resendWait > 0 ? `Resend OTP in ${resendWait}s` : 'Resend OTP'}
+                </>
+              )}
+            </button>
+          ) : !enroll ? (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                setUseBackup((b) => !b);
+                setCode('');
+                setError(null);
+              }}
+            >
+              {useBackup ? 'Use authenticator code' : 'Use backup code'}
+            </button>
+          ) : null}
+        </div>
+      </div>,
       (e) => {
         e.preventDefault();
         void submitCode();
@@ -304,7 +437,7 @@ export function SignIn({ notice }: { notice?: string }) {
       </Field>
       {errorNote}
       <Button variant="primary" type="submit" busy={busy} className="w-full">
-        Continue
+        {busy ? 'Sending code…' : 'Continue'}
       </Button>
       <p className="muted small center">
         <ShieldCheck size={13} /> Two-step sign-in: password, then a one-time code. Customers sign in on the main Paradise website or app.

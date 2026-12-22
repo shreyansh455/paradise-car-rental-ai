@@ -10,7 +10,16 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  *                      Defaults to the Android emulator's alias for the development machine.
  * google-services.json Firebase config for push notifications. Included automatically when present.
  */
-const apiUrl = (process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:4000').replace(/\/+$/, '');
+const appEnv = process.env.APP_ENV ?? 'development';
+const updateChannel = process.env.EXPO_PUBLIC_UPDATE_CHANNEL || (appEnv === 'production' ? 'production' : appEnv === 'staging' ? 'staging' : 'development');
+// Only fall back to emulator loopback in local development; staging/production builds & OTA updates default to the hosted Render API.
+const defaultApiUrl = updateChannel === 'staging' || updateChannel === 'production' || appEnv === 'staging' || appEnv === 'production'
+  ? 'https://paradise-api-d9st.onrender.com'
+  : 'http://10.0.2.2:4000';
+const apiUrl = (process.env.EXPO_PUBLIC_API_URL ?? defaultApiUrl).replace(/\/+$/, '');
+// EAS Update project ID for @shreyyyy22s-team/paradise-car-rental (never store EAS auth tokens in config or client code).
+const easProjectId = process.env.EAS_PROJECT_ID?.trim() || 'e7964eea-0ebd-41f0-bfdd-c97f872bceea';
+const updatesUrl = process.env.EXPO_UPDATES_URL?.trim() || `https://u.expo.dev/${easProjectId}`;
 // A production build must talk to the API over HTTPS only (OTPs, tokens and ID documents travel on this connection).
 // Mark one with APP_ENV=production; it refuses to build with an http:// API.
 if (process.env.APP_ENV === 'production' && !apiUrl.startsWith('https://')) {
@@ -37,12 +46,27 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Paradise',
   slug: 'paradise-car-rental',
+  owner: 'shreyyyy22s-team',
   scheme: 'paradise',
   version: '1.0.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   backgroundColor: BRAND_BG,
+  // Keeps OTA updates strictly compatible with the installed native binary version.
+  // Bump `version` whenever native code, permissions, SDKs or native dependencies change.
+  runtimeVersion: {
+    policy: 'appVersion',
+  },
+  // Expo Updates is linked to @shreyyyy22s-team/paradise-car-rental (override via EAS_PROJECT_ID / EXPO_UPDATES_URL).
+  // JS UpdateManagerHost owns background checks & safe non-interrupting prompts; native keeps crash rollback.
+  updates: {
+    enabled: Boolean(updatesUrl),
+    checkAutomatically: 'ON_ERROR_RECOVERY',
+    fallbackToCacheTimeout: 0,
+    url: updatesUrl,
+    requestHeaders: { 'expo-channel-name': updateChannel },
+  },
   ios: {
     bundleIdentifier: 'com.paradise.carrental',
     supportsTablet: false,
@@ -114,5 +138,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
   ],
   experiments: { typedRoutes: true },
-  extra: { apiUrl },
+  extra: {
+    apiUrl,
+    updateChannel,
+    appEnv,
+    eas: { projectId: easProjectId },
+  },
 });

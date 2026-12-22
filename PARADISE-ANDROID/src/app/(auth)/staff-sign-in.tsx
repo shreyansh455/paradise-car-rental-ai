@@ -1,53 +1,79 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Linking, Pressable, Share, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, Share, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ApiError, api, errorMessage } from '@/api/client';
 import { useAuthFlow } from '@/auth/flow';
 import { deviceInfo, useSession } from '@/auth/session';
+import { BrandLogo } from '@/components/BrandLogo';
 import { Button, IconButton } from '@/components/Button';
 import { Field } from '@/components/Input';
+import { OtpInput, type OtpStatus } from '@/components/OtpInput';
 import { Screen } from '@/components/Screen';
-import { BrandLogo } from '@/components/BrandLogo';
+import { StaffOtpDispatchCard, StaffOtpExpiryBar, StaffOtpSentBanner, StaffOtpSuccessPanel } from '@/components/StaffOtpEffects';
 import { Text } from '@/components/Text';
-import { haptic } from '@/lib/haptics';
+import { useReduceMotion } from '@/lib/accessibility';
+import { haptic, play } from '@/lib/haptics';
 import { enter } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { AuthResponse, StaffLoginResponse, StaffTwoFactorChallenge } from '@shared/api-types';
 
-type Step = { kind: 'password' } | { kind: 'code'; challenge: StaffTwoFactorChallenge } | { kind: 'backup'; codes: string[]; res: AuthResponse };
+type Step =
+  | { kind: 'password' }
+  | { kind: 'dispatch'; challenge: StaffTwoFactorChallenge; expiresAt: number; resendAt: number }
+  | { kind: 'code'; challenge: StaffTwoFactorChallenge; expiresAt: number; resendAt: number; resentCount: number }
+  | { kind: 'verified'; title: string; roleLabel: 'Admin' | 'Staff' }
+  | { kind: 'backup'; codes: string[]; res: AuthResponse };
 
+const RESEND_COOLDOWN_SECONDS = 30;
 const AUTHENTICATOR_STORE = 'https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2';
 
 /**
- * Staff and admin sign-in. Not linked from anywhere a customer looks: it opens by pressing and holding
- * the PARADISE wordmark on the sign-in screen (or the paradise://staff-sign-in link).
- * Staff use their staff ID (work email or mobile) and password; codes and Google are refused for staff.
- *
- * Two steps (D-036): the password, then a 6-digit code from an authenticator app (or a backup code). The first time,
- * the account is linked to the app: "Open in authenticator app" adds it on this phone (or the key is typed in), the
- * first code turns it on, and ten backup codes are shown once.
+ * Staff and admin sign-in (D-036 / D-038).
+ * Features a smooth charcoal-black & champagne-gold animated OTP flow matching the web admin console.
  */
 export default function StaffSignIn() {
   const c = useTheme();
+  const reduce = useReduceMotion();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const [shakeKey, setShakeKey] = useState(0);
   const [useBackup, setUseBackup] = useState(false);
   const [saved, setSaved] = useState(false);
   const [step, setStep] = useState<Step>({ kind: 'password' });
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const completeSignIn = useSession((s) => s.completeSignIn);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const schedule = (ms: number, fn: () => void) => {
+    const t = setTimeout(fn, ms);
+    timers.current.push(t);
+    return t;
+  };
+  useEffect(() => {
+    const list = timers.current;
+    return () => {
+      list.forEach((t) => clearTimeout(t));
+    };
+  }, []);
+
+  useEffect(() => {
+    if (step.kind !== 'code') return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [step.kind]);
 
   const finish = async (res: AuthResponse) => {
     // End any customer session on this phone first (only after the staff sign-in has succeeded).
     if (useSession.getState().status !== 'signedOut') await useSession.getState().signOut({ remote: true });
     await completeSignIn(res);
-    haptic.success();
     useAuthFlow.getState().reset();
     if (router.canDismiss()) router.dismissAll();
     router.replace('/admin');
@@ -64,8 +90,15 @@ export default function StaffSignIn() {
       // Test mode only (SMS not set up): the sent code is filled in, as in customer sign-in (D-038).
       setCode(res.twoFactor.devCode ?? '');
       setUseBackup(false);
-      setStep({ kind: 'code', challenge: res.twoFactor });
-      haptic.tap();
+      const t0 = Date.now();
+      const expiresAt = t0 + res.twoFactor.expiresIn * 1000;
+      const resendAt = t0 + RESEND_COOLDOWN_SECONDS * 1000;
+      setNow(t0);
+      play('tick');
+      setStep({ kind: 'dispatch', challenge: res.twoFactor, expiresAt, resendAt });
+      schedule(reduce ? 220 : 650, () => {
+        setStep({ kind: 'code', challenge: res.twoFactor, expiresAt, resendAt, resentCount: 0 });
+      });
     } catch (err) {
       haptic.error();
       setPassword('');
@@ -76,24 +109,79 @@ export default function StaffSignIn() {
   };
 
   const submitCode = async (value = code) => {
-    if (step.kind !== 'code' || loading) return;
+    if (step.kind !== 'code' || loading || resending) return;
     const clean = value.trim();
-    if (!clean) return;
+    if (!clean || (!useBackup && clean.length !== 6)) {
+      haptic.error();
+      setError(useBackup ? 'Enter one of your backup codes.' : 'Enter all 6 digits of your code.');
+      setShakeKey((k) => k + 1);
+      return;
+    }
     setLoading(true);
     setError(undefined);
     try {
       const res = await api.post<AuthResponse>('/v1/auth/staff/2fa/verify', { challenge: step.challenge.challenge, code: clean }, { auth: false });
-      if (res.backupCodes?.length) {
-        setStep({ kind: 'backup', codes: res.backupCodes, res });
-        haptic.success();
-      } else await finish(res);
+      const roleLabel: 'Admin' | 'Staff' = res.user.role === 'ADMIN' ? 'Admin' : 'Staff';
+      const title = step.challenge.mode === 'otp' ? 'OTP Verified Successfully' : 'Verification Successful';
+      haptic.success();
+      // Show success animation strictly AFTER backend confirms verification.
+      setStep({ kind: 'verified', title, roleLabel });
+      schedule(reduce ? 280 : 1200, () => {
+        if (res.backupCodes?.length) {
+          setStep({ kind: 'backup', codes: res.backupCodes, res });
+        } else {
+          void finish(res);
+        }
+      });
     } catch (err) {
       haptic.error();
-      setCode('');
-      if (err instanceof ApiError && err.code === 'TWO_FACTOR_EXPIRED') setStep({ kind: 'password' });
+      if (err instanceof ApiError && err.code === 'TWO_FACTOR_EXPIRED') {
+        setCode('');
+        setStep({ kind: 'password' });
+      } else {
+        setShakeKey((k) => k + 1);
+        const wrongVal = clean;
+        schedule(450, () => setCode((prev) => (prev === wrongVal ? '' : prev)));
+      }
       setError(errorMessage(err));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const resend = async () => {
+    if (step.kind !== 'code' || step.challenge.mode !== 'otp' || loading || resending) return;
+    if (now < step.resendAt) return;
+    setResending(true);
+    setError(undefined);
+    try {
+      const res = await api.post<StaffLoginResponse>('/v1/auth/staff/2fa/resend', { challenge: step.challenge.challenge }, { auth: false });
+      const t0 = Date.now();
+      setNow(t0);
+      setCode(res.twoFactor.devCode ?? '');
+      play('tick');
+      setStep({
+        kind: 'code',
+        challenge: res.twoFactor,
+        expiresAt: t0 + res.twoFactor.expiresIn * 1000,
+        resendAt: t0 + RESEND_COOLDOWN_SECONDS * 1000,
+        resentCount: step.resentCount + 1,
+      });
+    } catch (err) {
+      haptic.error();
+      if (err instanceof ApiError && err.status === 404) {
+        setCode('');
+        setNotice('Enter your password again to request a fresh code.');
+        setStep({ kind: 'password' });
+      } else if (err instanceof ApiError && err.code === 'TWO_FACTOR_EXPIRED') {
+        setCode('');
+        setStep({ kind: 'password' });
+        setError(errorMessage(err));
+      } else {
+        setError(errorMessage(err));
+      }
+    } finally {
+      setResending(false);
     }
   };
 
@@ -108,6 +196,26 @@ export default function StaffSignIn() {
   };
 
   const close = <IconButton icon="close" label="Close" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} />;
+
+  if (step.kind === 'dispatch') {
+    return (
+      <Screen backdrop narrow right={close}>
+        <View style={{ flex: 1, justifyContent: 'center', marginTop: space.xxl }}>
+          <StaffOtpDispatchCard mode={step.challenge.mode} sentTo={step.challenge.sentTo} />
+        </View>
+      </Screen>
+    );
+  }
+
+  if (step.kind === 'verified') {
+    return (
+      <Screen backdrop narrow>
+        <View style={{ flex: 1, justifyContent: 'center', marginTop: space.xxl }}>
+          <StaffOtpSuccessPanel title={step.title} roleLabel={step.roleLabel} />
+        </View>
+      </Screen>
+    );
+  }
 
   if (step.kind === 'backup') {
     return (
@@ -161,6 +269,9 @@ export default function StaffSignIn() {
   if (step.kind === 'code') {
     const enroll = step.challenge.mode === 'enroll' ? step.challenge.enroll : undefined;
     const otp = step.challenge.mode === 'otp';
+    const expiresInLeft = Math.max(0, Math.ceil((step.expiresAt - now) / 1000));
+    const resendWait = Math.max(0, Math.ceil((step.resendAt - now) / 1000));
+    const otpStatus: OtpStatus = loading ? 'checking' : error ? 'error' : 'idle';
     return (
       <Screen
         backdrop
@@ -168,48 +279,65 @@ export default function StaffSignIn() {
         right={close}
         footer={
           <>
-            <Button label={enroll ? 'Turn on and sign in' : 'Sign in'} icon="lock-closed" onPress={() => void submitCode()} loading={loading} disabled={!code.trim()} />
-            {!enroll && !otp ? (
-              <Button
-                label={useBackup ? 'Use the code from the app' : 'Lost your phone? Use a backup code'}
-                variant="ghost"
-                size="md"
-                onPress={() => {
-                  setUseBackup((b) => !b);
-                  setCode('');
-                  setError(undefined);
-                }}
-              />
-            ) : null}
             <Button
-              label={otp ? 'No code? Sign in again' : 'Back'}
-              variant="ghost"
-              size="md"
-              onPress={() => {
-                setStep({ kind: 'password' });
-                setError(undefined);
-                setNotice(undefined);
-              }}
+              label={loading ? 'Verifying code…' : enroll ? 'Turn on and sign in' : 'Verify & sign in'}
+              icon="lock-closed"
+              onPress={() => void submitCode()}
+              loading={loading}
+              disabled={resending || (otp && expiresInLeft === 0) || (!useBackup && code.length !== 6) || (useBackup && !code.trim())}
             />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xs }}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setStep({ kind: 'password' });
+                  setError(undefined);
+                  setNotice(undefined);
+                  setCode('');
+                }}
+                hitSlop={8}
+              >
+                <Text variant="small" tone="secondary" weight="semibold">
+                  {otp ? 'Change account' : 'Back'}
+                </Text>
+              </Pressable>
+              {otp ? (
+                <Pressable accessibilityRole="button" disabled={resendWait > 0 || resending || loading} onPress={() => void resend()} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {resending ? <ActivityIndicator size="small" color={c.accent} /> : null}
+                  <Text variant="small" tone={resendWait > 0 || resending ? 'tertiary' : 'accent'} weight="bold" tabular>
+                    {resending ? 'Sending…' : resendWait > 0 ? `Resend OTP in ${resendWait}s` : 'Resend OTP'}
+                  </Text>
+                </Pressable>
+              ) : !enroll ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setUseBackup((b) => !b);
+                    setCode('');
+                    setError(undefined);
+                  }}
+                  hitSlop={8}
+                >
+                  <Text variant="small" tone="accent" weight="bold">
+                    {useBackup ? 'Use app code' : 'Use backup code'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           </>
         }
       >
         <Animated.View entering={enter(0)} style={{ gap: space.md, marginTop: space.md }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-            <Ionicons name="shield-checkmark" size={16} color={c.accentText} />
-            <Text variant="label" tone="accent">
-              Two-step sign-in
-            </Text>
-          </View>
-          <Text variant="hero">{enroll ? 'Set up your code' : otp ? 'Enter the code we sent' : 'Enter your code'}</Text>
+          <StaffOtpSentBanner mode={step.challenge.mode} sentTo={step.challenge.sentTo} resentCount={step.resentCount} />
+          <Text variant="hero">{enroll ? 'Set up your code' : otp ? 'Verify your identity' : 'Enter your code'}</Text>
           <Text tone="secondary">
             {enroll
               ? 'Every owner and staff sign-in now needs a code from an authenticator app as well as the password. One-time set-up:'
               : otp
-                ? `We sent a 6-digit code to ${step.challenge.sentTo ?? 'your phone'}. It works once, for 5 minutes.`
+                ? `Enter the 6-digit verification code sent to ${step.challenge.sentTo ?? 'your phone'}.`
                 : useBackup
-                ? 'Type one of your backup codes. Each one works once.'
-                : 'Open your authenticator app and type the 6-digit code for Paradise Car Rental.'}
+                  ? 'Type one of your backup codes. Each one works once.'
+                  : 'Open your authenticator app and type the 6-digit code for Paradise Car Rental.'}
           </Text>
         </Animated.View>
         {enroll ? (
@@ -229,7 +357,7 @@ export default function StaffSignIn() {
         ) : null}
         {otp && step.challenge.devCode ? (
           <Text variant="small" tone="accent">
-            Test mode: SMS is not set up yet, so the code {step.challenge.devCode} is filled in. Tap “Sign in”.
+            Test mode: SMS is not set up yet, so the code {step.challenge.devCode} is filled in. Tap “Verify & sign in”.
           </Text>
         ) : null}
         {notice ? (
@@ -237,40 +365,59 @@ export default function StaffSignIn() {
             {notice}
           </Text>
         ) : null}
-        <Animated.View entering={enter(2)} style={{ gap: space.lg }}>
-          <Field
-            key={useBackup ? 'backup' : 'totp'}
-            label={useBackup ? 'Backup code' : '6-digit code'}
-            icon="keypad-outline"
-            value={code}
-            onChangeText={(t) => {
-              const v = useBackup ? t.toUpperCase().slice(0, 9) : t.replace(/\D/g, '').slice(0, 6);
-              setCode(v);
-              setError(undefined);
-              if (!useBackup && v.length === 6) void submitCode(v);
-            }}
-            keyboardType={useBackup ? 'default' : 'number-pad'}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            textContentType="oneTimeCode"
-            autoComplete={useBackup ? 'off' : 'sms-otp'}
-            autoFocus
-            placeholder={useBackup ? 'XXXX-XXXX' : '123456'}
-            error={error}
-            returnKeyType="go"
-            onSubmitEditing={() => void submitCode()}
-          />
+        <Animated.View entering={enter(2)} style={{ gap: space.md }}>
+          {useBackup ? (
+            <Field
+              key="backup"
+              label="Backup code"
+              icon="keypad-outline"
+              value={code}
+              onChangeText={(t) => {
+                setCode(t.toUpperCase().slice(0, 9));
+                setError(undefined);
+              }}
+              keyboardType="default"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              autoFocus
+              placeholder="XXXX-XXXX"
+              error={error}
+              returnKeyType="go"
+              onSubmitEditing={() => void submitCode()}
+            />
+          ) : (
+            <OtpInput
+              value={code}
+              status={otpStatus}
+              variant="staff"
+              shakeKey={shakeKey}
+              disabled={resending || (otp && expiresInLeft === 0)}
+              onChange={(v) => {
+                setCode(v);
+                setError(undefined);
+                if (v.length === 6 && !loading && !resending && (!otp || expiresInLeft > 0)) void submitCode(v);
+              }}
+            />
+          )}
+          {otp ? <StaffOtpExpiryBar secondsLeft={expiresInLeft} totalSeconds={step.challenge.expiresIn} /> : null}
+          {!useBackup && error ? (
+            <Text variant="small" tone="danger" accessibilityLiveRegion="polite">
+              {error}
+            </Text>
+          ) : null}
         </Animated.View>
       </Screen>
     );
   }
 
   return (
-    <Screen backdrop narrow
+    <Screen
+      backdrop
+      narrow
       right={close}
       footer={
         <>
-          <Button label="Continue" icon="lock-closed" onPress={submitPassword} loading={loading} disabled={!identifier || !password} />
+          <Button label={loading ? 'Sending code…' : 'Continue'} icon="lock-closed" onPress={submitPassword} loading={loading} disabled={!identifier || !password} />
           <Text variant="caption" tone="tertiary" align="center">
             For the Paradise team only. Two-step sign-in; every staff sign-in is recorded.
           </Text>
@@ -286,8 +433,13 @@ export default function StaffSignIn() {
           </Text>
         </View>
         <Text variant="hero">Staff sign-in</Text>
-        <Text tone="secondary">Use the staff ID and password given to you by Paradise, then the code from your authenticator app. Customer codes and Google don’t work here.</Text>
+        <Text tone="secondary">Use the staff ID and password given to you by Paradise, then verify with your one-time code. Customer codes and Google don’t work here.</Text>
       </Animated.View>
+      {notice ? (
+        <Text variant="small" tone="accent" accessibilityLiveRegion="polite">
+          {notice}
+        </Text>
+      ) : null}
       <Animated.View entering={enter(1)} style={{ gap: space.lg }}>
         <Field
           label="Staff ID"

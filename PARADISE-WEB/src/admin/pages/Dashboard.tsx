@@ -18,12 +18,24 @@ export function Dashboard({ user }: { user: User }) {
   const monthStart = `${today.slice(0, 7)}-01`;
   const yearAgo = `${addDays(monthStart, -330).slice(0, 7)}-01`;
   const money = canSeeMoney(user);
-  const month = useLoad<AnalyticsReport>(money ? `m${today}` : null, () => get(`/v1/staff/analytics${qs({ from: monthStart, to: today })}`));
-  const year = useLoad<AnalyticsReport>(money ? `y${today}` : null, () => get(`/v1/staff/analytics${qs({ from: yearAgo, to: today, granularity: 'month' })}`));
-  const services = useLoad<ServiceOverview>('svc', () => get('/v1/staff/services'));
+  const month = useLoad<AnalyticsReport>(
+    money ? `m${today}` : null,
+    () => get(`/v1/staff/analytics${qs({ from: monthStart, to: today })}`),
+    { events: ['booking:created', 'booking:updated', 'booking:cancelled', 'payment:updated', 'refund:approved'], pollMs: 30_000 },
+  );
+  const year = useLoad<AnalyticsReport>(
+    money ? `y${today}` : null,
+    () => get(`/v1/staff/analytics${qs({ from: yearAgo, to: today, granularity: 'month' })}`),
+    { events: ['payment:updated', 'refund:approved'], pollMs: 60_000 },
+  );
+  const services = useLoad<ServiceOverview>('svc', () => get('/v1/staff/services'), { events: ['inventory:updated'], pollMs: 60_000 });
   // Refunds waiting for approval (D-037): a card at the top, which is also how phones reach the Refunds page.
-  const seesRefunds = user.role === 'ADMIN' || user.permissions.includes('payments:refund');
-  const refunds = useLoad<{ items: StaffRefundRequest[] }>(seesRefunds ? 'refunds-waiting' : null, () => get('/v1/staff/refund-requests?status=PENDING'));
+  const seesRefunds = user.role === 'ADMIN' || user.permissions.includes('payments:refund') || user.permissions.includes('bookings:manage');
+  const refunds = useLoad<{ items: StaffRefundRequest[] }>(
+    seesRefunds ? 'refunds-waiting' : null,
+    () => get('/v1/staff/refund-requests?status=PENDING'),
+    { events: ['refund:requested', 'refund:approved', 'refund:rejected', 'refund:updated', 'booking:cancelled'], pollMs: 20_000 },
+  );
   const waiting = refunds.data?.items ?? [];
 
   const m = month.data;

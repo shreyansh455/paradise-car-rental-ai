@@ -117,17 +117,10 @@ export async function revokeAllForUser(db: Db, userId: string, reason: string): 
   await db.query(`UPDATE sessions SET revoked_at = now(), revoke_reason = $2 WHERE user_id = $1 AND revoked_at IS NULL`, [userId, reason]);
 }
 
-/**
- * Reads the bearer token if present. Invalid or revoked tokens produce 401;
- * a missing token leaves req.auth undefined so public routes still work.
- * Role and permissions are read fresh from the database on every request,
- * so revoking a session or changing a role takes effect immediately.
- */
-export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
-  const header = req.headers.authorization;
-  if (!header) return next();
-  const [scheme, token] = header.split(' ');
-  if (scheme !== 'Bearer' || !token) return next(unauthorized('Malformed authorization header.'));
+import type { AuthContext } from '../../lib/http.ts';
+
+/** Verifies a bearer access JWT and reads live role/permissions/session status from PostgreSQL. */
+export async function verifyAccessToken(token: string): Promise<AuthContext> {
   try {
     const { payload } = await jwtVerify(token, secret, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['HS256'] });
     if (payload.typ !== 'access' || typeof payload.sid !== 'string' || !payload.sub) throw unauthorized();
@@ -141,11 +134,29 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     if (!row || row.revoked_at || row.expires_at.getTime() <= Date.now() || row.status !== 'ACTIVE') {
       throw unauthorized('Your session has ended. Please sign in again.', 'SESSION_INVALID');
     }
-    req.auth = { userId: payload.sub, sessionId: payload.sid, role: row.role, permissions: row.permissions, mustChangePassword: row.must_change_password };
+    return { userId: payload.sub, sessionId: payload.sid, role: row.role, permissions: row.permissions, mustChangePassword: row.must_change_password };
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    if (err instanceof joseErrors.JWTExpired) throw unauthorized('Access token expired.', 'TOKEN_EXPIRED');
+    throw unauthorized('Invalid access token.', 'TOKEN_INVALID');
+  }
+}
+
+/**
+ * Reads the bearer token if present. Invalid or revoked tokens produce 401;
+ * a missing token leaves req.auth undefined so public routes still work.
+ * Role and permissions are read fresh from the database on every request,
+ * so revoking a session or changing a role takes effect immediately.
+ */
+export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  const header = req.headers.authorization;
+  if (!header) return next();
+  const [scheme, token] = header.split(' ');
+  if (scheme !== 'Bearer' || !token) return next(unauthorized('Malformed authorization header.'));
+  try {
+    req.auth = await verifyAccessToken(token);
     next();
   } catch (err) {
-    if (err instanceof AppError) return next(err);
-    if (err instanceof joseErrors.JWTExpired) return next(unauthorized('Access token expired.', 'TOKEN_EXPIRED'));
-    next(unauthorized('Invalid access token.', 'TOKEN_INVALID'));
+    next(err);
   }
 }

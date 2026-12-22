@@ -11,6 +11,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ReducedMotionConfig } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { persistOptions, queryClient } from '@/api/queryClient';
+import { RealtimeSyncHost } from '@/api/realtime';
 import { onSignedOut, useSession } from '@/auth/session';
 import { NotificationBannerHost } from '@/components/NotificationBanner';
 import { PaymentResultHost } from '@/components/PaymentResult';
@@ -18,6 +19,7 @@ import { CinematicIntro } from '@/components/CinematicIntro';
 import { useReduceMotionMode } from '@/lib/accessibility';
 import { LockScreen } from '@/components/LockScreen';
 import { OfflineBanner, ToastHost } from '@/components/Feedback';
+import { UpdateManagerHost } from '@/lib/updates';
 import { registerForPush, useNotificationLinks } from '@/lib/push';
 import { usePrefs } from '@/store/prefs';
 import { ThemeProvider, useTheme } from '@/theme/ThemeProvider';
@@ -67,6 +69,8 @@ function Navigator() {
       <OfflineBanner />
       <ToastHost />
       {status === 'signedIn' ? <NotificationBannerHost key={userId ?? 'me'} /> : null}
+      {status === 'signedIn' ? <RealtimeSyncHost /> : null}
+      <UpdateManagerHost />
       <PaymentResultHost />
       {status === 'locked' && <LockScreen />}
     </View>

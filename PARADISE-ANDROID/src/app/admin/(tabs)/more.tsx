@@ -78,6 +78,12 @@ export default function AdminMore() {
       <Animated.View entering={enter(2)}>
         <Card padded={false}>
           <ListRow icon="key-outline" title="Change password" subtitle="At least 12 characters" onPress={() => router.push('/admin/set-password')} />
+          {user?.role === 'ADMIN' ? (
+            <>
+              <Divider inset={64} />
+              <ListRow icon="cloud-download-outline" title="App Updates (OTA)" subtitle="Version, channel, release history and rollback" onPress={() => router.push('/admin/updates' as never)} />
+            </>
+          ) : null}
           <Divider inset={64} />
           <ListRow icon="settings-outline" title="Settings" subtitle="Theme, fingerprint unlock, haptics and motion" onPress={() => router.push('/settings')} />
         </Card>

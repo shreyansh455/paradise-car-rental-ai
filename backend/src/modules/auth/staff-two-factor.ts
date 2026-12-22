@@ -25,6 +25,7 @@ import type { UserRow } from '../users/repo.ts';
 
 const VERIFY_TTL_SECONDS = 5 * 60;
 const ENROLL_TTL_SECONDS = 10 * 60;
+export const OTP_RESEND_COOLDOWN_SECONDS = 30;
 export const CHALLENGE_MAX_ATTEMPTS = 5;
 
 const seal = (secret: Buffer) => encrypt(secret, config.DOCUMENT_ENCRYPTION_KEY);
@@ -42,6 +43,7 @@ export type ChallengeRow = {
   device_name: string | null;
   expires_at: Date;
   used_at: Date | null;
+  created_at: Date;
 };
 
 /** After a correct password: replaces any earlier open challenge for this account with a new one. */
@@ -99,6 +101,13 @@ async function startOtpChallenge(db: Db, user: UserRow, device?: DeviceInfo): Pr
     sentTo: channel === 'SMS' ? maskPhone(destination) : maskEmail(destination),
     ...(devCodeVisible(channel) ? { devCode: code } : {}),
   };
+}
+
+/** Rotates an active OTP challenge to send a fresh code, enforcing the resend cooldown and per-account rate limit. */
+export async function resendOtpChallenge(db: Db, c: ChallengeRow, user: UserRow): Promise<StaffTwoFactorChallenge> {
+  if (c.mode !== 'OTP') throw badRequest('RESEND_NOT_SUPPORTED', 'A new code cannot be sent for authenticator sign-in.');
+  const deviceInfo = c.platform ? { platform: c.platform as 'android' | 'ios' | 'web', name: c.device_name ?? undefined } : undefined;
+  return startOtpChallenge(db, user, deviceInfo);
 }
 
 const otpHash = (challengeId: string, code: string) => hmacHex(config.OTP_PEPPER, `staff-otp:${challengeId}:${code}`);

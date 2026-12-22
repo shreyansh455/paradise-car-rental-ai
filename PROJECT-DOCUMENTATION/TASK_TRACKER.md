@@ -152,3 +152,28 @@ Last updated: 20 Dec 2026, session S-17 (addendum: COUPON-01..05, T-94).
 | COUPON-03 | Web Admin `Marketing → Coupons & Discounts` (`/admin/#/coupons`) & customer checkout Apply/Remove coupon (`Booking.tsx`) | 🟡 | T-94: `vite build` exit 0 (`Coupons` & `Booking` chunks); interactive browser E2E pending |
 | COUPON-04 | Android Admin `More → Coupons & discounts` (`/admin/coupons`) & customer checkout Apply/Remove coupon (`book/[vehicleId].tsx`, `PriceBreakdown.tsx`) | 🟡 | T-94: `tsc` ✅, `expo lint` ✅, Jest 32/32 ✅; APK rebuild & on-device check pending |
 | COUPON-05 | Live Razorpay capture/refund webhook verification with coupons | ⛔ | Needs Razorpay test/live keys (demo payment + refund basis verified in T-94) |
+
+## SYNC: Cross-Platform Real-Time Synchronization (BUG-073)
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| SYNC-01 | Authenticated Socket.IO hub (`backend/src/lib/realtime.ts`) with role/permission rooms, non-sensitive payloads, all 10 events emitted post-commit, idempotent `requestRefund()` | ✅ | T-95: `realtime-sync.test.ts` 2/2, `bookings.test.ts` 18/18, `payments.test.ts` 17/17, `demo-payments.test.ts` 3/3 |
+| SYNC-02 | Web Admin real-time client, `useLoad()` events/focus/polling fallback, `ConnectionBadge`, unified Bookings/Refunds filters, `PARADISE-WEB/.env.example`, `render.yaml` `VITE_WS_URL` | ✅ | T-95: `vite build` exit 0 (live Render browser check pending push) |
+| SYNC-03 | Android real-time client (`RealtimeSyncHost`, `NetInfo` + `AppState`), `ConnectionPill`, unified Bookings/Refunds filters, truthful `gatewayStatus` | ✅ | T-95: `tsc`/lint/Jest 32/32 exit 0 (rebuilt APK + live device check pending) |
+| SYNC-04 | End-to-end live Android + iPhone + Mac browser walkthrough on Render + Supabase | ⛔ | Needs owner approval to commit & push to `origin/main` (so Render deploys Socket.IO) and install rebuilt APK |
+
+## BOOKING REQUEST UI & FLEXIBLE HANDOVER
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| DOCVIEW-01 | Spacious DL Front/Back & Aadhaar viewer + full-screen lightbox (zoom/pinch/pan/rotate/prev-next/original download) + `POST /v1/staff/documents/:id/review` (Approve/Re-upload/Reject) on Web & Android | ✅ | T-96: `handover-documents.test.ts` 2/2, Web `vite build` ✅ (live browser/device gesture QA pending) |
+| HANDOVER-01 | Remove fixed 3-hour `TOO_EARLY` restriction, add migration `020_handover_details.sql` (fuel, checklist, notes; reuses `pickup_at`/`handed_over_at`/`handed_over_by`), preserve APP doc verification & audit notes | ✅ | T-96: `handover-documents.test.ts` 2/2, `bookings.test.ts` 18/18 |
+
+## OTA APP UPDATES (Expo Updates / EAS Update)
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| OTA-01 | Install `expo-updates@58.0.24`, add `eas.json` (`development`/`staging`/`production`), `runtimeVersion: appVersion` & safe conditional `updates` config in `app.config.ts` | ✅ | T-97: SDK 58 installed, `app.config.ts` validated |
+| OTA-02 | Background `UpdateManagerHost` (`src/lib/updates.tsx`) with sensitive-flow guard, throttle & AsyncStorage metadata | 🟡 | Unit tests & typecheck in T-97; device testing waits for OTA-04 |
+| OTA-03 | Super Admin `App Updates` screen (`src/app/admin/updates.tsx`) + migration `021_app_updates.sql` + ADMIN-only `/v1/staff/app-updates` API + `OTA_UPDATES.md` guide | ✅ | T-97: `app-updates.test.ts` 1/1, `typecheck` exit 0 |
+| OTA-04 | Live EAS project link (`eas init`), bootstrap APK containing `expo-updates`, and physical device test of download, restart, rollback & offline | ⛔ | Needs owner Expo account login (`npx eas-cli login && npx eas-cli init`) |

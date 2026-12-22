@@ -49,6 +49,7 @@ import type {
   Coupon,
   CouponAnalyticsReport,
   CouponWriteBody,
+  AppUpdateRelease,
 } from '@shared/api-types';
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -289,19 +290,40 @@ export const useAssistant = () => useMutation({ mutationFn: (messages: Assistant
 
 // ---------------------------------------------------------------- staff
 
-export function useStaffBookings(status: string | undefined, q?: string) {
+export function useStaffBookings(status: string | undefined, q?: string, city?: string) {
   return useInfiniteQuery({
-    queryKey: ['staff-bookings', status, q],
+    queryKey: ['staff-bookings', status, q, city],
     initialPageParam: '' as string,
-    refetchInterval: 30_000,
-    queryFn: ({ pageParam }) => api.get<Paginated<StaffBooking>>(`/v1/staff/bookings${qs({ status, q, limit: 20, cursor: pageParam || undefined })}`),
+    // Fast fallback polling when offline/reconnecting; Socket.IO triggers immediate invalidation when live.
+    refetchInterval: 20_000,
+    queryFn: ({ pageParam }) => api.get<Paginated<StaffBooking>>(`/v1/staff/bookings${qs({ status, q, city, limit: 20, cursor: pageParam || undefined })}`),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
 
-/** Refunds waiting for an admin's approval, or recent decisions (D-037). */
-export const useRefundRequests = (status: 'PENDING' | 'DECIDED', enabled = true) =>
-  useQuery({ queryKey: ['refund-requests', status], enabled, refetchInterval: 30_000, queryFn: () => api.get<{ items: StaffRefundRequest[] }>(`/v1/staff/refund-requests?status=${status}`) });
+export type RefundListStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'COMPLETED' | 'DECIDED' | 'ALL';
+
+/** Refunds waiting for an admin's approval, or decided/completed history (D-037). */
+export const useRefundRequests = (status: RefundListStatus, enabled = true, city?: string) =>
+  useQuery({
+    queryKey: ['refund-requests', status, city],
+    enabled,
+    refetchInterval: 20_000,
+    queryFn: () => api.get<{ items: StaffRefundRequest[] }>(`/v1/staff/refund-requests${qs({ status, city })}`),
+  });
+
+/** Marks an offline/counter refund as actually paid back to the customer. */
+export function useMarkRefundProcessed() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (refundId: string) => api.post<void>(`/v1/staff/refunds/${refundId}/mark-processed`, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['refund-requests'] });
+      void qc.invalidateQueries({ queryKey: ['staff-booking'] });
+      void qc.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
 
 /** Admins only: approve a refund with an amount, or reject it with a note for the customer. */
 export function useRefundDecision() {
@@ -313,6 +335,18 @@ export function useRefundDecision() {
       void qc.invalidateQueries({ queryKey: ['refund-requests'] });
       void qc.invalidateQueries({ queryKey: ['staff-booking'] });
       void qc.invalidateQueries({ queryKey: ['analytics'] });
+    },
+  });
+}
+
+export function useReviewDocument(bookingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ docId, action, reason }: { docId: string; action: 'APPROVE' | 'REJECT' | 'REUPLOAD'; reason?: string }) =>
+      api.post<StaffBookingDocument>(`/v1/staff/documents/${docId}/review`, { action, reason }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['staff-booking', bookingId] });
+      void qc.invalidateQueries({ queryKey: ['staff-bookings'] });
     },
   });
 }
@@ -715,4 +749,22 @@ export function useTrackerLink(unitId: string) {
     }),
     unlink: useMutation({ mutationFn: () => api.del<void>(`/v1/staff/tracking/units/${unitId}/tracker`), onSuccess: done }),
   };
+}
+
+// ---------------------------------------------------------------- Super Admin: OTA app updates metadata
+
+export const useAppUpdates = (channel?: string, runtimeVersion?: string, enabled = true) =>
+  useQuery({
+    queryKey: ['app-updates', channel, runtimeVersion],
+    enabled,
+    queryFn: () => api.get<{ items: AppUpdateRelease[] }>(`/v1/staff/app-updates${qs({ channel, runtimeVersion })}`),
+  });
+
+export function useRecordAppUpdateRollback() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      api.post<AppUpdateRelease>(`/v1/staff/app-updates/${id}/rollback`, { reason }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['app-updates'] }),
+  });
 }
