@@ -25,3 +25,12 @@ dist-ssr
 
 # Built APKs to share (large binaries, never committed)
 releases/
+
+# Environment secrets (never commit real .env files; keep examples)
+.env
+.env.*
+!.env.example
+!.env.test.example
+
+# Raw downloaded reference datasets (never committed)
+assistant-data/raw/

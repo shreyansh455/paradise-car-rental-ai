@@ -68,6 +68,8 @@ export default function AdminMore() {
           <Divider inset={64} />
           <ListRow icon="sparkles-outline" title="Paradise Assistant" subtitle="Ask about revenue, cars and services in English or Hindi" onPress={() => router.push('/admin/assistant')} />
           <Divider inset={64} />
+          <ListRow icon="pricetag-outline" title="Coupons & discounts" subtitle="Create, pause, track redemptions and revenue" onPress={() => router.push('/admin/coupons' as never)} />
+          <Divider inset={64} />
           <ListRow icon="construct-outline" title="Service & maintenance" subtitle="Overdue and upcoming services, cars in the workshop" onPress={() => router.push('/admin/services')} />
           <Divider inset={64} />
           <ListRow icon="add-circle-outline" title="Walk-in booking" subtitle="Book a car for a customer at the counter" onPress={() => router.push('/staff/new')} />

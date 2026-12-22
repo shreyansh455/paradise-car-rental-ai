@@ -20,8 +20,10 @@ export interface ActiveEntities {
   customerName?: string;
   customerPhone?: string;
   branch?: string;
-  lastTopic?: 'odometer' | 'service' | 'pricing' | 'insurance' | 'puc' | 'booking' | 'payment' | 'revenue' | 'fleet';
+  lastTopic?: 'odometer' | 'service' | 'pricing' | 'insurance' | 'puc' | 'booking' | 'payment' | 'revenue' | 'fleet' | 'coupon';
   lastIntent?: string;
+  lastCouponId?: string;
+  lastCouponCode?: string;
 }
 
 export interface MemoryConversation {

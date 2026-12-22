@@ -49,6 +49,9 @@ export default function Book() {
   const [pickupAt, setPickupAt] = useState<Date>(search.pickupAt ?? defaultTrip().pickupAt);
   const [dropAt, setDropAt] = useState<Date>(search.dropAt ?? defaultTrip().dropAt);
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: user?.name ?? '',
     phone: (user?.phone ?? '').replace('+91', ''),
@@ -67,12 +70,31 @@ export default function Book() {
   const [mountedAt] = useState(() => Date.now());
   const minPickup = useMemo(() => new Date(mountedAt + (config.data?.minLeadMinutes ?? 120) * 60_000), [mountedAt, config.data?.minLeadMinutes]);
 
-  const requote = () => {
+  const requote = (couponOverride?: string | null) => {
     if (!cityCode) return;
-    quoteM.mutate({ vehicleId, pickupCity: cityCode, pickupAt: pickupAt.toISOString(), dropAt: dropAt.toISOString() }, { onSuccess: setQuote, onError: () => setQuote(null) });
+    const codeToUse = couponOverride !== undefined ? couponOverride : appliedCoupon;
+    quoteM.mutate(
+      { vehicleId, pickupCity: cityCode, pickupAt: pickupAt.toISOString(), dropAt: dropAt.toISOString(), couponCode: codeToUse ?? undefined },
+      {
+        onSuccess: (q) => {
+          setQuote(q);
+          setCouponError(null);
+        },
+        onError: (err) => {
+          if (codeToUse && err instanceof ApiError && err.code.startsWith('COUPON_')) {
+            setCouponError(err.message);
+            setAppliedCoupon(null);
+          } else {
+            setQuote(null);
+          }
+        },
+      },
+    );
   };
-  const quoteError = quoteM.error && !quoteM.isPending ? errorMessage(quoteM.error) : null;
-  useEffect(requote, [vehicleId, cityCode, pickupAt.getTime(), dropAt.getTime()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const quoteError = quoteM.error && !quoteM.isPending && !couponError ? errorMessage(quoteM.error) : null;
+  useEffect(() => {
+    requote();
+  }, [vehicleId, cityCode, pickupAt.getTime(), dropAt.getTime(), appliedCoupon]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const validateDriver = () => {
     const e: Record<string, string> = {};
@@ -184,6 +206,40 @@ export default function Book() {
                   </Text>
                 </Card>
               )}
+              <Card style={{ gap: space.sm }}>
+                <Field
+                  label="Coupon code"
+                  icon="pricetag-outline"
+                  value={couponInput}
+                  onChangeText={(t) => setCouponInput(t.toUpperCase())}
+                  autoCapitalize="characters"
+                  placeholder="PARADISE10"
+                  error={couponError ?? undefined}
+                />
+                {appliedCoupon ? (
+                  <Button
+                    label={`Remove ${appliedCoupon}`}
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => {
+                      setAppliedCoupon(null);
+                      setCouponInput('');
+                      setCouponError(null);
+                    }}
+                  />
+                ) : (
+                  <Button
+                    label="Apply coupon"
+                    variant="secondary"
+                    size="sm"
+                    disabled={!couponInput.trim() || quoteM.isPending}
+                    onPress={() => {
+                      setCouponError(null);
+                      setAppliedCoupon(couponInput.trim().toUpperCase());
+                    }}
+                  />
+                )}
+              </Card>
               <PriceBreakdown b={quote.breakdown} />
             </>
           ) : null}

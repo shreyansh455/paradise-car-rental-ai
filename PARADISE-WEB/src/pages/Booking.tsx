@@ -84,8 +84,20 @@ function PriceLines({ b }: { b: PriceBreakdown }) {
           </div>
         </div>
       )}
+      {b.coupon ? (
+        <div className={row} data-testid="coupon-line">
+          <span className="text-emerald-500">Original rental</span>
+          <span className="text-[var(--text-secondary)] line-through text-base">{rupees(b.coupon.originalRentalPaise)}</span>
+        </div>
+      ) : null}
+      {b.coupon ? (
+        <div className={`${row} p-4 bg-emerald-500/10 rounded-2xl border border-emerald-500/25`}>
+          <span className="text-emerald-500">Coupon {b.coupon.code}</span>
+          <span className="text-emerald-500 font-bold text-base">−{rupees(b.coupon.discountPaise)}</span>
+        </div>
+      ) : null}
       <div className={row}>
-        <span className="text-[var(--text-secondary)]">Rental</span>
+        <span className="text-[var(--text-secondary)]">{b.coupon ? 'Discounted rental' : 'Rental'}</span>
         <span className="text-[var(--text-primary)] text-base">{rupees(b.rentalPaise)}</span>
       </div>
       <div className={row}>
@@ -194,6 +206,9 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
   const [quoting, setQuoting] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [quoteNonce, setQuoteNonce] = useState(0);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
 
   // ---- Driver
   const [formData, setFormData] = useState({
@@ -262,15 +277,27 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
     setQuoting(true);
     const t = window.setTimeout(async () => {
       try {
-        const q = await createQuote({ vehicleId: car.id, pickupCity: cityCode, pickupAt: pickupAt.toISOString(), dropAt: dropAt.toISOString() });
+        const q = await createQuote({
+          vehicleId: car.id,
+          pickupCity: cityCode,
+          pickupAt: pickupAt.toISOString(),
+          dropAt: dropAt.toISOString(),
+          couponCode: appliedCoupon ?? undefined,
+        });
         if (!alive) return;
         setQuote(q);
         setQuoteError(null);
+        setCouponError(null);
         onTripChange({ city: cityCode, pickupAt, dropAt });
       } catch (err) {
         if (!alive) return;
-        setQuote(null);
-        setQuoteError(errorMessage(err));
+        if (appliedCoupon && err instanceof ApiError && err.code.startsWith('COUPON_')) {
+          setCouponError(err.message);
+          setAppliedCoupon(null);
+        } else {
+          setQuote(null);
+          setQuoteError(errorMessage(err));
+        }
       } finally {
         if (alive) setQuoting(false);
       }
@@ -280,7 +307,7 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
       clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [car.id, cityCode, pickupAt?.getTime(), dropAt?.getTime(), quoteNonce]);
+  }, [car.id, cityCode, pickupAt?.getTime(), dropAt?.getTime(), quoteNonce, appliedCoupon]);
 
   const changePickupDate = (d: string) => {
     setPickupDate(d);
@@ -738,6 +765,40 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
                 </div>
 
                 <div className="p-8 md:p-10">
+                  <div className="mb-6 space-y-2">
+                    <label className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest block">Coupon code</label>
+                    <div className="flex gap-2">
+                      <input
+                        className="flex-1 bg-[var(--input-bg)] border border-[var(--input-border)] rounded-2xl px-4 py-3 text-sm font-black uppercase tracking-wider text-[var(--text-primary)] outline-none focus:border-amber-500"
+                        placeholder="PARADISE10"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        maxLength={24}
+                      />
+                      {appliedCoupon ? (
+                        <button
+                          type="button"
+                          onClick={() => { setAppliedCoupon(null); setCouponInput(''); setCouponError(null); }}
+                          className="px-4 py-3 rounded-2xl border border-rose-500/40 text-rose-500 text-xs font-black uppercase tracking-wider"
+                        >
+                          Remove
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!couponInput.trim() || quoting}
+                          onClick={() => { setCouponError(null); setAppliedCoupon(couponInput.trim().toUpperCase()); }}
+                          className="px-5 py-3 rounded-2xl bg-amber-500 text-black text-xs font-black uppercase tracking-wider disabled:opacity-40"
+                        >
+                          Apply
+                        </button>
+                      )}
+                    </div>
+                    {couponError ? <p className="text-[11px] font-bold text-rose-500">{couponError}</p> : null}
+                    {quote?.breakdown.coupon ? (
+                      <p className="text-[11px] font-bold text-emerald-500">Applied {quote.breakdown.coupon.code} — saved {rupees(quote.breakdown.coupon.discountPaise)}</p>
+                    ) : null}
+                  </div>
                   {quote ? (
                     <>
                       {!quote.available && (

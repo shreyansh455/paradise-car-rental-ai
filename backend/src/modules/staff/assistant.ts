@@ -25,6 +25,15 @@ import {
   isDevChangeCategory,
   recordLearningExample,
 } from './intelligence/capabilities.ts';
+import {
+  getActiveLearningConfig,
+  matchLearnedAvailabilityIntent,
+  observeInteraction,
+  recordCorrectionFeedback,
+} from './intelligence/self-learning.ts';
+import { applySttCorrections } from './intelligence/stt-vocabulary.ts';
+import { generateUniqueCouponCode, listCoupons } from '../coupons/service.ts';
+import { parseNaturalDate } from './vehicle-registry.ts';
 import { getSettings } from '../../lib/settings.ts';
 import { undoVehicleChange } from './vehicle-profile.ts';
 import { claudeAnswer, type ChatTurn } from './assistant-claude.ts';
@@ -219,17 +228,26 @@ export async function confirmReply(auth: AuthContext, proposalId: string, lang: 
   try {
     const result = await executeProposalDetailed(auth, proposalId, ip);
     const done = result.actions;
+    const createdCoupon = done.find((a) => a.kind === 'CREATE_COUPON');
+    const toggledCoupon = done.find((a) => a.kind === 'TOGGLE_COUPON');
+    const customReply = createdCoupon
+      ? `Ho gaya! ${createdCoupon.car.replace(/^Coupon\s+/i, '')} coupon activate ho gaya hai. Customers checkout par iska use kar sakte hain.`
+      : toggledCoupon
+        ? `Ho gaya! ${toggledCoupon.car.replace(/^Coupon\s+/i, '')} ka status ab ${toggledCoupon.after} hai aur database mein verify ho gaya.`
+        : null;
     return {
       intent: 'EXECUTED',
       language: lang,
       verified: result.verified,
       operationId: result.operationId,
-      reply: L(lang, {
-        en: `Done and verified. ${done.length} ${done.length === 1 ? 'change was' : 'changes were'} saved and recorded in the audit log.`,
-        hi: `हो गया और वेरिफाई हो गया। ${done.length} बदलाव सेव हो गए और ऑडिट लॉग में दर्ज हैं।`,
-        hinglish: `Ho gaya aur verify ho gaya. ${done.length} ${done.length === 1 ? 'change' : 'changes'} save ho gaye aur audit log mein record hain.`,
-      }),
-      speech: L(lang, { en: 'Done and verified. Changes saved.', hi: 'हो गया, बदलाव सेव हो गए।', hinglish: 'Ho gaya, changes save ho gaye.' }),
+      reply:
+        customReply ??
+        L(lang, {
+          en: `Done and verified. ${done.length} ${done.length === 1 ? 'change was' : 'changes were'} saved and recorded in the audit log.`,
+          hi: `हो गया और वेरिफाई हो गया। ${done.length} बदलाव सेव हो गए और ऑडिट लॉग में दर्ज हैं।`,
+          hinglish: `Ho gaya aur verify ho gaya. ${done.length} ${done.length === 1 ? 'change' : 'changes'} save ho gaye aur audit log mein record hain.`,
+        }),
+      speech: customReply ?? L(lang, { en: 'Done and verified. Changes saved.', hi: 'हो गया, बदलाव सेव हो गए।', hinglish: 'Ho gaya, changes save ho gaye.' }),
       rows: done.map((a) => ({ title: a.car, subtitle: a.label, value: a.before ? `${a.before} → ${a.after}` : a.after })),
       suggestions: SUGGESTIONS[lang],
     };
@@ -241,7 +259,12 @@ export async function confirmReply(auth: AuthContext, proposalId: string, lang: 
   }
 }
 
-export async function answer(db: Db, auth: AuthContext, input: { message: string; unitId?: string; conversationId?: string; history?: ChatTurn[]; idempotencyKey?: string }, ip = 'unknown'): Promise<AdminAssistantResponse> {
+export async function answer(db: Db, auth: AuthContext, rawInput: { message: string; unitId?: string; conversationId?: string; history?: ChatTurn[]; idempotencyKey?: string; channel?: 'web' | 'android' | 'voice' | 'api' }, ip = 'unknown'): Promise<AdminAssistantResponse> {
+  const startedAt = Date.now();
+  const activeLearning = await getActiveLearningConfig(db);
+  // Apply server-side STT post-corrections (e.g. "swif" -> "Swift", "dhai hazaar" -> "2500", "bada do" -> "badha do")
+  const correctedMessage = rawInput.channel === 'voice' ? applySttCorrections(rawInput.message) : rawInput.message;
+  const input = correctedMessage !== rawInput.message ? { ...rawInput, message: correctedMessage } : rawInput;
   const prefs = await getPreferences(db, auth.userId);
   const detectedLang = detectLanguage(input.message);
   // Hinglish FIRST: explicit admin preference wins; Devanagari auto-switches to Hindi; default is always Hinglish.
@@ -259,29 +282,49 @@ export async function answer(db: Db, auth: AuthContext, input: { message: string
   const conv = await getOrCreateConversation(db, auth.userId, input.conversationId);
   await appendMessage(db, auth.userId, conv.id, 'user', input.message);
 
-  // Helper to persist assistant reply, capture sanitized learning example & attach conversationId + category
+  // Helper to persist assistant reply, capture sanitized learning telemetry & attach conversationId + category
   const finish = async (res: AdminAssistantResponse, entityPatch?: Partial<typeof conv.activeEntities>): Promise<AdminAssistantResponse> => {
     const mergedEntities = entityPatch ? await updateConversationContext(db, auth.userId, conv.id, { ...entityPatch, lastIntent: res.intent }) : conv.activeEntities;
     await appendMessage(db, auth.userId, conv.id, 'assistant', res.reply, { intent: res.intent, entities: mergedEntities });
     const execStatus =
       res.intent === 'EXECUTED'
         ? 'EXECUTED'
-        : res.intent === 'PROPOSAL' || res.changeRequest
-          ? 'PROPOSED'
-          : res.intent === 'CLARIFY'
-            ? 'CLARIFIED'
-            : res.intent === 'WRITE_REFUSED'
-              ? 'BLOCKED'
-              : 'ANSWERED';
+        : res.intent === 'CANCELLED'
+          ? 'CANCELLED'
+          : res.intent === 'PROPOSAL' || res.changeRequest
+            ? 'PROPOSED'
+            : res.intent === 'CLARIFY'
+              ? 'CLARIFIED'
+              : res.intent === 'WRITE_REFUSED'
+                ? 'BLOCKED'
+                : 'ANSWERED';
+    const resolvedTool = res.changeRequest ? 'create_change_request' : res.proposal?.actions[0]?.kind ?? res.intent;
     await recordLearningExample(db, {
       command: input.message,
       language: lang,
       classifiedCategory: res.requestCategory ?? requestCategory,
       detectedIntent: res.intent,
       resolvedEntity: entityPatch?.carLabel ?? conv.activeEntities.carLabel,
-      selectedTool: res.changeRequest ? 'create_change_request' : res.proposal?.actions[0]?.kind ?? res.intent,
-      executionStatus: execStatus,
+      selectedTool: resolvedTool,
+      executionStatus: execStatus === 'CANCELLED' ? 'ANSWERED' : execStatus,
       clarificationNeeded: res.intent === 'CLARIFY',
+    });
+    await observeInteraction(db, {
+      adminId: auth.userId,
+      conversationId: conv.id,
+      channel: input.channel ?? 'api',
+      command: input.message,
+      language: lang,
+      classifiedCategory: res.requestCategory ?? requestCategory,
+      detectedIntent: res.intent,
+      selectedTool: resolvedTool,
+      resolvedUnitId: entityPatch?.unitId ?? conv.activeEntities.unitId ?? null,
+      resolvedEntity: entityPatch?.carLabel ?? conv.activeEntities.carLabel ?? null,
+      executionStatus: execStatus,
+      verified: res.intent === 'EXECUTED' && Boolean(res.verified),
+      latencyMs: Date.now() - startedAt,
+      clarificationNeeded: res.intent === 'CLARIFY',
+      configVersion: activeLearning.version,
     });
     return { ...res, requestCategory: res.requestCategory ?? requestCategory, conversationId: conv.id };
   };
@@ -516,6 +559,389 @@ export async function answer(db: Db, auth: AuthContext, input: { message: string
       }),
       speech: `Plan ready hai aur approval queue mein save ho gaya. Abhi code change nahi hua.`,
       rows: cr.affectedFiles.slice(0, 6).map((f) => ({ title: f, subtitle: cr.requestCategory.replace(/_/g, ' '), value: cr.riskLevel })),
+      suggestions: SUGGESTIONS[lang],
+    });
+  }
+
+  // 1a-7. Smart Coupon & Discount Management (Hinglish voice/text control, preview + confirm + DB verify)
+  // Uppercase code regex has NO /i flag so lowercase English "weekend" never hijacks temporary pricing commands!
+  const mentionsCoupon = /\b(coupon|coupons|promo|voucher|discount\s+code|कूपन)\b/i.test(tLow) || /\b(PARADISE[A-Z0-9_-]+|WEEKEND[A-Z0-9_-]+|SAVE[A-Z0-9_-]+)\b/.test(input.message);
+  if (mentionsCoupon || (/\b(discount|off)\b/i.test(tLow) && /(sirf|only|lagao|banao|create|karo)/i.test(tLow) && !/booking|confirm/i.test(tLow))) {
+    const allCoupons = await listCoupons(db);
+    // Read-only list active/all coupons
+    if (/(active|saare|sabhi|all|list|show|dikhao|batao|btao)/i.test(tLow) && !/(banao|create|lagao|band|pause|stop|activate|chalu|expiry|limit|maximum)/i.test(tLow)) {
+      const onlyActive = /active/i.test(tLow);
+      const list = onlyActive ? allCoupons.filter((c) => c.effectiveStatus === 'ACTIVE') : allCoupons;
+      return finish({
+        intent: 'ANSWER',
+        requestCategory: 'INFORMATION_REQUEST',
+        language: lang,
+        riskLevel: 'READ',
+        reply: list.length
+          ? `${list.length} ${onlyActive ? 'active ' : ''}coupons mile: ${list.slice(0, 6).map((c) => `${c.code} (${c.discountType === 'PERCENTAGE' ? `${c.discountValue}%` : rs(c.discountValue)})`).join(', ')}.`
+          : `Abhi koi ${onlyActive ? 'active ' : ''}coupon nahi hai.`,
+        speech: `${list.length} coupons mile.`,
+        rows: list.slice(0, 10).map((c) => ({
+          title: `${c.code} · ${c.name}`,
+          subtitle: `${c.effectiveStatus} · ${c.redeemedCount} redeemed`,
+          value: c.discountType === 'PERCENTAGE' ? `${c.discountValue}% off` : c.discountType === 'FIXED' ? `${rs(c.discountValue)} off` : c.addonBenefit ?? 'Add-on',
+        })),
+        suggestions: SUGGESTIONS[lang],
+      });
+    }
+
+    // Find explicit coupon code in message (excluding common words) or fall back to conversation context
+    const explicitCodeMatch = /\b([A-Z][A-Z0-9_-]{3,23})\b/.exec(input.message);
+    const codeInMsg =
+      explicitCodeMatch && !/^(PARADISE|CRETA|SCORPIO|SWIFT|BALENO|DZIRE|BREZZA|ERTIGA|INNOVA|THAR|ALCAZAR|HYRYDER|SUV|SUVS|ACTIVE|PAUSED|WEEKEND|BHILAI|DURG|RAJNANDGAON|ADMIN|DECEMBER|JANUARY)$/.test(explicitCodeMatch[1]!)
+        ? explicitCodeMatch[1]!.toUpperCase()
+        : null;
+    const targetCoupon =
+      (codeInMsg ? allCoupons.find((c) => c.code.toUpperCase() === codeInMsg) : null) ??
+      (conv.activeEntities.lastCouponId ? allCoupons.find((c) => c.id === conv.activeEntities.lastCouponId) : null) ??
+      (conv.activeEntities.lastCouponCode ? allCoupons.find((c) => c.code.toUpperCase() === conv.activeEntities.lastCouponCode!.toUpperCase()) : null) ??
+      allCoupons[0] ??
+      null;
+
+    // Deactivate / pause / reactivate
+    if (/(band|deactivate|disable|pause|rok|stop)/i.test(tLow) || /(dobara\s+activate|reactivate|activate|chalu|resume)/i.test(tLow)) {
+      if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+        return finish({ intent: 'WRITE_REFUSED', requestCategory: 'CONFIGURATION_CHANGE', language: lang, riskLevel: 'HIGH', reply: 'Coupons manage karne ke liye pricing:manage permission chahiye.', speech: 'Permission chahiye.', suggestions: SUGGESTIONS[lang] });
+      }
+      if (!targetCoupon) {
+        return finish({ intent: 'CLARIFY', requestCategory: 'CONFIGURATION_CHANGE', language: lang, reply: 'Kaunsa coupon band ya activate karna hai? Coupon code batayein.', speech: 'Kaunsa coupon?', suggestions: SUGGESTIONS[lang] });
+      }
+      const toStatus: 'ACTIVE' | 'PAUSED' | 'INACTIVE' = /pause/i.test(tLow) ? 'PAUSED' : /(band|deactivate|disable|rok|stop)/i.test(tLow) ? 'INACTIVE' : 'ACTIVE';
+      const proposal = await saveProposal(db, auth, input.message, [
+        { kind: 'TOGGLE_COUPON', couponId: targetCoupon.id, code: targetCoupon.code, fromStatus: targetCoupon.status === 'ARCHIVED' ? 'INACTIVE' : targetCoupon.status, toStatus },
+      ]);
+      await saveSessionContext(db, auth.userId, { lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+      return finish(
+        {
+          intent: 'PROPOSAL',
+          requestCategory: 'CONFIGURATION_CHANGE',
+          language: lang,
+          riskLevel: 'MODERATE',
+          proposal,
+          reply: `${targetCoupon.code} coupon ko ${toStatus} karne ke liye confirm kar dein.`,
+          speech: `${targetCoupon.code} ko ${toStatus} kar doon?`,
+          rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: `${a.before} → ${a.after}` })),
+          suggestions: [],
+        },
+        { lastCouponId: targetCoupon.id, lastCouponCode: targetCoupon.code, lastTopic: 'coupon' },
+      );
+    }
+
+    // Update existing coupon: expiry, max uses per customer, max discount cap
+    if (/(expiry|expire|valid\s+till|maximum\s+\d+\s+baar|per\s+customer|maximum\s+discount|discount\s+limit|cap)/i.test(tLow) && !/(banao|create|new\s+coupon|ek\s+coupon)/i.test(tLow)) {
+      if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+        return finish({ intent: 'WRITE_REFUSED', requestCategory: 'CONFIGURATION_CHANGE', language: lang, riskLevel: 'HIGH', reply: 'Coupons update karne ke liye pricing:manage permission chahiye.', speech: 'Permission chahiye.', suggestions: SUGGESTIONS[lang] });
+      }
+      if (!targetCoupon) {
+        return finish({ intent: 'CLARIFY', requestCategory: 'CONFIGURATION_CHANGE', language: lang, reply: 'Kis coupon ko update karna hai? Coupon code batayein.', speech: 'Kaunsa coupon?', suggestions: SUGGESTIONS[lang] });
+      }
+      const expiryParsed = /(expiry|expire|valid)/i.test(tLow) ? parseNaturalDate(input.message) : null;
+      const perCustMatch = /(?:maximum|max)\s*(\d{1,3})\s*(?:baar|times?)/i.exec(tLow);
+      const capMatch = /(?:discount\s+limit|maximum\s+discount|cap).*?(\d{2,6})/i.exec(tLow.replace(/,/g, ''));
+
+      let patch: Record<string, unknown> | null = null;
+      let changesLabel = '';
+      let before = '';
+      let after = '';
+      if (expiryParsed) {
+        patch = { expiresAt: `${expiryParsed}T23:59:59+05:30` };
+        changesLabel = 'Coupon expiry';
+        before = targetCoupon.expiresAt ? targetCoupon.expiresAt.slice(0, 10) : 'No expiry';
+        after = expiryParsed;
+      } else if (perCustMatch) {
+        const limit = Number(perCustMatch[1]);
+        patch = { maxUsesPerCustomer: limit };
+        changesLabel = 'Max uses per customer';
+        before = targetCoupon.maxUsesPerCustomer ? `${targetCoupon.maxUsesPerCustomer}×` : 'Unlimited';
+        after = `${limit}×`;
+      } else if (capMatch) {
+        const capPaise = Number(capMatch[1]) * 100;
+        patch = { maxDiscountPaise: capPaise };
+        changesLabel = 'Max discount cap';
+        before = targetCoupon.maxDiscountPaise ? rs(targetCoupon.maxDiscountPaise) : 'No cap';
+        after = rs(capPaise);
+      }
+      if (patch) {
+        const proposal = await saveProposal(db, auth, input.message, [
+          { kind: 'UPDATE_COUPON', couponId: targetCoupon.id, code: targetCoupon.code, changesLabel, before, after, patch },
+        ]);
+        await saveSessionContext(db, auth.userId, { lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+        return finish(
+          {
+            intent: 'PROPOSAL',
+            requestCategory: 'CONFIGURATION_CHANGE',
+            language: lang,
+            riskLevel: 'MODERATE',
+            proposal,
+            reply: `${targetCoupon.code} ka ${changesLabel} ${before} se ${after} karne ke liye confirm kar dein.`,
+            speech: `${targetCoupon.code} update kar doon?`,
+            rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: `${a.before} → ${a.after}` })),
+            suggestions: [],
+          },
+          { lastCouponId: targetCoupon.id, lastCouponCode: targetCoupon.code, lastTopic: 'coupon' },
+        );
+      }
+    }
+
+    // Create coupon ("Saari cars mein 10 percent ka coupon bana do", "PARADISE500 naam se 500 rupaye off", "Sirf Creta aur Scorpio pe 15% discount", "Weekend ke liye 20%")
+    if (/(banao|bana\s*do|create|lagao|discount|off)/i.test(tLow)) {
+      if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+        return finish({ intent: 'WRITE_REFUSED', requestCategory: 'CONFIGURATION_CHANGE', language: lang, riskLevel: 'HIGH', reply: 'Coupon banane ke liye pricing:manage permission chahiye.', speech: 'Permission chahiye.', suggestions: SUGGESTIONS[lang] });
+      }
+      const pctM = /(\d{1,2})\s*(?:%|percent|pratishat)/i.exec(tLow);
+      const rsM = /(?:₹|rs\.?\s*)?(\d{2,5})\s*(?:rupaye|rupees?|rs|off)/i.exec(tLow.replace(/,/g, ''));
+      if (!pctM && !rsM) {
+        return finish({ intent: 'CLARIFY', requestCategory: 'CONFIGURATION_CHANGE', language: lang, reply: 'Coupon par kitna discount rakhna hai? Jaise "10 percent" ya "500 rupaye off".', speech: 'Kitna discount rakhna hai?', suggestions: SUGGESTIONS[lang] });
+      }
+      const discountType: 'PERCENTAGE' | 'FIXED' = pctM ? 'PERCENTAGE' : 'FIXED';
+      const discountValue = pctM ? Number(pctM[1]) : Number(rsM![1]) * 100;
+      const isAutoCode = /automatic\s+code|auto\s+code/i.test(tLow) || !codeInMsg;
+      const code = !isAutoCode && codeInMsg ? codeInMsg : await generateUniqueCouponCode(db, { prefix: /weekend/i.test(tLow) ? 'WEEKEND' : 'PARADISE', discountType, discountValue });
+
+      // Scope resolution (ALL vs specific VEHICLES vs CATEGORIES)
+      const vehiclesAll = await query<{ id: string; name: string; category: 'Hatchback' | 'Sedan' | 'SUV' | 'Luxury'; base_price_paise: number }>(db, `SELECT id, name, category, base_price_paise FROM vehicles WHERE is_active`);
+      const pickedVehicles = vehiclesAll.filter((v) => {
+        const firstWord = v.name.split(/\s+/)[0]!.toLowerCase();
+        return firstWord.length >= 3 && new RegExp(`\\b${firstWord}\\b`, 'i').test(tLow);
+      });
+      const catMatches: ('Hatchback' | 'Sedan' | 'SUV' | 'Luxury')[] = [];
+      if (/\bsuvs?\b/i.test(tLow)) catMatches.push('SUV');
+      if (/\bsedans?\b/i.test(tLow)) catMatches.push('Sedan');
+      if (/\bhatchbacks?\b/i.test(tLow)) catMatches.push('Hatchback');
+      if (/\bluxury\b/i.test(tLow)) catMatches.push('Luxury');
+
+      const scope: 'ALL' | 'VEHICLES' | 'CATEGORIES' = pickedVehicles.length > 0 ? 'VEHICLES' : catMatches.length > 0 ? 'CATEGORIES' : 'ALL';
+      const cities: string[] = [];
+      if (/bhilai/i.test(tLow)) cities.push('BHILAI');
+      if (/durg/i.test(tLow)) cities.push('DURG');
+      if (/rajnandgaon/i.test(tLow)) cities.push('RAJNANDGAON');
+
+      const wkRange = /weekend/i.test(tLow) ? parseNaturalDateRange('this weekend') : null;
+      const startsAt = wkRange ? `${wkRange.from}T00:00:00+05:30` : null;
+      const expiresAt = wkRange ? `${wkRange.to}T23:59:59+05:30` : null;
+      const capM = /(?:cap|limit|maximum).*?(\d{3,6})/i.exec(tLow.replace(/,/g, ''));
+      const maxDiscountPaise = capM ? Number(capM[1]) * 100 : null;
+      const perCustM = /(?:maximum|max)\s*(\d{1,3})\s*(?:baar|times?)/i.exec(tLow);
+      const maxUsesPerCustomer = perCustM ? Number(perCustM[1]) : null;
+      const affectedModels = scope === 'VEHICLES' ? pickedVehicles : scope === 'CATEGORIES' ? vehiclesAll.filter((v) => catMatches.includes(v.category)) : vehiclesAll;
+      const maxDailyPaise = affectedModels.reduce((m, v) => Math.max(m, v.base_price_paise), 0);
+      const exposurePerDay = discountType === 'PERCENTAGE' ? Math.round((maxDailyPaise * discountValue) / 100) : discountValue;
+      const cappedExposure = maxDiscountPaise !== null ? Math.min(exposurePerDay, maxDiscountPaise) : exposurePerDay;
+      const scopeLabel =
+        scope === 'VEHICLES'
+          ? pickedVehicles.map((v) => v.name.split(' ')[0]).join(', ')
+          : scope === 'CATEGORIES'
+            ? catMatches.join(', ')
+            : `All ${vehiclesAll.length} eligible cars`;
+
+      const proposal = await saveProposal(db, auth, input.message, [
+        {
+          kind: 'CREATE_COUPON',
+          code,
+          name: `${scopeLabel} ${discountType === 'PERCENTAGE' ? `${discountValue}%` : rs(discountValue)} Off`.slice(0, 100),
+          discountType,
+          discountValue,
+          maxDiscountPaise,
+          minBookingPaise: 0,
+          scope,
+          applicableVehicleIds: scope === 'VEHICLES' ? pickedVehicles.map((v) => v.id) : [],
+          applicableCategories: scope === 'CATEGORIES' ? catMatches : [],
+          applicableCities: cities,
+          startsAt,
+          expiresAt,
+          unlimitedUses: false,
+          maxTotalRedemptions: 100,
+          maxUsesPerCustomer,
+          exposureSummary: `Max ~${rs(cappedExposure)}/day per booking (100 redemptions limit)`,
+          scopeLabel,
+        },
+      ]);
+      await saveSessionContext(db, auth.userId, { lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+      return finish(
+        {
+          intent: 'PROPOSAL',
+          requestCategory: 'CONFIGURATION_CHANGE',
+          language: lang,
+          riskLevel: scope === 'ALL' || discountValue >= 20 ? 'HIGH' : 'MODERATE',
+          affectedCount: affectedModels.length,
+          proposal,
+          reply: `Haan, ${scopeLabel} ke liye ${discountType === 'PERCENTAGE' ? `${discountValue}%` : rs(discountValue)} discount coupon ${code} ready hai${wkRange ? ` (${wkRange.from} → ${wkRange.to})` : ''}. Max exposure ~${rs(cappedExposure)}/day per booking (100 uses limit). Kya ise abhi activate kar doon?`,
+          speech: `${code} coupon ready hai. Kya activate kar doon?`,
+          rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: a.after })),
+          suggestions: [],
+        },
+        { lastCouponCode: code, lastTopic: 'coupon' },
+      );
+    }
+  }
+
+  // 1a-5. Learned Hinglish availability intent ("Car ko available krdo", "Isko active karna", "Booking ke liye open kro", "Gaadi ab rent pe deni hai")
+  // Always checks LIVE DB business rules (active booking / maintenance block / RBAC) before proposing anything!
+  if (matchLearnedAvailabilityIntent(input.message, activeLearning.config) && !/nahi|mat|band|unavailable|list|dikhao|batao/i.test(tLow)) {
+    const isRef = /\b(isko|iske|iski|iska|same|this|gaadi|gadi|car)\b/i.test(tLow);
+    const searchRes = await searchVehicles(db, input.message, auth, { includeRetired: true, contextUnitId: ctxUnitId });
+    const picked =
+      searchRes.matches.length === 1
+        ? searchRes.matches[0]!.unit
+        : isRef && ctxUnitId && searchRes.matches.length !== 1 && searchRes.matches.length === 0
+          ? await unitDetail(db, ctxUnitId, hasPermission(auth, 'reports:view'))
+          : null;
+    if (!picked) {
+      if (searchRes.matches.length > 1) {
+        return finish({
+          intent: 'CLARIFY',
+          requestCategory: 'FLEET_OPERATION',
+          language: lang,
+          reply: `Kai cars match hui hain — kaunsi car available karni hai? Registration number ya poora naam batayein.`,
+          speech: 'Kaunsi car available karni hai?',
+          rows: searchRes.matches.slice(0, 6).map((m) => ({ title: carName(m.unit), subtitle: m.unit.state, value: m.unit.status, unitId: m.unit.unitId })),
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      return finish({
+        intent: 'CLARIFY',
+        requestCategory: 'FLEET_OPERATION',
+        language: lang,
+        reply: `Kaunsi car ko booking ke liye available karna hai? Naam ya registration number batayein.`,
+        speech: 'Kaunsi car available karni hai?',
+        suggestions: SUGGESTIONS[lang],
+      });
+    }
+    if (picked.state === 'MAINTENANCE') {
+      return finish(
+        {
+          intent: 'ANSWER',
+          requestCategory: 'FLEET_OPERATION',
+          language: lang,
+          riskLevel: 'HIGH',
+          reply: `${carName(picked)} abhi maintenance mein blocked hai (${picked.current?.note ?? 'workshop'}). Maintenance block release karne ke baad hi ye booking ke liye available ho sakti hai.`,
+          speech: `${picked.name} abhi maintenance mein hai, available nahi kar sakte.`,
+          suggestions: SUGGESTIONS[lang],
+        },
+        { unitId: picked.unitId, vehicleId: picked.vehicleId, carLabel: picked.name, lastTopic: 'fleet' },
+      );
+    }
+    if (picked.state === 'ON_RENT' || picked.state === 'OVERDUE') {
+      return finish(
+        {
+          intent: 'ANSWER',
+          requestCategory: 'FLEET_OPERATION',
+          language: lang,
+          riskLevel: 'HIGH',
+          reply: `${carName(picked)} abhi active trip par hai (${picked.current?.reference ?? picked.state}). Trip return hone tak ise available mark nahi kar sakte.`,
+          speech: `${picked.name} abhi trip par hai.`,
+          suggestions: SUGGESTIONS[lang],
+        },
+        { unitId: picked.unitId, vehicleId: picked.vehicleId, carLabel: picked.name, lastTopic: 'fleet' },
+      );
+    }
+    if (picked.status === 'RETIRED') {
+      if (!hasPermission(auth, 'vehicles:manage')) {
+        return finish({
+          intent: 'WRITE_REFUSED',
+          requestCategory: 'FLEET_OPERATION',
+          language: lang,
+          riskLevel: 'HIGH',
+          reply: 'Vehicle status change karne ke liye vehicles:manage permission chahiye.',
+          speech: 'Permission chahiye.',
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      const action: PlannedAction = { kind: 'SET_STATUS', unitId: picked.unitId, car: carName(picked), from: 'RETIRED', to: 'ACTIVE' };
+      const proposal = await saveProposal(db, auth, input.message, [action]);
+      await saveSessionContext(db, auth.userId, { lastUnitIds: [picked.unitId], lastVehicleIds: [picked.vehicleId], lastCarLabel: picked.name, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+      return finish(
+        {
+          intent: 'PROPOSAL',
+          requestCategory: 'FLEET_OPERATION',
+          language: lang,
+          riskLevel: 'HIGH',
+          affectedCount: 1,
+          proposal,
+          reply: `${carName(picked)} abhi RETIRED hai. Ise booking ke liye ACTIVE karne ke liye confirmation chahiye — Confirm dabaiye ya "haan" boliye.`,
+          speech: `${picked.name} active kar doon?`,
+          rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: `${a.before} → ${a.after}` })),
+          suggestions: [],
+        },
+        { unitId: picked.unitId, vehicleId: picked.vehicleId, carLabel: picked.name, lastTopic: 'fleet' },
+      );
+    }
+    return finish(
+      {
+        intent: 'ANSWER',
+        requestCategory: 'FLEET_OPERATION',
+        language: lang,
+        riskLevel: 'READ',
+        reply: `${carName(picked)} pehle se ACTIVE hai aur current status ${picked.state} hai (koi maintenance ya trip block nahi hai).`,
+        speech: `${picked.name} pehle se available hai.`,
+        rows: [{ title: carName(picked), subtitle: picked.state, value: rs(picked.basePricePaise), unitId: picked.unitId }],
+        suggestions: SUGGESTIONS[lang],
+      },
+      { unitId: picked.unitId, vehicleId: picked.vehicleId, carLabel: picked.name, lastTopic: 'fleet' },
+    );
+  }
+
+  // 1a-6. Explicit context correction learning ("Nahi, maine weekend rent bola tha")
+  // Records feedback into assistant_corrections + eval dataset; NEVER silently modifies live DB records!
+  if (/(nahi|no|galat).*weekend\s+(rent|price|rate|kiraya)\s+bola|maine\s+weekend\s+(rent|price|rate|kiraya)\s+bola/i.test(tLow)) {
+    const lastCar = conv.activeEntities.carLabel ?? session.context.lastCarLabel ?? null;
+    await recordCorrectionFeedback(db, auth, {
+      originalCommand: lastCar ? `${lastCar} rent correction` : input.message,
+      originalIntent: 'SET_PRICE',
+      correctedIntent: 'UPDATE_WEEKEND_PRICE',
+      originalTool: 'SET_PRICE',
+      correctedTool: 'UPDATE_VEHICLE_FIELDS',
+      errorType: 'context',
+      correctionNote: input.message,
+      isTemporary: true,
+      promoteToEval: true,
+      language: lang,
+    });
+    const numMatch = /\b(\d{3,6})\b/.exec(input.message.replace(/,/g, ''));
+    if (ctxUnitId && numMatch && hasPermission(auth, 'vehicles:manage')) {
+      const unit = await unitDetail(db, ctxUnitId, hasPermission(auth, 'reports:view'));
+      if (unit) {
+        const wkPaise = Math.round(Number(numMatch[1]) * 100);
+        const proposal = await saveProposal(db, auth, input.message, [
+          {
+            kind: 'UPDATE_VEHICLE_FIELDS',
+            unitId: unit.unitId,
+            vehicleId: unit.vehicleId,
+            car: carName(unit),
+            expectedVersion: unit.version,
+            expectedVehicleVersion: unit.vehicleVersion,
+            updates: { weekendPricePaise: wkPaise },
+            originalCommand: input.message,
+            preview: [{ label: 'Weekend rental price', before: unit.weekendPricePaise !== null ? rs(unit.weekendPricePaise) : 'Not set', after: rs(wkPaise) }],
+          },
+        ]);
+        return finish(
+          {
+            intent: 'PROPOSAL',
+            requestCategory: 'DATABASE_UPDATE',
+            language: lang,
+            riskLevel: 'CRITICAL',
+            proposal,
+            reply: `Maaf kijiye, correction note kar liya! ${unit.name} ka weekend rent ${rs(wkPaise)} set karne ke liye confirm kar dein — koi purana record silently change nahi kiya gaya.`,
+            speech: `Correction note kar liya. Weekend rent ${rs(wkPaise)} kar doon?`,
+            rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: `${a.before} → ${a.after}` })),
+            suggestions: [],
+          },
+          { unitId: unit.unitId, vehicleId: unit.vehicleId, carLabel: unit.name, lastTopic: 'pricing' },
+        );
+      }
+    }
+    return finish({
+      intent: 'CLARIFY',
+      requestCategory: 'DATABASE_UPDATE',
+      language: lang,
+      reply: `Samajh gaya, maine ye correction learning log mein record kar liya (weekend pricing vs daily rent).${lastCar ? ` ${lastCar} ka` : ''} weekend rent kitna rakhna hai? Koi record silently change nahi kiya gaya hai.`,
+      speech: 'Correction note kar liya. Weekend rent kitna rakhna hai?',
       suggestions: SUGGESTIONS[lang],
     });
   }
@@ -778,7 +1204,7 @@ export async function answer(db: Db, auth: AuthContext, input: { message: string
           return a;
         });
         const firstAct = oldActions[0]!;
-        const firstLabel = 'car' in firstAct ? firstAct.car : firstAct.label;
+        const firstLabel = 'car' in firstAct ? firstAct.car : 'code' in firstAct ? firstAct.code : firstAct.label;
         summaryMsg = `Theek hai, ${firstLabel} ka ${firstAct.kind === 'SET_DEPOSIT' ? 'deposit' : firstAct.kind === 'UPDATE_SETTING' ? 'setting' : 'rent'} ${rs(nextPaise)} karna hai. Confirm dabaiye ya "haan" boliye.`;
       } else if (refs.weekendOnly) {
         const wk = parseNaturalDateRange('this weekend')!;
@@ -931,7 +1357,7 @@ export async function answer(db: Db, auth: AuthContext, input: { message: string
     const firstCar = plan.actions[0]!;
     const unitIdRef = 'unitId' in firstCar ? firstCar.unitId : undefined;
     const vehicleIdRef = 'vehicleId' in firstCar ? firstCar.vehicleId : undefined;
-    const firstCarLabel = 'car' in firstCar ? firstCar.car : firstCar.label;
+    const firstCarLabel = 'car' in firstCar ? firstCar.car : 'code' in firstCar ? firstCar.code : firstCar.label;
     await saveSessionContext(db, auth.userId, { ...(unitIdRef ? { lastUnitIds: [unitIdRef] } : {}), ...(vehicleIdRef ? { lastVehicleIds: [vehicleIdRef] } : {}), lastCarLabel: firstCarLabel, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
     if (unitIdRef) {
       await updateConversationContext(db, auth.userId, conv.id, { unitId: unitIdRef, vehicleId: vehicleIdRef ?? undefined, carLabel: firstCarLabel, lastTopic: 'pricing' });

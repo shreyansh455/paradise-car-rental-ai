@@ -1099,3 +1099,50 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
   - Android: `tsc --noEmit` exit 0; `npx expo lint` exit 0; `TZ=America/Los_Angeles npx jest` 6 suites / 32 tests pass.
   - Live dev servers verified: `http://localhost:4000/health` `200 {"ok":true}`, `http://localhost:3000/admin/` `200`.
 - **Pending:** Rebuild Android APK (`releases/Paradise-Car-Rental.apk` predates these edits); add `ANTHROPIC_API_KEY` to `backend/.env` for live Claude testing; connect real external providers (WhatsApp, Razorpay, Pinpoint GPS, FCM) when credentials are ready; uncommitted changes on `main` await owner approval to commit.
+
+
+### Update 18:28 (IST, 20 Dec 2026) · BACKEND + WEB + ANDROID · Autonomous Self-Learning & Self-Improvement Engine
+- **Scope:** Extended Paradise Intelligence 2.0 with a hybrid, evidence-based self-learning and self-improvement engine (`017_self_learning_engine.sql`) and live **Learning Center** dashboard on both Web Admin and Android Admin (no foundation model retraining claimed; zero hardcoded metrics).
+- **Migration added (additive, non-destructive):**
+  - `backend/src/db/migrations/017_self_learning_engine.sql`: extended `assistant_preferences` (`learning_enabled_categories`, `preferred_workflows`, `learning_reset_at`); added `assistant_learned_preferences`, `assistant_interactions`, `assistant_corrections`, `assistant_patterns`, `assistant_learning_versions` (seeded `v1.0.0` ACTIVE), `assistant_improvement_suggestions`, `assistant_eval_runs`, and `assistant_dynamic_eval_cases`.
+- **Key files created / updated:**
+  - `backend/src/modules/staff/intelligence/self-learning.ts`: hybrid learning engine (`observeInteraction`, `recordCorrectionFeedback`, `runPatternDiscovery` requiring `>= 2` observations, `runEvaluationSuite`, `proposeCandidateVersion`, `rollbackLearningVersion`, `decideImprovementSuggestion`, `getLearningCenterDashboard`, `validateSafeLearningPatch`, `matchLearnedAvailabilityIntent`, `updateLearningEnabledCategories`, `deleteLearnedPreference`, `resetPersonalizedLearning`).
+  - `backend/src/modules/staff/assistant.ts`: logs scrubbed interactions with latency/channel/config version/verified flag; added Hinglish availability phrase handling (`"Car ko available krdo"`, `"Isko active karna"`, `"Booking ke liye open kro"`, `"Gaadi ab rent pe deni hai"`) checking live maintenance/booking/retired state; added context correction learning (`"Nahi, maine weekend rent bola tha."`) without silently mutating business records.
+  - `backend/src/modules/staff/routes.ts`: added `channel` (`web` | `android` | `voice` | `api`) on `POST /v1/staff/assistant` and full `/v1/staff/assistant/learning/*` endpoints (uses `.passthrough()` on version patches so `validateSafeLearningPatch` explicitly rejects forbidden keys like `permissions`/`sql` with `400 UNSAFE_LEARNING_PATCH`).
+  - `shared/api-types.ts`: added Learning Center, learned preference, correction, pattern, version, improvement suggestion, and eval report types.
+  - Web Admin: `PARADISE-WEB/src/admin/pages/LearningCenter.tsx`, linked from `PARADISE-WEB/src/admin/App.tsx` (`/learning`, sidebar `reports:view`) and `Assistant.tsx` (also sends `channel: 'web'`).
+  - Android Admin: `PARADISE-ANDROID/src/app/admin/learning.tsx`, `hooks.ts` (`useLearningCenter`, `useLearningActions`), and `assistant.tsx` (links to Learning Center, sends `channel: 'android'` or `'voice'`).
+  - Tests: added `backend/test/self-learning.test.ts` (7 tests covering scrubbing, confidence scaling, admin isolation & category toggles, Hinglish availability + maintenance block guard, context correction without silent mutation, pattern discovery & honest Learning Center metrics, unsafe patch rejection, LOW-risk auto-approve, and Admin-only rollback).
+- **Verification (T-92):**
+  - `npm --prefix backend run migrate`: `Database is up to date.` (applied `017_self_learning_engine.sql`).
+  - `npm --prefix backend run typecheck`: exit 0.
+  - Backend suites: `self-learning.test.ts` **7/7**, `intelligence-2.test.ts` **8/8**, `conversational-memory.test.ts` **6/6**, `intelligence-eval.test.ts` **7/7**, `assistant-claude.test.ts` **7/7**, `vehicle-profile.test.ts` **8/8** (**43/43 pass**).
+  - `npm --prefix PARADISE-WEB run build`: exit 0 (`built in 6.34s`).
+  - Android: `tsc --noEmit` exit 0 · `npx expo lint` exit 0 · `TZ=America/Los_Angeles npx jest` **6 suites / 32 tests pass**.
+  - Live dev servers: `http://localhost:4000/health` `{"ok":true}`, `http://localhost:3000/admin/` `200`.
+- **Pending:** Fresh Android APK rebuild, live `ANTHROPIC_API_KEY` test, and owner approval to commit uncommitted changes on `main`.
+
+
+### Update 18:38 (IST, 20 Dec 2026) · AI + BACKEND + WEB + ANDROID · Assistant Data Side (AIDATA-01 to AIDATA-05)
+- **Context:** `paradise-assistant-kit/` does not exist in this repo; owner approved building against the real 21 tools in `backend/src/modules/staff/assistant-claude.ts`, leaving `eval-dataset.ts` untouched as handwritten baseline, using `018_assistant_feedback.sql` alongside existing `017`, and enforcing ADMIN-only API export.
+- **Files created:**
+  - `assistant-data/DATASETS.md`, `assistant-data/scripts/download_reference.py`, `assistant-data/scripts/generate_eval.py`, `assistant-data/scripts/export_feedback_to_eval.py`, `assistant-data/eval/synthetic.jsonl` (276 cases, `reviewed: false`).
+  - `backend/src/db/migrations/018_assistant_feedback.sql`.
+  - `backend/src/modules/staff/intelligence/feedback.ts`, `backend/src/modules/staff/intelligence/stt-vocabulary.ts`.
+  - `backend/scripts/run-evals.ts`, `backend/test/assistant-feedback.test.ts`.
+- **Files modified:** `.gitignore` (`assistant-data/raw/`, `.env`, `.env.*`), `backend/.env.example` (`EVAL_MIN_PASS=0.90`), `backend/package.json` (`eval` script), `backend/src/modules/staff/assistant-actions.ts`, `backend/src/modules/staff/assistant.ts`, `backend/src/modules/staff/intelligence/capabilities.ts` (BUG-068), `backend/src/modules/staff/routes.ts`, `shared/api-types.ts`, `PARADISE-WEB/src/admin/assistant/Assistant.tsx`, `PARADISE-ANDROID/src/api/hooks.ts`, `PARADISE-ANDROID/src/app/admin/assistant.tsx`, `PARADISE-ANDROID/src/lib/voice.ts`.
+- **Bugs found and fixed:** BUG-068 (classifier regex word-boundary & Hinglish lookup fixes: dry-run `243/296` → `296/296`), BUG-069 (`.passthrough()` on learning version patch), BUG-070 (`expired` feedback write outside rolled-back tx), BUG-071 (`"Swift"` base model hotword).
+- **Tests (T-93):** `download_reference.py` ✅ (Hinglish-TOP Apache-2.0 only, gitignored), `generate_eval.py` ✅ (276 cases, verified `2026-12-23` Wednesday), `npm run eval` official **20/20 (100.0%)**, dry-run **296/296 (100.0%)**, `EVAL_MIN_PASS=1.01` exit 1 ✅, backend **46/46** across 7 suites ✅, Web build ✅, Android `tsc` + `expo lint` + Jest **32/32** ✅.
+- **Pending:** Owner review of the 20-case synthetic sample (marking approved rows `reviewed: true`), `AIDATA-05` live Claude few-shot comparison once `ANTHROPIC_API_KEY` is set, optional Android APK rebuild, and commit approval (nothing committed).
+
+
+### Update 19:10 (IST, 20 Dec 2026) · BACKEND + WEB + ANDROID · Smart Coupon & Discount Management (COUPON-01 to COUPON-05)
+- **Scope:** Added a single-source-of-truth Coupon & Discount Management system across PostgreSQL, shared API types, Express backend, customer checkout (Web & Android), Admin Panel (`Marketing → Coupons & Discounts` on Web & Android), and Paradise Intelligence (Hinglish voice & text control with preview, confirmation, and DB verification).
+- **Migration added (additive, non-destructive):** `backend/src/db/migrations/019_coupons.sql` (`coupons`, `coupon_redemptions`, `coupon_events`, plus nullable snapshot columns `coupon_id`, `coupon_code`, `discount_paise`, `original_rental_paise` on `price_quotes` and `bookings`).
+- **Backend files:** `modules/coupons/service.ts` (Zod schema, auto-code generator, effective statuses, advisory-lock reservation/redeem/release/expiry lifecycle, server-side eligibility & pricing excluding refundable deposit & GST by default, analytics separating redeemed vs applied/abandoned/failed), `modules/coupons/routes.ts` (`/v1/staff/coupons`), mounted in `modules/staff/routes.ts`; integrated in `modules/vehicles/routes.ts` (`POST /v1/quotes`), `modules/bookings/routes.ts` (`POST /v1/bookings`), `modules/bookings/service.ts` (`transition()`), `modules/staff/intelligence/stt-vocabulary.ts` (active coupon codes in hotwords), `modules/staff/intelligence/memory.ts` (`coupon` topic & active entity), `modules/staff/assistant-actions.ts` (`CREATE_COUPON`/`UPDATE_COUPON`/`TOGGLE_COUPON`), and `modules/staff/assistant.ts` (Hinglish coupon control + BUG-072 fix).
+- **Shared types:** `shared/api-types.ts` (`COUPON` factor code, `PriceBreakdown.coupon`, `QuoteRequest.couponCode`, coupon DTOs, assistant action kinds).
+- **Web:** `PARADISE-WEB/src/admin/pages/Coupons.tsx`, `src/admin/App.tsx` (`/coupons`), `src/pages/Booking.tsx` (Apply/Remove coupon & breakdown).
+- **Android:** `PARADISE-ANDROID/src/api/hooks.ts`, `src/app/admin/coupons.tsx`, `src/app/admin/(tabs)/more.tsx`, `src/components/PriceBreakdown.tsx`, `src/app/book/[vehicleId].tsx`.
+- **Tests (T-94):** `backend/test/coupons.test.ts` **4/4** (fixed test harness `otpLogin` phone format, hoisted `DEMO_PAYMENTS` import, and `api.del(path, undefined, { token })` argument order); 8 backend suites **50/50 pass**; `typecheck` exit 0; `npm run eval -- --include-unreviewed` **20/20** official & **296/296** dry-run; Web `vite build` exit 0; Android `tsc` / `expo lint` / Jest **32/32** pass.
+- **Bugs fixed:** BUG-072 (uppercase coupon-code regex `/i` flag matched lowercase `"weekend"`).
+- **Pending:** Interactive browser E2E on `/admin/#/coupons` and checkout, live Razorpay capture/refund with coupons, fresh Android APK rebuild, live `ANTHROPIC_API_KEY`, and owner approval before committing anything on `main`.

@@ -8,6 +8,8 @@ import { clearSettingsCache, getSettings, settingsSchema } from '../../lib/setti
 import { logReading, refreshServiceDue } from './fleet-ops.ts';
 import { FIELD_BY_KEY, formatFieldValue, INDIAN_REG_PATTERN, normalizeRegistration, parseNaturalDate } from './vehicle-registry.ts';
 import { recordFieldChanges, searchVehicles, updateVehicleFields } from './vehicle-profile.ts';
+import { expireStaleProposals, recordProposalFeedback } from './intelligence/feedback.ts';
+import { couponBodySchema, createCoupon, updateCoupon } from '../coupons/service.ts';
 import type { AssistantActionKind, AssistantProposal, AssistantProposalAction, ExpenseCategory, ServiceType } from '../../../../shared/api-types.ts';
 
 /**
@@ -87,6 +89,42 @@ export type PlannedAction =
       from: unknown;
       to: unknown;
       reason?: string;
+    }
+  | {
+      kind: 'CREATE_COUPON';
+      code: string;
+      name: string;
+      discountType: 'PERCENTAGE' | 'FIXED' | 'FREE_ADDON';
+      discountValue: number;
+      maxDiscountPaise: number | null;
+      minBookingPaise: number;
+      scope: 'ALL' | 'VEHICLES' | 'CATEGORIES';
+      applicableVehicleIds: string[];
+      applicableCategories: ('Hatchback' | 'Sedan' | 'SUV' | 'Luxury')[];
+      applicableCities: string[];
+      startsAt: string | null;
+      expiresAt: string | null;
+      unlimitedUses: boolean;
+      maxTotalRedemptions: number | null;
+      maxUsesPerCustomer: number | null;
+      exposureSummary: string;
+      scopeLabel: string;
+    }
+  | {
+      kind: 'UPDATE_COUPON';
+      couponId: string;
+      code: string;
+      changesLabel: string;
+      before: string;
+      after: string;
+      patch: Record<string, unknown>;
+    }
+  | {
+      kind: 'TOGGLE_COUPON';
+      couponId: string;
+      code: string;
+      fromStatus: 'ACTIVE' | 'PAUSED' | 'INACTIVE';
+      toStatus: 'ACTIVE' | 'PAUSED' | 'INACTIVE';
     };
 
 export interface NewVehicle {
@@ -629,6 +667,30 @@ export function describe(a: PlannedAction): AssistantProposalAction {
         before: String(a.from ?? 'Default'),
         after: String(a.to),
       };
+    case 'CREATE_COUPON':
+      return {
+        kind: a.kind,
+        car: `Coupon ${a.code}`,
+        label: `${a.name} · ${a.scopeLabel} · ${a.exposureSummary}`,
+        before: null,
+        after: a.discountType === 'PERCENTAGE' ? `${a.discountValue}% off${a.maxDiscountPaise ? ` (cap ${formatRupees(a.maxDiscountPaise)})` : ''}` : `${formatRupees(a.discountValue)} off`,
+      };
+    case 'UPDATE_COUPON':
+      return {
+        kind: a.kind,
+        car: `Coupon ${a.code}`,
+        label: a.changesLabel,
+        before: a.before,
+        after: a.after,
+      };
+    case 'TOGGLE_COUPON':
+      return {
+        kind: a.kind,
+        car: `Coupon ${a.code}`,
+        label: 'Coupon status',
+        before: a.fromStatus,
+        after: a.toStatus,
+      };
   }
 }
 
@@ -662,7 +724,7 @@ export const UNIT_FIELDS: Record<string, { column: string; label: string; show: 
 };
 
 export async function saveProposal(db: Db, auth: AuthContext, message: string, actions: PlannedAction[]): Promise<AssistantProposal> {
-  const needsPricingOnly = actions.length > 0 && actions.every((a) => a.kind === 'UPDATE_SETTING' || a.kind === 'CREATE_TEMP_PRICING');
+  const needsPricingOnly = actions.length > 0 && actions.every((a) => a.kind === 'UPDATE_SETTING' || a.kind === 'CREATE_TEMP_PRICING' || a.kind === 'CREATE_COUPON' || a.kind === 'UPDATE_COUPON' || a.kind === 'TOGGLE_COUPON');
   if (needsPricingOnly) {
     if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
       throw new AppError(403, 'FORBIDDEN', 'Changing app settings or pricing requires the pricing:manage permission.');
@@ -681,12 +743,26 @@ export async function saveProposal(db: Db, auth: AuthContext, message: string, a
 }
 
 export async function pendingProposal(db: Db, userId: string): Promise<{ id: string } | undefined> {
+  await expireStaleProposals(db);
   return one<{ id: string }>(db, `SELECT id FROM assistant_proposals WHERE user_id = $1 AND decided_at IS NULL AND expires_at > now() ORDER BY created_at DESC LIMIT 1`, [userId]);
 }
 
-export async function cancelProposal(db: Db, auth: AuthContext, id: string): Promise<boolean> {
-  const r = await db.query(`UPDATE assistant_proposals SET decided_at = now(), outcome = 'CANCELLED' WHERE id = $1 AND user_id = $2 AND decided_at IS NULL`, [id, auth.userId]);
-  return (r.rowCount ?? 0) > 0;
+export async function cancelProposal(db: Db, auth: AuthContext, id: string, correctionText?: string | null): Promise<boolean> {
+  const row = await one<{ id: string; message: string; actions: PlannedAction[] }>(
+    db,
+    `UPDATE assistant_proposals SET decided_at = now(), outcome = 'CANCELLED' WHERE id = $1 AND user_id = $2 AND decided_at IS NULL RETURNING id, message, actions`,
+    [id, auth.userId],
+  );
+  if (!row) return false;
+  await recordProposalFeedback(db, {
+    proposalId: row.id,
+    adminId: auth.userId,
+    utterance: row.message,
+    actions: Array.isArray(row.actions) ? row.actions : [],
+    outcome: 'rejected',
+    correctionText: correctionText ?? null,
+  });
+  return true;
 }
 
 // ---------------------------------------------------------------- applying
@@ -703,7 +779,9 @@ export async function executeProposalDetailed(auth: AuthContext, id: string, ip:
       const p = await one<{ actions: PlannedAction[]; expires_at: Date; decided_at: Date | null; user_id: string; message: string }>(db, 'SELECT actions, expires_at, decided_at, user_id, message FROM assistant_proposals WHERE id = $1 FOR UPDATE', [id]);
       if (!p || p.user_id !== auth.userId) throw new AppError(404, 'NOT_FOUND', 'That request was not found.');
       if (p.decided_at) throw new AppError(409, 'ALREADY_DECIDED', 'That request was already confirmed or cancelled.');
-      if (p.expires_at.getTime() < Date.now()) throw new AppError(410, 'EXPIRED', 'That request expired. Please ask again.');
+      if (p.expires_at.getTime() < Date.now()) {
+        throw new AppError(410, 'EXPIRED', 'That request expired. Please ask again.');
+      }
       const actor = { userId: auth.userId, role: auth.role };
       const via = { via: 'assistant', proposalId: id };
       let operationId: string = crypto.randomUUID();
@@ -972,9 +1050,61 @@ export async function executeProposalDetailed(auth: AuthContext, id: string, ip:
             });
             break;
           }
+          case 'CREATE_COUPON': {
+            if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+              throw new AppError(403, 'FORBIDDEN', 'Creating coupons requires pricing:manage permission or Admin role.');
+            }
+            const parsed = couponBodySchema.parse({
+              code: a.code,
+              name: a.name,
+              discountType: a.discountType,
+              discountValue: a.discountValue,
+              maxDiscountPaise: a.maxDiscountPaise,
+              minBookingPaise: a.minBookingPaise,
+              scope: a.scope,
+              applicableVehicleIds: a.applicableVehicleIds,
+              applicableCategories: a.applicableCategories,
+              applicableCities: a.applicableCities,
+              startsAt: a.startsAt,
+              expiresAt: a.expiresAt,
+              unlimitedUses: a.unlimitedUses,
+              maxTotalRedemptions: a.maxTotalRedemptions,
+              maxUsesPerCustomer: a.maxUsesPerCustomer,
+              status: 'ACTIVE',
+            });
+            const created = await createCoupon(db, auth, parsed, ip);
+            if (created.status !== 'ACTIVE') {
+              throw new AppError(500, 'VERIFICATION_FAILED', `Coupon ${created.code} could not be verified as ACTIVE.`);
+            }
+            break;
+          }
+          case 'UPDATE_COUPON': {
+            if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+              throw new AppError(403, 'FORBIDDEN', 'Updating coupons requires pricing:manage permission or Admin role.');
+            }
+            await updateCoupon(db, auth, a.couponId, a.patch as never, ip);
+            break;
+          }
+          case 'TOGGLE_COUPON': {
+            if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+              throw new AppError(403, 'FORBIDDEN', 'Changing coupon status requires pricing:manage permission or Admin role.');
+            }
+            const updated = await updateCoupon(db, auth, a.couponId, { status: a.toStatus }, ip);
+            if (updated.status !== a.toStatus) {
+              throw new AppError(500, 'VERIFICATION_FAILED', `Coupon ${updated.code} status could not be verified.`);
+            }
+            break;
+          }
         }
       }
       await db.query(`UPDATE assistant_proposals SET decided_at = now(), outcome = 'EXECUTED', result = $2 WHERE id = $1`, [id, JSON.stringify({ verified: true, operationId })]);
+      await recordProposalFeedback(db, {
+        proposalId: id,
+        adminId: auth.userId,
+        utterance: p.message,
+        actions: Array.isArray(p.actions) ? p.actions : [],
+        outcome: 'confirmed',
+      });
       await db.query(
         `INSERT INTO assistant_operations (id, user_id, proposal_id, status, risk_level, summary, results)
          VALUES ($1, $2, $3, 'EXECUTED', 'CRITICAL', $4, $5)
@@ -984,10 +1114,23 @@ export async function executeProposalDetailed(auth: AuthContext, id: string, ip:
       return { actions: p.actions.map(describe), verified: true, operationId };
     });
   } catch (err) {
-    // Record the failure (outside the rolled-back transaction) so the same request cannot be retried by accident.
+    // Record the failure / expiry (outside the rolled-back transaction) so the same request cannot be retried by accident.
     if (err instanceof AppError && !['NOT_FOUND', 'ALREADY_DECIDED', 'FORBIDDEN'].includes(err.code)) {
       const { pool } = await import('../../db/pool.ts');
-      await pool.query(`UPDATE assistant_proposals SET decided_at = now(), outcome = 'FAILED', result = $2 WHERE id = $1 AND decided_at IS NULL`, [id, JSON.stringify({ code: err.code, message: err.message })]);
+      const expiredRow = await one<{ id: string; user_id: string; message: string; actions: PlannedAction[] }>(
+        pool,
+        `UPDATE assistant_proposals SET decided_at = now(), outcome = 'FAILED', result = $2 WHERE id = $1 AND decided_at IS NULL RETURNING id, user_id, message, actions`,
+        [id, JSON.stringify({ code: err.code, message: err.message })],
+      );
+      if (err.code === 'EXPIRED' && expiredRow) {
+        await recordProposalFeedback(pool, {
+          proposalId: expiredRow.id,
+          adminId: expiredRow.user_id,
+          utterance: expiredRow.message,
+          actions: Array.isArray(expiredRow.actions) ? expiredRow.actions : [],
+          outcome: 'expired',
+        });
+      }
     }
     throw err;
   }

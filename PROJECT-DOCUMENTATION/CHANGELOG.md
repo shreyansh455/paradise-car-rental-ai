@@ -2,6 +2,36 @@
 
 Notable changes to the repository, newest first. Everything below up to S-05 is in commit `a6f615a` on branch `restructure-web-android-backend` (not yet merged into `main`).
 
+## 2026-12-20 · Smart Coupon & Discount Management (COUPON-01..05)
+
+### Added
+- **Migration `019_coupons.sql`:** `coupons`, `coupon_redemptions`, `coupon_events`, and immutable booking/quote snapshot columns (`coupon_id`, `coupon_code`, `discount_paise`, `original_rental_paise`).
+- **Backend coupon engine (`modules/coupons/`):** `PERCENTAGE`, `FIXED`, and `FREE_ADDON` coupons; scope `ALL` / `VEHICLES` / `CATEGORIES`, city filters, caps, min booking amount, min/max days, new/existing customers, unlimited vs capped total/per-customer usage, auto-generated unique codes, effective statuses (`ACTIVE`, `SCHEDULED`, `EXPIRED`, `EXHAUSTED`, `PAUSED`, `INACTIVE`, `ARCHIVED`), advisory-lock reservation on booking create, redemption on confirm/capture, release on cancel/reject/expiry, immutable historical snapshots, refunds based on actual discounted paid amount, and analytics separating redeemed vs applied/abandoned/failed.
+- **Admin UI:** Web **Marketing → Coupons & Discounts** (`/admin/#/coupons`) and Android **More → Coupons & discounts** (`/admin/coupons`) with analytics KPIs, search/filters, coupon cards, usage history, create/edit/pause/activate/archive controls.
+- **Customer Checkout:** Web (`Booking.tsx`) and Android (`book/[vehicleId].tsx`, `PriceBreakdown.tsx`) coupon Apply/Remove calling server-side `POST /v1/quotes`; refundable deposit and GST excluded from discount by default.
+- **Paradise Intelligence Hinglish control:** create (auto-code, named, specific cars, categories, cities, weekend), list active, update expiry/max-uses/discount cap, deactivate/reactivate with confirmation preview and DB read-back verification; active coupon codes added to STT hotwords.
+
+### Fixed
+- **BUG-072:** removed `/i` flag on uppercase coupon-code regex in `backend/src/modules/staff/assistant.ts` so lowercase `"weekend"` no longer collides with temporary pricing.
+
+## 2026-12-20 · Paradise Intelligence Data Side (AIDATA-01..05) + Self-Learning Engine
+
+### Added
+- **Reference datasets (`assistant-data/`):** `DATASETS.md` with licenses verified directly against GitHub & Hugging Face APIs (`Hinglish-TOP` Apache-2.0 allowed; `COMI-LINGUA` marked UNVERIFIED due to `CC-BY-SA-4.0`/`CC-BY-4.0` conflict; `DSTC8 SGD RentalCars_*` `CC-BY-SA-4.0` opt-in only; `xLAM` & `IndicVoices` gated/not downloaded), plus `scripts/download_reference.py` downloading only into gitignored `assistant-data/raw/`.
+- **Eval growth:** `assistant-data/scripts/generate_eval.py` generates **276** synthetic cases across all 21 tools + 24 edge/adversarial cases (`today = 2026-12-23` Wednesday verified in code; `reviewed: false`); `backend/scripts/run-evals.ts` (`npm run eval`) reports pass-rate per source, language, and tool and exits non-zero below `EVAL_MIN_PASS`.
+- **Feedback loop (migration `018_assistant_feedback.sql`):** records `confirmed` / `rejected` / `expired` outcomes on assistant proposals; PII & live customer-name scrubbing; **"Galat hai"** button with optional short correction text on Web & Android preview cards; ADMIN-only `GET /v1/staff/assistant/feedback/export` and `assistant-data/scripts/export_feedback_to_eval.py` (`reviewed: false`).
+- **STT vocabulary:** `GET /v1/staff/assistant/stt-vocabulary` serves live DB hotwords (fleet names/models/brands, cities, active pricing events, announcement titles) + Hinglish post-correction map (`swif` → `Swift`, `dhai hazaar` → `2500`, `das pratishat` → `10%`, `bada do` → `badha do`); Android passes `contextualStrings` to `expo-speech-recognition`.
+- **Self-Learning Engine (migration `017_self_learning_engine.sql`):** hybrid learning engine & live **Learning Center** on Web (`/learning`) and Android (`admin/learning.tsx`).
+
+### Fixed
+- **BUG-068:** word-bounded `classifyRequest()` regexes & Hinglish lookup guard (`run-evals` dry-run `243/296` → `296/296`).
+- **BUG-069:** `.passthrough()` on learning version patches so forbidden keys return `400 UNSAFE_LEARNING_PATCH`.
+- **BUG-070:** write `expired` feedback outside the rolled-back transaction.
+- **BUG-071:** include base model names (e.g. `"Swift"`) in STT hotwords.
+
+### Security
+- `.gitignore` now excludes `.env`, `.env.*` (keeping `!.env.example` / `!.env.test.example`), and `assistant-data/raw/`.
+
 ## 2026-11-23 · S-17 (night, later): Supabase database
 
 ### Added

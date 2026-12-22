@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { BarChart3, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sparkles, Sun, Undo2, Wrench } from 'lucide-react';
+import { BarChart3, Brain, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sparkles, Sun, Tag, Undo2, Wrench } from 'lucide-react';
 import type { FleetUnit, StaffRefundRequest, User } from '../../../shared/api-types';
 import { get, onSession, restoreSession, signOut } from './api';
 import { navigate, useLoad, useRoute, warmLoad } from './lib';
@@ -21,6 +21,8 @@ const load = {
   tracking: () => import('./pages/Tracking'),
   assistant: () => import('./assistant/Assistant'),
   refunds: () => import('./pages/Refunds'),
+  coupons: () => import('./pages/Coupons'),
+  learning: () => import('./pages/LearningCenter'),
 };
 const Dashboard = lazy(() => load.dashboard().then((m) => ({ default: m.Dashboard })));
 const Fleet = lazy(() => load.fleet().then((m) => ({ default: m.Fleet })));
@@ -30,6 +32,8 @@ const Services = lazy(() => load.services().then((m) => ({ default: m.Services }
 const Analytics = lazy(() => load.analytics().then((m) => ({ default: m.Analytics })));
 const Tracking = lazy(() => load.tracking().then((m) => ({ default: m.Tracking })));
 const Refunds = lazy(() => load.refunds().then((m) => ({ default: m.Refunds })));
+const Coupons = lazy(() => load.coupons().then((m) => ({ default: m.Coupons })));
+const LearningCenter = lazy(() => load.learning().then((m) => ({ default: m.LearningCenter })));
 const AssistantPage = lazy(() => load.assistant().then((m) => ({ default: m.AssistantPage })));
 const AssistantLauncher = lazy(() => load.assistant().then((m) => ({ default: m.AssistantLauncher })));
 function prefetchConsole() {
@@ -80,6 +84,8 @@ const NAV = [
   { path: '/analytics', label: 'Analytics', icon: BarChart3, perm: 'reports:view' },
   // Refund approvals (D-037): in the sidebar; on phones it is reached from the Overview card (the tab bar stays short).
   { path: '/refunds', label: 'Refunds', icon: Undo2, perm: 'payments:refund', sideOnly: true },
+  { path: '/coupons', label: 'Coupons', icon: Tag, perm: 'bookings:review', sideOnly: true },
+  { path: '/learning', label: 'Learning', icon: Brain, perm: 'reports:view', sideOnly: true },
 ];
 
 function useTheme(): [Theme, () => void] {
@@ -162,6 +168,10 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         return <Tracking user={user} unitParam={param} />;
       case 'refunds':
         return <Refunds user={user} />;
+      case 'coupons':
+        return <Coupons user={user} />;
+      case 'learning':
+        return <LearningCenter user={user} />;
       case 'assistant':
         return <AssistantPage />;
       default:

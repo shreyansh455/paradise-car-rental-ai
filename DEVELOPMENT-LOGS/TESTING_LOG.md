@@ -1513,3 +1513,72 @@ No dropped content. ✅ `releases/Paradise-Car-Rental.apk` updated.
   - `cd PARADISE-ANDROID && TZ=America/Los_Angeles npx jest` → ✅ **6 suites / 32 tests pass**.
 - **Live dev servers:** `curl http://localhost:4000/health` → `200 {"ok":true}`; `curl http://localhost:3000/admin/` → `200`.
 - **Not tested:** live Anthropic API (no `ANTHROPIC_API_KEY` set), full `backend` `npm test` (only the 5 relevant suites ran here), fresh Android APK rebuild/on-device check, external WhatsApp/Razorpay/FCM/Pinpoint providers.
+
+
+## T-92 · Autonomous Self-Learning & Self-Improvement Engine · 20 Dec 2026, 18:28 IST
+- **Migrations:** `npm --prefix backend run migrate` → ✅ `Database is up to date.` (`017_self_learning_engine.sql` applied).
+- **Backend typecheck:** `npm --prefix backend run typecheck` → ✅ exit 0.
+- **Backend tests** (PostgreSQL `paradise_test`, `--test-concurrency=1`, scripted `fake-anthropic.ts`):
+  - `test/self-learning.test.ts` → ✅ **7/7** (after hardening `POST /learning/versions` with `.passthrough()` so forbidden keys return `400 UNSAFE_LEARNING_PATCH`, and clearing session context before testing context-free availability clarifications).
+  - `test/intelligence-2.test.ts` → ✅ **8/8**.
+  - `test/conversational-memory.test.ts` → ✅ **6/6**.
+  - `test/intelligence-eval.test.ts` → ✅ **7/7**.
+  - `test/assistant-claude.test.ts` → ✅ **7/7**.
+  - `test/vehicle-profile.test.ts` → ✅ **8/8**.
+  - Total: **43/43 pass**.
+- **Web build:** `npm --prefix PARADISE-WEB run build` → ✅ exit 0 (`built in 6.34s`, `LearningCenter` chunk emitted).
+- **Android checks:**
+  - `PARADISE-ANDROID/node_modules/.bin/tsc -p PARADISE-ANDROID/tsconfig.json --noEmit` → ✅ exit 0.
+  - `cd PARADISE-ANDROID && npx expo lint` → ✅ exit 0.
+  - `cd PARADISE-ANDROID && TZ=America/Los_Angeles npx jest` → ✅ **6 suites / 32 tests pass**.
+- **Live servers:** `http://localhost:4000/health` → `{"ok":true}` · `http://localhost:3000/admin/` → `200`.
+- **Not tested:** live Anthropic API (no `ANTHROPIC_API_KEY` set), full `backend` `npm test` outside these 6 suites, fresh Android APK build/on-device check.
+
+
+## T-93 · Paradise Assistant Data Side (AIDATA-01 to AIDATA-05) · 20 Dec 2026, 18:38 IST
+- **AIDATA-01 (Reference datasets & `.gitignore`):**
+  - Licenses verified directly via GitHub `/license` API, raw `README.md`, and Hugging Face `/api/datasets/...`.
+  - `python3 assistant-data/scripts/download_reference.py --dry-run` → ✅ only `Hinglish-TOP` (Apache-2.0) allowed; `COMI-LINGUA` refused (conflict: `CC-BY-SA-4.0` vs `CC-BY-4.0`); `xLAM` & `IndicVoices` refused (`gated: auto`); `DSTC8 SGD RentalCars_*` (`CC-BY-SA-4.0`) skipped unless opt-in.
+  - `python3 assistant-data/scripts/download_reference.py` → ✅ extracted 10 entries into `assistant-data/raw/hinglish-top`.
+  - `git check-ignore -v assistant-data/raw/hinglish-top` → ✅ matched `.gitignore:36:assistant-data/raw/`.
+- **AIDATA-02 (Synthetic eval set & `run-evals.ts`):**
+  - `python3 assistant-data/scripts/generate_eval.py` → ✅ **276 cases** (21 real tools × 12 + 24 adversarial/ambiguous/implausible/permission-denied/prompt-injection; `hinglish: 183, en: 48, hi: 45`; `today = 2026-12-23` Wednesday verified via `datetime.date` assertions; all `source: "synthetic"`, `reviewed: false`).
+  - Baseline `npm --prefix backend run eval -- --include-unreviewed`: official reviewed **20/20 (100.0%)**, unreviewed dry-run **243/296 (82.1%)** (caught BUG-068).
+  - After BUG-068 fix: official reviewed **20/20 (100.0%)**, non-official dry-run **296/296 (100.0%)** (`en 52/52`, `hi 47/47`, `hinglish 197/197`, `handwritten 20/20`, `synthetic 276/276`).
+  - Threshold gate: `EVAL_MIN_PASS=1.01 npm --prefix backend run eval` → ✅ exited code **1** (`FAIL: Official pass-rate 100.0% < EVAL_MIN_PASS 101.0%`).
+- **AIDATA-03 & AIDATA-04 (Feedback loop, migration `018`, STT vocabulary & post-correction):**
+  - `npm --prefix backend run migrate` → ✅ `Database is up to date.` (`018_assistant_feedback.sql` applied).
+  - `npm --prefix backend run typecheck` → ✅ exit 0.
+  - Backend suites (real PostgreSQL `paradise_test`, `--test-concurrency=1`, scripted `fake-anthropic.ts`):
+    - `test/assistant-feedback.test.ts` → ✅ **3/3** (confirm/reject/expired feedback, PII/customer-name scrubbing, ADMIN-only export + Python `export_feedback_to_eval.py` `reviewed=false`, STT hotwords & Hinglish voice correction).
+    - `test/self-learning.test.ts` → ✅ **7/7**.
+    - `test/intelligence-2.test.ts` → ✅ **8/8** (re-run after final `M-01` fix).
+    - `test/conversational-memory.test.ts` → ✅ **6/6**.
+    - `test/intelligence-eval.test.ts` → ✅ **7/7**.
+    - `test/assistant-claude.test.ts` → ✅ **7/7**.
+    - `test/vehicle-profile.test.ts` → ✅ **8/8**.
+    - Total: **46/46 pass**.
+  - Web build: `npm --prefix PARADISE-WEB run build` → ✅ exit 0 (`built in 13.55s`).
+  - Android checks: `tsc --noEmit` → ✅ exit 0 · `npx expo lint` → ✅ exit 0 · `TZ=America/Los_Angeles npx jest` → ✅ **6 suites / 32 tests pass**.
+- **AIDATA-05 (Few-shot in prompt):**
+  - Skipped prompt edits intentionally because no `ANTHROPIC_API_KEY` is configured to measure live Claude before/after pass-rate (per instruction: add only if `run-evals` shows a better pass-rate).
+- **Not tested:** live Claude API calls, on-device Android mic biasing (`contextualStrings` on Android API 33+), browser mic Web Speech API E2E, full backend suite outside these 7 files.
+
+
+## T-94 · Smart Coupon & Discount Management (COUPON-01 to COUPON-05) · 20 Dec 2026, 19:10 IST
+- **Migrations:** `npm --prefix backend run migrate` → ✅ `Applied: 019_coupons.sql` (`coupons`, `coupon_redemptions`, `coupon_events`, plus additive snapshot columns on `price_quotes` and `bookings`).
+- **Backend typecheck:** `npm --prefix backend run typecheck` → ✅ exit 0.
+- **Eval runner:** `npm --prefix backend run eval -- --include-unreviewed` → ✅ official reviewed **20/20 (100.0%)**, dry-run **296/296 (100.0%)** (`en 52/52`, `hi 47/47`, `hinglish 197/197`).
+- **Backend tests** (real PostgreSQL `paradise_test`, `--test-concurrency=1`, scripted `fake-anthropic.ts`):
+  - `test/coupons.test.ts` → ✅ **4/4** (re-run after fixing `api.del` argument order in test: ALL-cars percentage discount excluding refundable deposit & GST, max cap, no double-discounting, `VEHICLES`/`CATEGORIES`/city/expired/paused/inactive/min-booking validation, concurrent `max_total_redemptions=1` reservation race under advisory lock, cancel releases reservation, confirm redeems, archive preserves immutable booking snapshot, refund suggestion equals actual discounted paid amount, analytics separation, Hinglish voice/text create/auto-code/named/specific-cars/list/update/toggle with confirmation & verification).
+  - `test/assistant-claude.test.ts` → ✅ **7/7**.
+  - `test/assistant-feedback.test.ts` → ✅ **3/3**.
+  - `test/conversational-memory.test.ts` → ✅ **6/6**.
+  - `test/intelligence-2.test.ts` → ✅ **8/8**.
+  - `test/intelligence-eval.test.ts` → ✅ **7/7** (re-run after BUG-072 fix).
+  - `test/self-learning.test.ts` → ✅ **7/7**.
+  - `test/vehicle-profile.test.ts` → ✅ **8/8**.
+  - Total: **50/50 pass** across 8 suites.
+- **Web build:** `npm --prefix PARADISE-WEB run build` → ✅ exit 0 (`built in 8.62s`, `Coupons` & `Booking` chunks emitted).
+- **Android checks:** `tsc --noEmit` → ✅ exit 0 · `npx expo lint` → ✅ exit 0 · `TZ=America/Los_Angeles npx jest` → ✅ **6 suites / 32 tests pass**.
+- **Not tested:** interactive browser E2E of `/admin/#/coupons` and checkout coupon UI, live Razorpay webhook capture/refund with a coupon, fresh Android APK build/on-device check, live `ANTHROPIC_API_KEY`, full backend suite outside these 8 files.

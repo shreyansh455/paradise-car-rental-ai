@@ -1,15 +1,15 @@
 # Current status
 
-> **Updated:** 20 Dec 2026, 18:05 IST. **Paradise Intelligence 2.0 + Hinglish Conversational Memory + Universal Vehicle Profiles** implemented and tested locally (T-91; uncommitted on `main`). Earlier online test version (DEPLOY-01, 23 Nov 2026): website/admin https://paradise-web-wy5u.onrender.com, API https://paradise-api-d9st.onrender.com, Supabase DB (D-040).
+> **Updated:** 20 Dec 2026, 19:10 IST. **Smart Coupon & Discount Management (COUPON-01..05)** complete and verified (T-94; uncommitted on `main`): migration `019_coupons.sql`, single-source-of-truth coupon engine (eligibility, caps, advisory-lock reservations, immutable booking snapshots, discounted refund basis, analytics), Web & Android Admin (`Marketing → Coupons & Discounts`) and checkout Apply/Remove UI, and Paradise Intelligence Hinglish voice/text coupon control. Earlier: **Paradise Assistant Data Side (AIDATA-01..04)** (T-93), **Self-Learning Engine** (T-92), **Intelligence 2.0 & Hinglish Memory** (T-91). Earlier online test version (DEPLOY-01, 23 Nov 2026): website/admin https://paradise-web-wy5u.onrender.com, API https://paradise-api-d9st.onrender.com, Supabase DB (D-040).
 
 ## Right now
 
 | | |
 |---|---|
-| **Active project** | **AI + BACKEND + WEB + ANDROID:** Paradise Intelligence 2.0 (Hinglish-first AI, capability registry, change-request queue, persistent memory, universal vehicle profiles) |
-| **Last modification** | Migrations `013`–`016`, `intelligence/capabilities.ts`, `memory.ts`, `eval-dataset.ts` (70/20/10), `settings.alerts`, Web & Android language selector & change-request cards (uncommitted) |
-| **Tests** | T-91: backend typecheck ✅, migrations up to date ✅, 36/36 intelligence/memory/vehicle tests ✅ (`assistant-claude` 7/7, `conversational-memory` 6/6, `intelligence-eval` 7/7, `vehicle-profile` 8/8, `intelligence-2` 8/8), web `vite build` ✅, Android `tsc` ✅, `expo lint` ✅, Jest 32/32 ✅, live `:4000/health` & `:3000/admin/` 200 ✅ |
-| **Next task** | Owner approves commit of uncommitted Intelligence/Vehicle Profile work. Optionally rebuild Android APK with the new screens/hooks, add `ANTHROPIC_API_KEY` to `backend/.env` for live Claude testing, and redeploy if desired. |
+| **Active project** | **BACKEND + WEB + ANDROID + AI:** Smart Coupon & Discount Management (`COUPON-01`..`05`) on top of Paradise Intelligence 2.0 + Self-Learning + Data Side |
+| **Last modification** | Migration `019_coupons.sql`, `modules/coupons/`, booking/quote/assistant/STT integration, Web `Coupons.tsx` & `Booking.tsx`, Android `coupons.tsx` & `book/[vehicleId].tsx`, `test/coupons.test.ts`, BUG-072 fix (uncommitted) |
+| **Tests** | T-94: backend typecheck ✅, migration `019` applied ✅, **50/50** backend tests across 8 suites (`coupons.test.ts` **4/4**) ✅, `npm run eval` official **20/20 (100.0%)** & dry-run **296/296 (100.0%)** ✅, web `vite build` ✅, Android `tsc` ✅, `expo lint` ✅, Jest **32/32** ✅ |
+| **Next task** | Run quick browser/device checks on `/admin/#/coupons` and checkout coupon UI, review the 20-case synthetic eval sample, optionally rebuild Android APK, and approve committing uncommitted changes on `main`. |
 | **Waiting on the owner** | Anthropic API key (`ANTHROPIC_API_KEY`) · two-step set-up · SEC-06 decisions · Mappls web token (`MAPPLS_WEB_TOKEN`) · Pinpoint API (GPS-02) · Render account (DEPLOY-01) · back up the release key · Firebase files · Razorpay keys · VPS/domain for SEC-02 |
 
 **Earlier status (21 Nov):** the secure admin system, fleet finance, the web admin panel and the admin assistant (D-023); walk-in booking ADMIN-09 (T-38). The Super Admin `owner@paradise.local` has a simple development password (told to the owner directly) that **must be replaced before launch**.

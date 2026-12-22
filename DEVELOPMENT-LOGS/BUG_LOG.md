@@ -562,3 +562,37 @@ No new dependency and no native rebuild.
 - **Likely cause:** the Samsung has an app from before the two-step sign-in (D-036). That app treats the reply as a finished sign-in, fails, and shows the generic "Something went wrong" (`errorMessage` for non-API errors).
 - **Fix:** a fresh APK with every change so far (API `http://192.168.29.78:4000`, same signing key, so it installs as an update) at `http://192.168.29.78:3000/paradise.apk`.
 - **Waiting:** the owner installs it and signs in. Not ✅ until confirmed.
+
+
+## BUG-068 · BACKEND (Medium) · `classifyRequest` regexes missed word boundaries and misclassified Hinglish lookups · ✅ Fixed 20 Dec 2026
+- **Seen:** `npm --prefix backend run eval -- --include-unreviewed` dry-run baseline (`243/296 = 82.1%` across 20 handwritten + 276 synthetic cases).
+- **Causes:**
+  - `ui` matched inside `h**ui**` (`"Kal ki kamai kitni hui?"` → `UI_UX_CHANGE`).
+  - `kam` matched inside `**kam**ayi` (`"aj ki kamayi kitni huyi"` → `DATABASE_UPDATE`).
+  - `^is\s+` matched Hinglish `"Is weekend..."` (`SYN-056`).
+  - Lookup phrases (`change history`, `update log`, `search karo`, `check karo`, `settings dikhao`, `connected h kya`) triggered mutation/config/integration categories.
+  - Missing STT/Devanagari write tokens (`bada do`, `बढ़ा दो`, `सर्विसिंग में डाल`).
+- **Fix:** Word-bounded regexes + `isPureLookup` guard + explicit Hinglish `"is weekend"` exclusion + imperative multi-intent `FLEET_OPERATION` precedence in `backend/src/modules/staff/intelligence/capabilities.ts`.
+- **Test:** T-93 (official `20/20 = 100.0%`, non-official dry run `243/296 (82.1%)` → **`296/296 (100.0%)`**, `intelligence-2.test.ts` **8/8**).
+
+## BUG-069 · BACKEND (High) · Zod stripped forbidden keys instead of rejecting unsafe learning patches · ✅ Fixed 20 Dec 2026
+- **Seen:** `test/self-learning.test.ts` sent `{ patch: { permissions: ['*'] } }` to `POST /v1/staff/assistant/learning/versions` and got `201` instead of `400`.
+- **Cause:** `z.object(...)` strips unknown keys before `validateSafeLearningPatch()` ran.
+- **Fix:** Added `.passthrough()` on the `patch` Zod object in `backend/src/modules/staff/routes.ts` so forbidden keys reach `validateSafeLearningPatch()` and return `400 UNSAFE_LEARNING_PATCH`.
+- **Test:** T-92 / T-93 (`self-learning.test.ts` **7/7**).
+
+## BUG-070 · BACKEND (Low) · Proposal `expired` feedback write ran inside a rolled-back transaction · ✅ Fixed 20 Dec 2026
+- **Seen:** Code inspection while wiring `018_assistant_feedback.sql` into `executeProposalDetailed`.
+- **Cause:** Throwing `AppError(410, 'EXPIRED')` inside `tx()` rolled back the `assistant_feedback` insert.
+- **Fix:** Moved the `outcome = 'expired'` insert outside `tx()` in the `catch` block alongside the `assistant_proposals` expiry update (`backend/src/modules/staff/assistant-actions.ts`).
+- **Test:** T-93 (`assistant-feedback.test.ts` **3/3**).
+
+## BUG-071 · BACKEND (Low) · STT hotwords omitted base model names like `"Swift"` · ✅ Fixed 20 Dec 2026
+- **Seen:** `test/assistant-feedback.test.ts` (`r.body.hotwords.includes('Swift')` failed because `"Swift VXI (Manual)"` trimmed to `"Swift VXI"`).
+- **Fix:** Added the base model token (`first` word of length ≥ 3) alongside the full and trimmed names in `backend/src/modules/staff/intelligence/stt-vocabulary.ts`.
+- **Test:** T-93 (`assistant-feedback.test.ts` **3/3**).
+
+## BUG-072 · BACKEND (Medium) · Coupon-code regex `/i` flag matched lowercase `"weekend"` · ✅ Fixed 20 Dec 2026
+- **Seen:** `test/intelligence-eval.test.ts` failed after adding Hinglish coupon parsing to `backend/src/modules/staff/assistant.ts` because `mentionsCoupon` matched lowercase `"weekend"` against an uppercase coupon-code pattern with `/i`.
+- **Fix:** Removed the `/i` flag on the uppercase coupon-code extraction regex in `backend/src/modules/staff/assistant.ts` so ordinary lowercase Hinglish/English words like `"weekend"` route cleanly to temporary pricing instead of coupon handlers.
+- **Test:** T-94 (`intelligence-eval.test.ts` **7/7**, `coupons.test.ts` **4/4**).

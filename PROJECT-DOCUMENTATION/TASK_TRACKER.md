@@ -10,7 +10,7 @@
 | ⛔ Blocked | Needs something from outside the code (credentials, approval, data) |
 | ⬜ Not started | — |
 
-Last updated: 23 Nov 2026, session S-17.
+Last updated: 20 Dec 2026, session S-17 (addendum: COUPON-01..05, T-94).
 
 ## WEB: `PARADISE-WEB/`
 
@@ -69,6 +69,11 @@ Last updated: 23 Nov 2026, session S-17.
 | AI-01 | Demand-pricing pipeline with an evaluation gate (must beat the seasonal baseline) | ✅ | 5/5 tests; correctly stays **off** on the real DB, which has no history yet |
 | AI-02 | Customer assistant (English/Hindi/Hinglish) with live tools: search, quote, my bookings, policies | 🟡 | Code and rate limits written. **Never run against real Gemini.** Needs a new `GEMINI_API_KEY` |
 | AI-03 | Train the pricing model on real bookings | ⛔ | Needs 180+ days and 300+ bookings of real history |
+| AIDATA-01 | `assistant-data/`, `.gitignore` (`assistant-data/raw/`, `.env`), license-verified `DATASETS.md`, `download_reference.py` | ✅ | T-93: Hinglish-TOP (Apache-2.0) downloaded into gitignored `raw/`; conflicted/gated datasets refused |
+| AIDATA-02 | `generate_eval.py` (276 cases, `2026-12-23` Wed, `reviewed: false`) & `run-evals.ts` (`EVAL_MIN_PASS` gate) | ✅ | T-93: official `20/20 (100.0%)`, dry-run `296/296 (100.0%)` (from `243/296 = 82.1%`), `EVAL_MIN_PASS=1.01` exited 1 |
+| AIDATA-03 | Feedback loop: migration `018_assistant_feedback.sql`, confirm/reject/expired rows, PII/name scrubbing, "Galat hai" UI (Web & Android), ADMIN-only export script | ✅ | T-93: `assistant-feedback.test.ts` 3/3, Web build ✅, Android `tsc`/lint/Jest 32/32 ✅ |
+| AIDATA-04 | STT vocabulary: DB hotwords (`GET /v1/staff/assistant/stt-vocabulary`), post-correction map, Android `contextualStrings`, Web & server voice correction | ✅ | T-93: `assistant-feedback.test.ts` 3/3 (on-device Android mic check still pending) |
+| AIDATA-05 | Max-8 few-shot examples in `assistant-claude.ts` `SYSTEM` prompt (only if `run-evals` improves) | ⛔ | Left untouched per rule: requires `ANTHROPIC_API_KEY` to measure live Claude before/after |
 
 ## Sign-in (owner request S-07: phone OTP, Google, email + password, email OTP)
 
@@ -137,3 +142,13 @@ Last updated: 23 Nov 2026, session S-17.
 | GPS-01 | Live fleet tracking: backend GPS service, web admin Live page, Android admin Live tab, RBAC + audit, tracker linking, history/trips, map types, full-screen map (`guides/FLEET_TRACKING.md`) | 🟡 | Built and tested with labelled test data (T-66, T-67, T-68: API 135/135, web e2e 52/52, app map page 9/9, app jest 32/32). Android Live tab checked on the phone (T-69). Waiting for GPS-02 (real Pinpoint data) before ✅ |
 | GPS-02 | Connect the Pinpoint API (`pinpointProvider` in `backend/src/modules/tracking/providers.ts`), contract test, link real trackers, verify real fixes against the vendor's app | ⛔ | Waiting for the vendor's API documentation and credentials (owner requested them 22 Nov 2026) |
 | MAP-01 | Mappls map types (satellite, hybrid, Mappls streets) on web and Android through a backend-held web token (D-033) | ⛔ | Waiting for the owner's Mappls web token in `backend/.env` (`MAPPLS_WEB_TOKEN`) |
+
+## COUPONS: Smart Coupon & Discount Management
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| COUPON-01 | Migration `019_coupons.sql`, coupon service, `/v1/staff/coupons`, server-side quote validation, advisory-lock reservations, redemption/release lifecycle, immutable booking snapshots, discounted refund basis, analytics | ✅ | T-94: `coupons.test.ts` 4/4, `typecheck` exit 0 |
+| COUPON-02 | Paradise Intelligence Hinglish voice/text coupon control (create, auto-code, named, specific cars, weekend, expiry, limits, cap, list, toggle) + STT hotwords | ✅ | T-94: `coupons.test.ts` 4/4, `intelligence-eval.test.ts` 7/7 (BUG-072), `npm run eval` 20/20 official & 296/296 dry-run |
+| COUPON-03 | Web Admin `Marketing → Coupons & Discounts` (`/admin/#/coupons`) & customer checkout Apply/Remove coupon (`Booking.tsx`) | 🟡 | T-94: `vite build` exit 0 (`Coupons` & `Booking` chunks); interactive browser E2E pending |
+| COUPON-04 | Android Admin `More → Coupons & discounts` (`/admin/coupons`) & customer checkout Apply/Remove coupon (`book/[vehicleId].tsx`, `PriceBreakdown.tsx`) | 🟡 | T-94: `tsc` ✅, `expo lint` ✅, Jest 32/32 ✅; APK rebuild & on-device check pending |
+| COUPON-05 | Live Razorpay capture/refund webhook verification with coupons | ⛔ | Needs Razorpay test/live keys (demo payment + refund basis verified in T-94) |

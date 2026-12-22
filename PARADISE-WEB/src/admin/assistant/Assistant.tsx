@@ -1,7 +1,7 @@
 import { GoldBeam } from '../../shared/GoldBeam';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, Mic, MicOff, Plus, Settings2, Sparkles, Trash2, Volume2, VolumeX, X } from 'lucide-react';
-import type { AdminAssistantResponse, AppCapability, AssistantMemoryItem, AssistantPreferences, DevChangeRequest } from '../../../../shared/api-types';
+import type { AdminAssistantResponse, AppCapability, AssistantMemoryItem, AssistantPreferences, DevChangeRequest, SttVocabularyResponse } from '../../../../shared/api-types';
 import { del, get, patch, post } from '../api';
 import { useBackToClose } from '../../shared/history';
 import { errorText, navigate } from '../lib';
@@ -112,14 +112,23 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
   // Proposals already confirmed or cancelled (their buttons are replaced by the outcome).
   const [decided, setDecided] = useState<Record<string, 'confirmed' | 'cancelled'>>({});
   const [crDecided, setCrDecided] = useState<Record<string, 'approved' | 'cancelled'>>({});
+  const [wrongOpen, setWrongOpen] = useState<Record<string, boolean>>({});
+  const [wrongNote, setWrongNote] = useState<Record<string, string>>({});
   const [prefLang, setPrefLang] = useState<'hinglish' | 'en' | 'hi'>('hinglish');
   const [panel, setPanel] = useState<null | 'settings'>(null);
   const [memories, setMemories] = useState<AssistantMemoryItem[]>([]);
   const [changeRequests, setChangeRequests] = useState<DevChangeRequest[]>([]);
   const [capabilities, setCapabilities] = useState<AppCapability[]>([]);
+  const [sttCorrections, setSttCorrections] = useState<SttVocabularyResponse['corrections']>([]);
   const [conversationId, setConversationId] = useState<string | undefined>(() => {
     try { return localStorage.getItem('paradise_asst_conv_id') || undefined; } catch { return undefined; }
   });
+
+  useEffect(() => {
+    get<SttVocabularyResponse>('/v1/staff/assistant/stt-vocabulary')
+      .then((v) => setSttCorrections(v.corrections ?? []))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     get<AssistantPreferences>('/v1/staff/assistant/preferences')
@@ -227,18 +236,18 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
 
   /** Confirm or cancel the changes the assistant proposed. Nothing changes until Confirm. */
   const decide = useCallback(
-    async (p: NonNullable<AdminAssistantResponse['proposal']>, language: AdminAssistantResponse['language'], choice: 'confirm' | 'cancel') => {
+    async (p: NonNullable<AdminAssistantResponse['proposal']>, language: AdminAssistantResponse['language'], choice: 'confirm' | 'cancel', correctionText?: string) => {
       window.speechSynthesis?.cancel();
       setDecided((d) => ({ ...d, [p.id]: choice === 'confirm' ? 'confirmed' : 'cancelled' }));
-      const label = choice === 'confirm' ? (language === 'en' ? 'Confirm' : 'Haan, kar do') : language === 'en' ? 'Cancel' : 'Nahi';
+      const label = choice === 'confirm' ? (language === 'en' ? 'Confirm' : 'Haan, kar do') : correctionText ? `Galat hai: ${correctionText}` : language === 'en' ? 'Cancel' : 'Nahi';
       setTurns((t) => [...t, { q: label }]);
       setState('processing');
       try {
         const a =
           choice === 'confirm'
             ? await post<AdminAssistantResponse>(`/v1/staff/assistant/proposals/${p.id}/confirm`, { language })
-            : (await post(`/v1/staff/assistant/proposals/${p.id}/cancel`, {}),
-              { intent: 'CANCELLED', language, reply: language === 'hi' ? 'रद्द कर दिया। कुछ नहीं बदला।' : language === 'hinglish' ? 'Cancel kar diya. Kuch nahi badla.' : 'Cancelled. Nothing was changed.', speech: '', suggestions: [] } as AdminAssistantResponse);
+            : (await post(`/v1/staff/assistant/proposals/${p.id}/cancel`, correctionText ? { correctionText } : {}),
+              { intent: 'CANCELLED', language, reply: correctionText ? 'Feedback note kar liya! Kuch nahi badla.' : language === 'hi' ? 'रद्द कर दिया। कुछ नहीं बदला।' : language === 'hinglish' ? 'Cancel kar diya. Kuch nahi badla.' : 'Cancelled. Nothing was changed.', speech: '', suggestions: [] } as AdminAssistantResponse);
         setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, a } : x)));
         say(a);
       } catch (e) {
@@ -266,7 +275,7 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
       setTurns((t) => [...t, { q }]);
       try {
         const idempotencyKey = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
-        const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId, conversationId, history, idempotencyKey });
+        const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId, conversationId, history, idempotencyKey, channel: 'web' });
         if (a.conversationId) {
           setConversationId(a.conversationId);
           try { localStorage.setItem('paradise_asst_conv_id', a.conversationId); } catch { /* ignore */ }
@@ -339,8 +348,13 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
     r.onend = () => {
       stopAudio();
       rec.current = null;
-      if (finalText.trim()) void ask(finalText);
-      else setState((s) => (s === 'listening' ? 'idle' : s));
+      if (finalText.trim()) {
+        let fixed = finalText;
+        for (const rule of [...sttCorrections].sort((a, b) => b.from.length - a.from.length)) {
+          fixed = fixed.replace(new RegExp(`\\b${rule.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), rule.to);
+        }
+        void ask(fixed);
+      } else setState((s) => (s === 'listening' ? 'idle' : s));
     };
     rec.current = r;
     setState('listening');
@@ -396,7 +410,10 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
             <b className="small">AI Controls · Language, Memory & Change Requests</b>
             <button className="icon-btn" onClick={() => setPanel(null)} aria-label="Close controls"><X size={15} /></button>
           </div>
-          <div className="small muted" style={{ marginTop: 6 }}>Capabilities ({capabilities.filter((c) => c.supportStatus === 'live').length}/{capabilities.length} live)</div>
+          <div className="row spread" style={{ marginTop: 6 }}>
+            <span className="small muted">Capabilities ({capabilities.filter((c) => c.supportStatus === 'live').length}/{capabilities.length} live)</span>
+            <button className="btn btn-secondary" onClick={() => { setPanel(null); navigate('/learning'); onClose?.(); }}>Learning Center</button>
+          </div>
           <div className="small muted" style={{ marginTop: 8 }}>Change Requests ({changeRequests.length})</div>
           {changeRequests.slice(0, 5).map((cr) => (
             <div key={cr.id} className="proposal-item">
@@ -489,15 +506,34 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
                       </div>
                     ))}
                     {decided[t.a.proposal.id] ? (
-                      <div className={`small strong ${decided[t.a.proposal.id] === 'confirmed' ? 'good-text' : 'muted'}`}>{decided[t.a.proposal.id] === 'confirmed' ? 'Confirmed' : 'Cancelled'}</div>
+                      <div className={`small strong ${decided[t.a.proposal.id] === 'confirmed' ? 'good-text' : 'muted'}`}>{decided[t.a.proposal.id] === 'confirmed' ? 'Confirmed' : 'Cancelled / Rejected'}</div>
                     ) : (
-                      <div className="row gap-xs">
-                        <button className="btn btn-secondary" onClick={() => void decide(t.a!.proposal!, t.a!.language, 'cancel')}>
-                          Cancel
-                        </button>
-                        <button className="btn btn-primary grow" onClick={() => void decide(t.a!.proposal!, t.a!.language, 'confirm')}>
-                          Confirm changes
-                        </button>
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        <div className="row gap-xs">
+                          <button className="btn btn-secondary" onClick={() => setWrongOpen((w) => ({ ...w, [t.a!.proposal!.id]: !w[t.a!.proposal!.id] }))}>
+                            Galat hai
+                          </button>
+                          <button className="btn btn-primary grow" onClick={() => void decide(t.a!.proposal!, t.a!.language, 'confirm')}>
+                            Confirm changes
+                          </button>
+                        </div>
+                        {wrongOpen[t.a.proposal.id] ? (
+                          <div className="row gap-xs">
+                            <input
+                              className="input grow"
+                              placeholder="Optional: kya galat tha?"
+                              maxLength={200}
+                              value={wrongNote[t.a.proposal.id] ?? ''}
+                              onChange={(e) => setWrongNote((n) => ({ ...n, [t.a!.proposal!.id]: e.target.value }))}
+                            />
+                            <button
+                              className="btn btn-secondary"
+                              onClick={() => void decide(t.a!.proposal!, t.a!.language, 'cancel', (wrongNote[t.a!.proposal!.id] ?? '').trim() || undefined)}
+                            >
+                              Send
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     )}
                   </div>

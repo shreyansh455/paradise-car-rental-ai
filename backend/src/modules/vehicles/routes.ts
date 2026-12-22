@@ -10,6 +10,7 @@ import { DEV_TEST_ACCOUNTS } from '../../lib/dev-accounts.ts';
 import { availabilityCalendar, getVehicle, LIVE_ALLOCATION, toSummary, VEHICLE_COLUMNS, type VehicleRow } from './repo.ts';
 import { blockedRange, tripSchema, validateTrip } from '../bookings/trip.ts';
 import { priceTrip } from '../pricing/service.ts';
+import { validateAndApplyCoupon } from '../coupons/service.ts';
 import type { City, HomeFeed, Offer, Paginated, PublicConfig, Quote, VehicleSummary } from '../../../../shared/api-types.ts';
 
 export const catalogRouter = Router();
@@ -213,9 +214,9 @@ catalogRouter.get('/home', async (req, res) => {
   res.json({ featured, popular, recommended, recommendedTitle, offers, announcements } satisfies HomeFeed);
 });
 
-// POST /v1/quotes  (price + live availability for a trip; valid for a short window)
+// POST /v1/quotes  (price + live availability + optional server-validated coupon for a trip)
 catalogRouter.post('/quotes', async (req, res) => {
-  const body = parse(tripSchema, req.body);
+  const body = parse(tripSchema.extend({ couponCode: z.string().trim().max(32).nullish() }), req.body);
   const settings = await getSettings();
   const trip = await validateTrip(pool, body, settings);
   const v = await one<VehicleRow & { id: string }>(pool, `SELECT ${VEHICLE_COLUMNS} FROM vehicles v WHERE v.id = $1 AND v.is_active`, [body.vehicleId]);
@@ -228,19 +229,37 @@ catalogRouter.post('/quotes', async (req, res) => {
        AND NOT EXISTS (SELECT 1 FROM allocations a WHERE a.unit_id = u.id AND ${LIVE_ALLOCATION} AND a.period && tstzrange($2, $3, '[)'))) AS ok`,
     [v.id, from, to],
   );
-  const breakdown = await priceTrip(
+  let breakdown = await priceTrip(
     pool,
     { id: v.id, category: v.category, basePricePaise: v.base_price_paise, minPricePaise: v.min_price_paise, maxPricePaise: v.max_price_paise, securityDepositPaise: v.security_deposit_paise },
     body.pickupCity,
     trip.pickupAt,
     trip.dropAt,
   );
+  let couponId: string | null = null;
+  let couponCode: string | null = null;
+  let discountPaise = 0;
+  let originalRentalPaise: number | null = null;
+  if (body.couponCode && body.couponCode.trim()) {
+    const applied = await validateAndApplyCoupon(pool, {
+      code: body.couponCode,
+      userId: req.auth?.userId ?? null,
+      vehicle: { id: v.id, category: v.category },
+      cityCode: body.pickupCity,
+      breakdown,
+    });
+    breakdown = applied.breakdown;
+    couponId = applied.coupon.id;
+    couponCode = applied.coupon.code;
+    discountPaise = applied.discountPaise;
+    originalRentalPaise = applied.breakdown.coupon!.originalRentalPaise;
+  }
   const expiresAt = new Date(Date.now() + settings.quoteValidityMinutes * 60_000);
   const row = await one<{ id: string }>(
     pool,
-    `INSERT INTO price_quotes (user_id, vehicle_id, pickup_city, pickup_at, drop_at, rental_days, rental_paise, gst_paise, deposit_paise, total_paise, gst_rate_bp, breakdown, was_available, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-    [req.auth?.userId ?? null, v.id, body.pickupCity, trip.pickupAt, trip.dropAt, breakdown.rentalDays, breakdown.rentalPaise, breakdown.gstPaise, breakdown.securityDepositPaise, breakdown.payablePaise, breakdown.gstRateBasisPoints, JSON.stringify(breakdown), Boolean(free?.ok), expiresAt],
+    `INSERT INTO price_quotes (user_id, vehicle_id, pickup_city, pickup_at, drop_at, rental_days, rental_paise, gst_paise, deposit_paise, total_paise, gst_rate_bp, breakdown, was_available, expires_at, coupon_id, coupon_code, discount_paise, original_rental_paise)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
+    [req.auth?.userId ?? null, v.id, body.pickupCity, trip.pickupAt, trip.dropAt, breakdown.rentalDays, breakdown.rentalPaise, breakdown.gstPaise, breakdown.securityDepositPaise, breakdown.payablePaise, breakdown.gstRateBasisPoints, JSON.stringify(breakdown), Boolean(free?.ok), expiresAt, couponId, couponCode, discountPaise, originalRentalPaise],
   );
   const quote: Quote = {
     id: row!.id,

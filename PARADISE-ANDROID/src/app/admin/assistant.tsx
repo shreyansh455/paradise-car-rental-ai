@@ -2,11 +2,11 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, useAnimatedKeyboard, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '@/api/client';
-import { useAdminAssistant, useAssistantPreferences, useAssistantProposal, useDecideChangeRequest, useFleet, useUpdateAssistantLanguage } from '@/api/hooks';
+import { useAdminAssistant, useAssistantPreferences, useAssistantProposal, useDecideChangeRequest, useFleet, useSttVocabulary, useUpdateAssistantLanguage } from '@/api/hooks';
 import { Button, IconButton } from '@/components/Button';
 import { AssistantOrb, VoiceWave, type OrbState } from '@/components/AssistantOrb';
 import { PromptBox } from '@/components/PromptBox';
@@ -39,12 +39,15 @@ export default function AdminAssistant() {
   const ask = useAdminAssistant();
   const proposal = useAssistantProposal();
   const prefs = useAssistantPreferences();
+  const sttVocab = useSttVocabulary();
   const setPrefLang = useUpdateAssistantLanguage();
   const decideCr = useDecideChangeRequest();
   const [crDecided, setCrDecided] = useState<Record<string, 'approved' | 'cancelled'>>({});
   const activePrefLang = prefs.data?.preferredLanguage ?? 'hinglish';
   // Proposals already confirmed or cancelled (their buttons disappear).
   const [decided, setDecided] = useState<Record<string, 'confirmed' | 'cancelled'>>({});
+  const [wrongOpen, setWrongOpen] = useState<Record<string, boolean>>({});
+  const [wrongNote, setWrongNote] = useState<Record<string, string>>({});
   const [unitId, setUnitId] = useState<string | undefined>(params.unitId);
   const [conversationId, setConversationId] = useState<string | undefined>(undefined);
   const [text, setText] = useState('');
@@ -93,7 +96,7 @@ export default function AdminAssistant() {
         else if (t.role === 'assistant') history.push({ role: 'assistant', text: t.answer.reply });
       }
       const idempotencyKey = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const answer = await ask.mutateAsync({ message: m, unitId, conversationId, history, idempotencyKey });
+      const answer = await ask.mutateAsync({ message: m, unitId, conversationId, history, idempotencyKey, channel: orb === 'listening' ? 'voice' : 'android' });
       if (answer.conversationId) setConversationId(answer.conversationId);
       if (qid !== latestAdminQuestion) return; // stopped: drop the late answer
       if (answer.intent === 'EXECUTED' || answer.intent === 'CANCELLED' || answer.intent === 'PROPOSAL') {
@@ -130,7 +133,7 @@ export default function AdminAssistant() {
     setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 120);
   };
 
-  const decide = async (p: NonNullable<AdminAssistantResponse['proposal']>, language: AdminAssistantResponse['language'], choice: 'confirm' | 'cancel') => {
+  const decide = async (p: NonNullable<AdminAssistantResponse['proposal']>, language: AdminAssistantResponse['language'], choice: 'confirm' | 'cancel', correctionText?: string) => {
     stopSpeaking();
     setDecided((d) => ({ ...d, [p.id]: choice === 'confirm' ? 'confirmed' : 'cancelled' }));
     try {
@@ -141,8 +144,14 @@ export default function AdminAssistant() {
         pushAnswer(result);
         if (!voiceOut) setOrb('idle');
       } else {
-        await proposal.cancel.mutateAsync(p.id);
-        pushAnswer({ intent: 'CANCELLED', language, reply: language === 'hi' ? 'रद्द कर दिया। कुछ नहीं बदला।' : language === 'hinglish' ? 'Cancel kar diya. Kuch nahi badla.' : 'Cancelled. Nothing was changed.', speech: '', suggestions: [] });
+        await proposal.cancel.mutateAsync({ id: p.id, correctionText });
+        pushAnswer({
+          intent: 'CANCELLED',
+          language,
+          reply: correctionText ? 'Feedback note kar liya! Kuch nahi badla.' : language === 'hi' ? 'रद्द कर दिया। कुछ नहीं बदला।' : language === 'hinglish' ? 'Cancel kar diya. Kuch nahi badla.' : 'Cancelled. Nothing was changed.',
+          speech: '',
+          suggestions: [],
+        });
       }
     } catch (err) {
       setOrb('idle');
@@ -159,26 +168,34 @@ export default function AdminAssistant() {
     interact('assistantListen'); // one soft pulse as listening starts, never during it
     let heard = '';
     setOrb('listening');
-    stopRef.current = await listen(lang, {
-      onPartial: (t) => {
-        heard = t;
-        setText(t);
+    stopRef.current = await listen(
+      lang,
+      {
+        onPartial: (t) => {
+          heard = t;
+          setText(t);
+        },
+        onFinal: (t) => {
+          let fixed = t;
+          for (const rule of [...(sttVocab.data?.corrections ?? [])].sort((a, b) => b.from.length - a.from.length)) {
+            fixed = fixed.replace(new RegExp(`\\b${rule.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), rule.to);
+          }
+          heard = fixed;
+          setText(fixed);
+        },
+        onLevel: (v) => level.set(withTiming(v, { duration: 90 })),
+        onEnd: () => {
+          stopRef.current = null;
+          setOrb((s) => (s === 'listening' ? 'idle' : s));
+          if (heard.trim()) void send(heard);
+        },
+        onError: (msg) => {
+          setOrb('idle');
+          setTurns((t) => [...t, { id: nextId.current++, role: 'error', text: msg }]);
+        },
       },
-      onFinal: (t) => {
-        heard = t;
-        setText(t);
-      },
-      onLevel: (v) => level.set(withTiming(v, { duration: 90 })),
-      onEnd: () => {
-        stopRef.current = null;
-        setOrb((s) => (s === 'listening' ? 'idle' : s));
-        if (heard.trim()) void send(heard);
-      },
-      onError: (msg) => {
-        setOrb('idle');
-        setTurns((t) => [...t, { id: nextId.current++, role: 'error', text: msg }]);
-      },
-    });
+      sttVocab.data?.hotwords,
+    );
   };
 
   return (
@@ -189,6 +206,12 @@ export default function AdminAssistant() {
         <Text variant="heading" style={{ flex: 1, textAlign: 'center' }}>
           Paradise AI
         </Text>
+        <IconButton
+          icon="analytics-outline"
+          label="Learning Center"
+          tone={c.scheme === 'dark' ? 'clear' : 'default'}
+          onPress={() => router.push('/admin/learning' as never)}
+        />
         <IconButton
           icon="add-outline"
           label="New chat"
@@ -345,16 +368,36 @@ export default function AdminAssistant() {
                   ))}
                   {decided[t.answer.proposal.id] ? (
                     <Text variant="caption" weight="bold" tone={decided[t.answer.proposal.id] === 'confirmed' ? 'success' : 'tertiary'}>
-                      {decided[t.answer.proposal.id] === 'confirmed' ? 'Confirmed' : 'Cancelled'}
+                      {decided[t.answer.proposal.id] === 'confirmed' ? 'Confirmed' : 'Cancelled / Rejected'}
                     </Text>
                   ) : (
-                    <View style={{ flexDirection: 'row', gap: space.sm }}>
-                      <View style={{ flex: 1 }}>
-                        <Button label="Cancel" variant="secondary" size="sm" onPress={() => void decide(t.answer.proposal!, t.answer.language, 'cancel')} />
+                    <View style={{ gap: space.sm }}>
+                      <View style={{ flexDirection: 'row', gap: space.sm }}>
+                        <View style={{ flex: 1 }}>
+                          <Button label="Galat hai" variant="secondary" size="sm" onPress={() => setWrongOpen((w) => ({ ...w, [t.answer.proposal!.id]: !w[t.answer.proposal!.id] }))} />
+                        </View>
+                        <View style={{ flex: 1.4 }}>
+                          <Button label="Confirm" icon="checkmark" size="sm" loading={proposal.confirm.isPending} onPress={() => void decide(t.answer.proposal!, t.answer.language, 'confirm')} />
+                        </View>
                       </View>
-                      <View style={{ flex: 1.4 }}>
-                        <Button label="Confirm" icon="checkmark" size="sm" loading={proposal.confirm.isPending} onPress={() => void decide(t.answer.proposal!, t.answer.language, 'confirm')} />
-                      </View>
+                      {wrongOpen[t.answer.proposal.id] ? (
+                        <View style={{ flexDirection: 'row', gap: space.xs, alignItems: 'center' }}>
+                          <TextInput
+                            value={wrongNote[t.answer.proposal.id] ?? ''}
+                            onChangeText={(val) => setWrongNote((n) => ({ ...n, [t.answer.proposal!.id]: val }))}
+                            placeholder="Optional: kya galat tha?"
+                            placeholderTextColor={c.textTertiary}
+                            maxLength={200}
+                            style={{ flex: 1, borderWidth: 1, borderColor: c.border, borderRadius: radius.md, paddingHorizontal: space.sm, paddingVertical: 6, color: c.text }}
+                          />
+                          <Button
+                            label="Send"
+                            variant="secondary"
+                            size="sm"
+                            onPress={() => void decide(t.answer.proposal!, t.answer.language, 'cancel', (wrongNote[t.answer.proposal!.id] ?? '').trim() || undefined)}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                   )}
                 </View>

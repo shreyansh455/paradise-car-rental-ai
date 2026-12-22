@@ -9,7 +9,7 @@ import { requireOptionalNativeModule } from 'expo';
 
 type Subscription = { remove: () => void };
 interface RecognitionModule {
-  start(options: { lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number; volumeChangeEventOptions?: { enabled: boolean; intervalMillis?: number } }): void;
+  start(options: { lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number; contextualStrings?: string[]; volumeChangeEventOptions?: { enabled: boolean; intervalMillis?: number } }): void;
   stop(): void;
   abort(): void;
   isRecognitionAvailable(): boolean;
@@ -54,7 +54,7 @@ const ERRORS: Record<string, string> = {
 };
 
 /** Starts listening; returns a function that stops (and delivers the final text). */
-export async function listen(lang: VoiceLang, h: ListenHandlers): Promise<() => void> {
+export async function listen(lang: VoiceLang, h: ListenHandlers, contextualStrings?: string[]): Promise<() => void> {
   if (!recognition) {
     h.onError('Voice needs the latest app build. You can type your question.');
     return () => undefined;
@@ -86,7 +86,7 @@ export async function listen(lang: VoiceLang, h: ListenHandlers): Promise<() => 
     }),
     recognition.addListener('end', cleanup),
   );
-  recognition.start({ lang, interimResults: true, continuous: false, maxAlternatives: 1, volumeChangeEventOptions: { enabled: true, intervalMillis: 80 } });
+  recognition.start({ lang, interimResults: true, continuous: false, maxAlternatives: 1, ...(contextualStrings?.length ? { contextualStrings } : {}), volumeChangeEventOptions: { enabled: true, intervalMillis: 80 } });
   return () => {
     try {
       recognition.stop();

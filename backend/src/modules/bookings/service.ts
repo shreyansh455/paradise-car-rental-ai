@@ -6,6 +6,7 @@ import { audit } from '../../lib/audit.ts';
 import type { AuthContext } from '../../lib/http.ts';
 import type { Settings } from '../../lib/settings.ts';
 import { blockedRange, type Trip } from './trip.ts';
+import { extendCouponReservation, redeemCouponForBooking, releaseCouponForBooking } from '../coupons/service.ts';
 import type { BookingChannel, BookingStatus, CancellationPreview, PriceBreakdown } from '../../../../shared/api-types.ts';
 
 export interface BookingRow {
@@ -51,6 +52,10 @@ export interface BookingRow {
   returned_at: Date | null;
   returned_by: string | null;
   created_at: Date;
+  coupon_id?: string | null;
+  coupon_code?: string | null;
+  discount_paise?: number;
+  original_rental_paise?: number | null;
 }
 
 export type Actor = Pick<AuthContext, 'userId' | 'role'> | null;
@@ -143,6 +148,10 @@ export async function transition(db: Db, booking: BookingRow, to: BookingStatus,
   }
 
   await db.query(`INSERT INTO booking_events (booking_id, from_status, to_status, actor_id, note) VALUES ($1, $2, $3, $4, $5)`, [booking.id, booking.status, to, actor?.userId ?? null, note]);
+  // Keep coupon reservation lifecycle strictly aligned with booking/payment state.
+  if (to === 'APPROVED') await extendCouponReservation(db, booking.id, updated.payment_expires_at);
+  else if (to === 'CONFIRMED') await redeemCouponForBooking(db, booking.id);
+  else if (to === 'CANCELLED' || to === 'REJECTED' || to === 'EXPIRED') await releaseCouponForBooking(db, booking.id, note ?? `Booking ${to.toLowerCase()}`);
   await audit(db, { actor, action: `booking.${to.toLowerCase()}`, entityType: 'booking', entityId: booking.id, before: { status: booking.status }, after: { status: to, allocation: allocStatus, ...extra }, ip });
   return updated;
 }

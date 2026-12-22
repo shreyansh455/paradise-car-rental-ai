@@ -44,7 +44,13 @@ export function PriceBreakdown({ b, title = 'Price breakdown' }: { b: Breakdown;
           <KeyValue label="Adjustments" value={`${b.adjustmentsPaise >= 0 ? '+' : '−'}${rupees(Math.abs(b.adjustmentsPaise))}`} tone={b.adjustmentsPaise < 0 ? 'success' : undefined} />
         </View>
       )}
-      <KeyValue label="Rental" value={rupees(b.rentalPaise)} />
+      {b.coupon ? (
+        <>
+          <KeyValue label="Original rental" value={rupees(b.coupon.originalRentalPaise)} />
+          <KeyValue label={`Coupon ${b.coupon.code}`} value={`−${rupees(b.coupon.discountPaise)}`} tone="success" />
+        </>
+      ) : null}
+      <KeyValue label={b.coupon ? 'Discounted rental' : 'Rental'} value={rupees(b.rentalPaise)} />
       <KeyValue label={`GST ${gstPct % 1 ? gstPct.toFixed(2) : gstPct}%`} value={rupees(b.gstPaise)} />
       <KeyValue label="Refundable security deposit" value={rupees(b.securityDepositPaise)} />
       <View style={{ marginVertical: space.sm }}>

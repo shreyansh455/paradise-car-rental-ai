@@ -12,6 +12,7 @@ import { toBookings } from './view.ts';
 import { assertDocumentsReady } from '../documents/service.ts';
 import { announceRefundRequest, notify, notifyStaff } from '../notifications/service.ts';
 import { createOrder, payDemo, verifyCheckout } from '../payments/service.ts';
+import { reserveCouponForBooking } from '../coupons/service.ts';
 import { renderInvoice } from './invoice.ts';
 import type { Booking, DocumentType, Paginated, PriceBreakdown } from '../../../../shared/api-types.ts';
 
@@ -111,6 +112,44 @@ bookingsRouter.post('/', async (req, res) => {
       clientRequestId: body.clientRequestId,
       ip: clientIp(req),
     });
+    // Concurrency-safe coupon reservation inside the booking transaction (re-validates limits under advisory lock).
+    if (quote.breakdown.coupon?.code) {
+      const veh = await one<{ id: string; category: string }>(client, `SELECT id, category FROM vehicles WHERE id = $1`, [quote.vehicle_id]);
+      const reserved = await reserveCouponForBooking(client, {
+        code: quote.breakdown.coupon.code,
+        bookingId: result.booking.id,
+        userId: auth.userId,
+        vehicle: veh!,
+        cityCode: quote.pickup_city,
+        breakdown: quote.breakdown,
+        reservedUntil: reviewExpiresAt,
+      });
+      await client.query(
+        `UPDATE bookings
+            SET coupon_id = $2, coupon_code = $3, discount_paise = $4, original_rental_paise = $5,
+                rental_paise = $6, gst_paise = $7, total_paise = $8, breakdown = $9
+          WHERE id = $1`,
+        [
+          result.booking.id,
+          reserved.couponId,
+          reserved.couponCode,
+          reserved.discountPaise,
+          reserved.originalRentalPaise,
+          reserved.breakdown.rentalPaise,
+          reserved.breakdown.gstPaise,
+          reserved.breakdown.payablePaise,
+          JSON.stringify(reserved.breakdown),
+        ],
+      );
+      result.booking.coupon_id = reserved.couponId;
+      result.booking.coupon_code = reserved.couponCode;
+      result.booking.discount_paise = reserved.discountPaise;
+      result.booking.original_rental_paise = reserved.originalRentalPaise;
+      result.booking.rental_paise = reserved.breakdown.rentalPaise;
+      result.booking.gst_paise = reserved.breakdown.gstPaise;
+      result.booking.total_paise = reserved.breakdown.payablePaise;
+      result.booking.breakdown = reserved.breakdown;
+    }
     // Fill in missing profile details so the next booking is quicker.
     await client.query(
       `UPDATE users SET name = COALESCE(name, $2), address = COALESCE(address, $3), emergency_contact = COALESCE(emergency_contact, $4), updated_at = now() WHERE id = $1`,

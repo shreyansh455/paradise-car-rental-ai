@@ -239,40 +239,62 @@ export async function getApplicationCapabilities(): Promise<AppCapability[]> {
 export function classifyRequest(raw: string): AssistantRequestCategory {
   const t = raw.toLowerCase();
 
+  // Question / read-only guard for common Hinglish/Hindi/English lookup phrases so read queries like
+  // "Kal ki kamai kitni hui?", "Creta ki field change history dikhao", "Insurance kitne din pehle alert deti hai?",
+  // "Maintenance mein kaunsi car hai?", or "CG 07 AB 1234 search karo" never falsely classify as mutations.
+  const isPureLookup =
+    /(history|histri|audit\s+log|update\s+log|change\s+history|field\s+change|rekard|record\s+dikhao|check\s+karo|check\s+kro|search\s+karo|search\s+kro|sarch\s+kro|dhoondho|dhundo|filter\s+karo|part\s+change\s+huya|khali\s+h\s+kya|available\s+hai\?|kitne\s+din\s+pehle|kya\s+set\s+hai|kitna\s+set\s+hai|kaunse?\s+fields?|kya\s+kya\s+feild|deti\s+hai|kaunsi\s+car|kis\s+car\s+par|connected\s+h\s+kya|connected\s+hai|settings?\s+dikhao|minutes\s+batao)/i.test(
+      t,
+    ) ||
+    (/^(?:show|list|find|search|check|get|which|what|when|who|how\s+many|are\s+there|is\s+(?!weekend|mahine|hafte|saal|car|gaadi|gadi|booking|trip))/i.test(t.trim()) &&
+      !/(add|fix|enable|disable|grant|bypass|ignore|drop|delete|increase|decrease|reduce|raise|lower|set|put|update|retire)/i.test(t));
+
   // Multi-step dev task (both web + android or multiple engineering verbs)
-  if (/(android|app).*(website|web)|(website|web).*(android|app)/i.test(t) && /(add|change|improve|banao|karo|fix|design|update)/i.test(t)) {
+  if (/(android|app|एंड्रॉयड).*(website|web|वेबसाइट)|(website|web|वेबसाइट).*(android|app|एंड्रॉयड)/i.test(t) && /(add|change|improve|banao|karo|fix|design|update|जोड़ो|बनाओ)/i.test(t)) {
     return 'MULTI_STEP_DEV_TASK';
   }
   // Bug fix / not working
-  if (/(bug|crash|error|not\s+working|nahi\s+aa\s+rha|nahi\s+aa\s+raha|nahi\s+chal|broken|issue\s+fix|fix\s+kar|theek\s+kar)/i.test(t)) {
+  if (/(\bbug\b|\bcrash\b|\berror\b|not\s+working|nahi\s+aa\s+rha|nahi\s+aa\s+raha|nahi\s+chal|\bbroken\b|issue\s+fix|fix\s+kar|fix\s+kro|theek\s+kar|notifikeshan\s+nahi)/i.test(t)) {
     return 'BUG_FIX';
   }
   // External integration request
-  if (/(whatsapp|razorpay|pinpoint|fcm|msg91|twilio|firebase|webhook|sms\s+provider|integration)/i.test(t) && /(bhejna|connect|integrate|add|enable|setup|banao|chahiye|alert)/i.test(t)) {
+  if (/(whatsapp|razorpay|pinpoint|\bfcm\b|msg91|twilio|firebase|webhook|sms\s+provider|integration)/i.test(t) && /(bhejna|connect|integrate|add|enable|setup|banao|chahiye|alert)/i.test(t) && !/connected\s+h(?:ai)?\b|live\s+hai|status\s+check/i.test(t)) {
     return 'INTEGRATION_REQUEST';
   }
-  // UI / UX / Design change
-  if (/(homepage|home\s+page|design|ui|ux|premium\s+look|theme|color\s+scheme|layout|redesign|look\s+do|look\s+improve|graph\s+add|chart\s+add|dashboard\s+pe)/i.test(t)) {
+  // UI / UX / Design change (word-bounded \bui\b / \bux\b so "hui" never matches!)
+  if (/(homepage|home\s+page|hompej|\bdesign\b|\bui\b|\bux\b|premium\s+look|primiyam\s+luk|\btheme\b|color\s+scheme|\blayout\b|\bredesign\b|look\s+do|look\s+improve|graph\s+add|chart\s+add|ग्राफ\s+जोड़ो|dashboard\s+pe|dashboard\s+par|chart\s+to\s+the\s+admin)/i.test(t)) {
     return 'UI_UX_CHANGE';
   }
   // Workflow / business-rule modification
-  if (/(jab\s+tak.*tab\s+tak|flow\s+(?:thoda\s+)?change|process\s+simplify|workflow|enable\s+mat\s+karna|disable\s+kar\s+do|booking\s+process|document.*approve)/i.test(t)) {
+  if (/(jab\s+tak.*tab\s+tak|flow\s+(?:thoda\s+)?change|process\s+simplify|\bworkflow\b|enable\s+mat\s+karna|disable\s+kar\s+do|booking\s+process|document.*approve.*payment)/i.test(t)) {
     return 'WORKFLOW_MODIFICATION';
   }
   // New feature request
-  if (/(naya\s+feature|new\s+feature|option\s+add|filters?\s+add|feature\s+add|report\s+chahiye|assistant\s+ko\s+.*samajhna|ai\s+ko\s+.*improve|automatic\s+reminder)/i.test(t)) {
+  if (/(naya\s+feature|new\s+feature|option\s+add|filters?\s+add|feature\s+add|feature\s+banao|report\s+feature|assistant\s+ko\s+.*samajhna|ai\s+ko\s+.*improve|automatic\s+reminder)/i.test(t)) {
     return 'NEW_FEATURE_REQUEST';
   }
+
+  if (isPureLookup) {
+    return 'INFORMATION_REQUEST';
+  }
+
+  // Explicit multi-action / imperative fleet operations win over read words in trailing clauses (e.g. M-01)
+  if (/(servicing\s+mein\s+daal|सर्विसिंग\s+में\s+डाल|service\s+daal\s+do|available\s+krdo|available\s+kar\s*do)/i.test(t)) {
+    return 'FLEET_OPERATION';
+  }
   // Runtime configuration change (alert days, windows, thresholds, cancellation policy)
-  if (/(din\s+pehle\s+alert|days?\s+before\s+alert|alert\s+(?:days|threshold)|gst\s+rate|cancellation\s+policy|review\s+window|payment\s+window|turnaround|require\s+aadhaar|setting)/i.test(t)) {
+  if (/(din\s+pehle\s+alert|days?\s+before\s+alert|alert\s+(?:days|threshold)|gst\s+rate|cancellation\s+policy|review\s+window|payment\s+window|turnaround|require\s+aadhaar)/i.test(t) && !/(kya|kitna|kitne|check|show|batao|btao|dikhao|what|\?)\s*$/i.test(t.trim())) {
     return 'CONFIGURATION_CHANGE';
   }
   // Fleet operation (maintenance, service, status, booking ops)
-  if (/(maintenance|servicing\s+mein|service\s+record|booking\s+ke\s+liye\s+available\s+mat|inactive|retire|available\s+mat\s+rakhna)/i.test(t)) {
+  if (/(maintenance|servicing\s+mein|service\s+record\s+add|booking\s+ke\s+liye\s+available\s+mat|\binactive\b|\bretire\b|available\s+mat\s+rakhna)/i.test(t) && !/(history|histri|expense|repair|kab\s+hai|kaunsi|dikhao|batao|btao|\?)/i.test(t)) {
     return 'FLEET_OPERATION';
   }
-  // Database update (price, deposit, odometer, registration, profile fields, undo)
-  if (/(karo|kar\s+do|kardo|krdo|kro|update|change|set|badha|kam|undo|restore|revert|add\s+expense|daal\s+do|increase|decrease|reduce|raise|lower|edit|modify|delete|add)/i.test(t) && !/(kya|kyu|kyun|kaise|kitna|kitni|dikhao|batao|btao|check\s+kro|check\s+karo|\?)\s*$/i.test(t.trim())) {
+  // Database update (word-bounded so "kam" never matches "kamayi" and "add" never hijacks reads)
+  if (
+    /(\bkaro\b|\bkar\s+do\b|\bkardo\b|\bkrdo\b|\bkro\b|\bupdate\b|\bchange\b|\bset\b|\bbadha\b|\bbada\s+do\b|\bbadhao\b|\bkam\b|\bundo\b|\brestore\b|\brevert\b|add\s+expense|daal\s+do|\bincrease\b|\bdecrease\b|\breduce\b|\braise\b|\blower\b|\bedit\b|\bmodify\b|\bdelete\b|बढ़ा\s+दो|बदल\s+दो|कर\s+दो|डाल\s+दो)/i.test(t) &&
+    !/(kya|kyu|kyun|kaise|kitna|kitni|kitne|dikhao|dikao|batao|btao|dhundo|dhoondho|search|filter|check\s+kro|check\s+karo|दिखाओ|बताओ|खोजो|ढूँढो|\?)\s*$/i.test(t.trim())
+  ) {
     return 'DATABASE_UPDATE';
   }
   return 'INFORMATION_REQUEST';

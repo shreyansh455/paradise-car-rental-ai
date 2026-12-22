@@ -36,6 +36,22 @@ import {
   recordLearningExample,
 } from './intelligence/capabilities.ts';
 import {
+  decideImprovementSuggestion,
+  deleteLearnedPreference,
+  getLearningCenterDashboard,
+  proposeCandidateVersion,
+  recordCorrectionFeedback,
+  resetPersonalizedLearning,
+  rollbackLearningVersion,
+  runEvaluationSuite,
+  runPatternDiscovery,
+  updateLearnedPreference,
+  updateLearningEnabledCategories,
+} from './intelligence/self-learning.ts';
+import { listFeedbackForExport } from './intelligence/feedback.ts';
+import { getSttVocabulary } from './intelligence/stt-vocabulary.ts';
+import { staffCouponsRouter } from '../coupons/routes.ts';
+import {
   deleteConversation,
   deleteMemory,
   getPreferences,
@@ -90,6 +106,9 @@ async function toStaffBookings(rows: BookingRow[]): Promise<StaffBooking[]> {
     }),
   );
 }
+
+// ---------------------------------------------------------------- staff coupons & discounts
+staffRouter.use('/coupons', staffCouponsRouter);
 
 // GET /v1/staff/bookings?status=IN_REVIEW
 staffRouter.get('/bookings', async (req, res) => {
@@ -993,6 +1012,7 @@ staffRouter.post('/assistant', async (req, res) => {
       // The last few turns of the chat, so follow-ups work with the Claude assistant (D-039).
       history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) })).max(12).optional(),
       idempotencyKey: z.string().trim().max(128).optional(),
+      channel: z.enum(['web', 'android', 'voice', 'api']).optional(),
     }),
     req.body ?? {},
   );
@@ -1042,16 +1062,158 @@ staffRouter.get('/assistant/learning', async (req, res) => {
   res.json(await getLearningStats(pool));
 });
 staffRouter.post('/assistant/learning/:id/correct', async (req, res) => {
-  requirePermission(req, 'reports:view');
+  const auth = requirePermission(req, 'reports:view');
   const id = parse(z.string().regex(/^\d+$/), req.params.id);
   const body = parse(
-    z.object({ correction: z.string().trim().min(2).max(300), expectedCategory: z.string().trim().max(64).optional() }),
+    z.object({ correction: z.string().trim().min(2).max(300), expectedCategory: z.string().trim().max(64).optional(), promoteToEval: z.boolean().optional() }),
     req.body ?? {},
   );
+  const ex = await one<{ sanitized_command: string; detected_intent: string | null; language: 'hinglish' | 'en' | 'hi' }>(
+    pool,
+    `SELECT sanitized_command, detected_intent, language FROM assistant_learning_examples WHERE id = $1`,
+    [id],
+  );
+  if (!ex) throw notFound('Learning example');
   await pool.query(
     `UPDATE assistant_learning_examples SET user_correction = $2, classified_category = COALESCE($3, classified_category) WHERE id = $1`,
     [id, body.correction, body.expectedCategory ?? null],
   );
+  await recordCorrectionFeedback(pool, auth, {
+    learningExampleId: id,
+    originalCommand: ex.sanitized_command,
+    originalIntent: ex.detected_intent,
+    correctedIntent: body.expectedCategory ?? body.correction,
+    correctionNote: body.correction,
+    promoteToEval: body.promoteToEval ?? false,
+    language: ex.language,
+  });
+  res.status(204).end();
+});
+
+// ---- Autonomous Self-Learning & Self-Improvement Engine (Learning Center)
+staffRouter.get('/assistant/learning/center', async (req, res) => {
+  const auth = requirePermission(req, 'reports:view');
+  res.json(await getLearningCenterDashboard(pool, auth));
+});
+staffRouter.post('/assistant/learning/evaluate', async (req, res) => {
+  requirePermission(req, 'reports:view');
+  res.json(await runEvaluationSuite(pool, { triggeredBy: 'admin_manual', persist: true }));
+});
+staffRouter.post('/assistant/learning/discover', async (req, res) => {
+  const auth = requirePermission(req, 'reports:view');
+  res.json(await runPatternDiscovery(pool, auth));
+});
+staffRouter.post('/assistant/learning/corrections', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const body = parse(
+    z.object({
+      interactionId: z.string().regex(/^\d+$/).optional(),
+      learningExampleId: z.string().regex(/^\d+$/).optional(),
+      originalCommand: z.string().trim().min(2).max(500),
+      originalIntent: z.string().trim().max(64).optional(),
+      correctedIntent: z.string().trim().min(2).max(64),
+      originalTool: z.string().trim().max(80).optional(),
+      correctedTool: z.string().trim().max(80).optional(),
+      errorType: z.enum(['language', 'context', 'entity', 'date', 'number', 'tool_selection', 'business_logic']).optional(),
+      correctionNote: z.string().trim().max(400).optional(),
+      isTemporary: z.boolean().optional(),
+      promoteToEval: z.boolean().optional(),
+      language: z.enum(['hinglish', 'en', 'hi']).optional(),
+    }),
+    req.body ?? {},
+  );
+  res.status(201).json(await recordCorrectionFeedback(pool, auth, body));
+});
+staffRouter.patch('/assistant/learning/categories', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const body = parse(
+    z.object({
+      language: z.boolean().optional(),
+      patterns: z.boolean().optional(),
+      corrections: z.boolean().optional(),
+      workflows: z.boolean().optional(),
+    }),
+    req.body ?? {},
+  );
+  res.json(await updateLearningEnabledCategories(pool, auth.userId, body));
+});
+staffRouter.patch('/assistant/learning/preferences/:id', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid(), req.params.id);
+  const body = parse(z.object({ summary: z.string().trim().min(1).max(400).optional(), status: z.enum(['ACTIVE', 'REJECTED']).optional() }), req.body ?? {});
+  const ok = await updateLearnedPreference(pool, auth.userId, id, body);
+  if (!ok) throw notFound('Learned preference');
+  res.status(204).end();
+});
+staffRouter.delete('/assistant/learning/preferences/:id', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid(), req.params.id);
+  const ok = await deleteLearnedPreference(pool, auth.userId, id);
+  if (!ok) throw notFound('Learned preference');
+  res.status(204).end();
+});
+staffRouter.post('/assistant/learning/reset', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  await resetPersonalizedLearning(pool, auth, clientIp(req));
+  res.status(204).end();
+});
+staffRouter.post('/assistant/learning/versions', async (req, res) => {
+  const auth = requirePermission(req, 'reports:view');
+  const body = parse(
+    z.object({
+      description: z.string().trim().min(4).max(400),
+      patch: z.object({
+        hinglishAliases: z.record(z.string(), z.string()).optional(),
+        phraseIntents: z.array(z.object({ phrase: z.string(), intent: z.string(), category: z.string() })).optional(),
+        clarificationThreshold: z.number().optional(),
+      }).passthrough(),
+      autoApproveIfSafe: z.boolean().optional(),
+      riskLevel: z.enum(['LOW', 'MODERATE', 'HIGH']).optional(),
+    }),
+    req.body ?? {},
+  );
+  if ((body.riskLevel === 'HIGH' || body.riskLevel === 'MODERATE') && auth.role !== 'ADMIN') {
+    throw new AppError(403, 'ADMIN_ONLY', 'Non-low-risk learning configuration changes require Admin approval.');
+  }
+  res.status(201).json(await proposeCandidateVersion(pool, auth, { ...body, patch: body.patch as never, ip: clientIp(req) }));
+});
+staffRouter.post('/assistant/learning/versions/:version/rollback', async (req, res) => {
+  const auth = requireAuth(req);
+  const version = parse(z.string().regex(/^v\d+\.\d+\.\d+$/), req.params.version);
+  res.json(await rollbackLearningVersion(pool, auth, version, clientIp(req)));
+});
+staffRouter.post('/assistant/learning/suggestions/:id/decide', async (req, res) => {
+  const auth = requirePermission(req, 'reports:view');
+  const id = parse(z.uuid(), req.params.id);
+  const body = parse(z.object({ decision: z.enum(['approve', 'reject']) }), req.body ?? {});
+  res.json(await decideImprovementSuggestion(pool, auth, id, body.decision, clientIp(req)));
+});
+staffRouter.post('/assistant/learning/eval-cases', async (req, res) => {
+  requirePermission(req, 'reports:view');
+  const body = parse(
+    z.object({
+      language: z.enum(['hinglish', 'en', 'hi']).default('hinglish'),
+      category: z.string().trim().min(2).max(40).default('hinglish_phrase'),
+      expectedRequestCategory: z.string().trim().max(64).optional(),
+      command: z.string().trim().min(3).max(500),
+      expectedIntents: z.array(z.string().trim().min(1).max(64)).min(1).max(5),
+    }),
+    req.body ?? {},
+  );
+  const code = `ADM-${Date.now().toString(36).toUpperCase()}`;
+  await pool.query(
+    `INSERT INTO assistant_dynamic_eval_cases (case_code, language, category, expected_request_category, command, expected_intents, source, approved)
+     VALUES ($1,$2,$3,$4,$5,$6,'ADMIN',true)`,
+    [code, body.language, body.category, body.expectedRequestCategory ?? null, body.command, JSON.stringify(body.expectedIntents)],
+  );
+  res.status(201).json({ caseCode: code });
+});
+staffRouter.patch('/assistant/learning/patterns/:id', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid(), req.params.id);
+  const body = parse(z.object({ status: z.enum(['DETECTED', 'DISMISSED', 'ADDRESSED']) }), req.body ?? {});
+  const r = await pool.query(`UPDATE assistant_patterns SET status = $2 WHERE id = $1 AND (admin_id IS NULL OR admin_id = $3)`, [id, body.status, auth.userId]);
+  if ((r.rowCount ?? 0) === 0) throw notFound('Pattern');
   res.status(204).end();
 });
 
@@ -1114,12 +1276,26 @@ staffRouter.post('/assistant/proposals/:id/confirm', async (req, res) => {
   res.json(await confirmReply(auth, id, language, clientIp(req)));
 });
 
-// POST /v1/staff/assistant/proposals/:id/cancel
+// POST /v1/staff/assistant/proposals/:id/cancel  (also accepts optional correctionText when admin taps "Galat hai")
 staffRouter.post('/assistant/proposals/:id/cancel', async (req, res) => {
   const auth = requireAuth(req);
   const id = parse(z.uuid(), req.params.id);
-  await cancelProposal(pool, auth, id);
+  const body = parse(z.object({ correctionText: z.string().trim().max(300).optional() }), req.body ?? {});
+  await cancelProposal(pool, auth, id, body.correctionText ?? null);
   res.status(204).end();
+});
+
+// GET /v1/staff/assistant/stt-vocabulary  (live hotwords from DB + Hinglish STT post-correction map)
+staffRouter.get('/assistant/stt-vocabulary', async (req, res) => {
+  requirePermission(req, 'bookings:review');
+  res.json(await getSttVocabulary(pool));
+});
+
+// GET /v1/staff/assistant/feedback/export  (ADMIN only: PII-scrubbed rejected/corrected feedback for offline eval export)
+staffRouter.get('/assistant/feedback/export', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can export assistant feedback.');
+  res.json({ items: await listFeedbackForExport(pool) });
 });
 
 // GET /v1/staff/reports/revenue?months=12

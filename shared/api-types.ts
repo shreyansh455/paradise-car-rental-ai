@@ -240,7 +240,7 @@ export interface Announcement {
 // ---------------------------------------------------------------- Pricing
 
 export interface PriceFactor {
-  code: 'WEEKEND' | 'EVENT' | 'LEAD_TIME_EARLY' | 'LEAD_TIME_LAST_MINUTE' | 'DURATION' | 'DEMAND' | 'FLOOR' | 'CEILING' | 'WEEKEND_EXTENSION';
+  code: 'WEEKEND' | 'EVENT' | 'LEAD_TIME_EARLY' | 'LEAD_TIME_LAST_MINUTE' | 'DURATION' | 'DEMAND' | 'FLOOR' | 'CEILING' | 'WEEKEND_EXTENSION' | 'COUPON';
   label: string;
   /** Percentage change applied, e.g. 10 for +10%, -5 for -5%. */
   percent: number;
@@ -269,6 +269,18 @@ export interface PriceBreakdown {
   days: PriceDay[];
   pricingVersion: string;
   demandModel: { active: boolean; note: string };
+  /** Present when a server-validated coupon was applied to this quote/booking. */
+  coupon?: {
+    id: string;
+    code: string;
+    name: string;
+    discountType: CouponDiscountType;
+    discountValue: number;
+    originalRentalPaise: number;
+    discountPaise: number;
+    addonBenefit: string | null;
+    discountIncludesTax: boolean;
+  };
 }
 
 export interface QuoteRequest {
@@ -276,6 +288,7 @@ export interface QuoteRequest {
   pickupCity: CityCode;
   pickupAt: string;
   dropAt: string;
+  couponCode?: string | null;
 }
 
 export interface Quote {
@@ -1019,7 +1032,10 @@ export type AssistantActionKind =
   | 'UPDATE_VEHICLE_FIELDS'
   | 'CORRECT_ODOMETER'
   | 'CREATE_TEMP_PRICING'
-  | 'UPDATE_SETTING';
+  | 'UPDATE_SETTING'
+  | 'CREATE_COUPON'
+  | 'UPDATE_COUPON'
+  | 'TOGGLE_COUPON';
 
 /** One change in a proposal, as shown to the admin before confirming. */
 export interface AssistantProposalAction {
@@ -1155,6 +1171,299 @@ export interface AssistantLearningStats {
     userCorrection: string | null;
     clarificationNeeded: boolean;
     createdAt: string;
+  }[];
+}
+
+// ------------------------------------------------------------------ Autonomous Self-Learning & Self-Improvement Engine
+
+export type LearningCategoryKey = 'language' | 'patterns' | 'corrections' | 'workflows';
+export type CorrectionErrorType = 'language' | 'context' | 'entity' | 'date' | 'number' | 'tool_selection' | 'business_logic';
+export type PatternGroup = 'user_behaviour' | 'business' | 'ai_performance' | 'application';
+
+export interface LearningEnabledCategories {
+  language: boolean;
+  patterns: boolean;
+  corrections: boolean;
+  workflows: boolean;
+}
+
+export interface LearnedPreferenceItem {
+  id: string;
+  category: 'language' | 'terminology' | 'vehicle' | 'workflow' | 'style' | 'pattern';
+  key: string;
+  value: unknown;
+  summary: string;
+  confidence: number;
+  evidenceCount: number;
+  isTemporary: boolean;
+  status: 'ACTIVE' | 'REJECTED' | 'EXPIRED';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssistantCorrectionItem {
+  id: string;
+  originalCommand: string;
+  originalIntent: string | null;
+  correctedIntent: string;
+  originalTool: string | null;
+  correctedTool: string | null;
+  errorType: CorrectionErrorType;
+  correctionNote: string | null;
+  isTemporary: boolean;
+  promotedToEval: boolean;
+  verifiedAfterFix: boolean;
+  createdAt: string;
+}
+
+export interface AssistantPatternItem {
+  id: string;
+  scope: 'personal' | 'system';
+  patternGroup: PatternGroup;
+  patternKey: string;
+  summary: string;
+  evidenceCount: number;
+  confidence: number;
+  sampleData: Record<string, unknown>;
+  status: 'DETECTED' | 'DISMISSED' | 'ADDRESSED';
+  firstSeenAt: string;
+  lastSeenAt: string;
+}
+
+export interface LearningConfigPayload {
+  hinglishAliases?: Record<string, string>;
+  phraseIntents?: { phrase: string; intent: string; category: AssistantRequestCategory }[];
+  clarificationThreshold?: number;
+}
+
+export interface LearningConfigVersion {
+  id: string;
+  version: string;
+  status: 'CANDIDATE' | 'ACTIVE' | 'ROLLED_BACK' | 'REJECTED';
+  description: string;
+  config: LearningConfigPayload;
+  baselineMetrics: Record<string, number | null> | null;
+  evalMetrics: Record<string, number | null> | null;
+  regressionDetected: boolean;
+  autoApproved: boolean;
+  approvedBy: string | null;
+  createdAt: string;
+  activatedAt: string | null;
+  rolledBackAt: string | null;
+}
+
+export interface ImprovementSuggestionItem {
+  id: string;
+  issueKey: string;
+  issueGroup: 'language' | 'entity' | 'validation' | 'notifications' | 'workflow' | 'ui_ux' | 'business';
+  title: string;
+  evidenceSummary: string;
+  evidenceCount: number;
+  rootCause: string;
+  proposedAction: string;
+  candidatePatch: LearningConfigPayload | null;
+  riskLevel: 'LOW' | 'MODERATE' | 'HIGH';
+  requiresCodeChange: boolean;
+  status: 'PENDING' | 'EVALUATED' | 'APPROVED' | 'AUTO_APPLIED' | 'REJECTED' | 'ROLLED_BACK';
+  evalResult: Record<string, unknown> | null;
+  testCaseAdded: boolean;
+  versionApplied: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export interface EvalRunReport {
+  id: string;
+  configVersion: string;
+  datasetSize: number;
+  hinglishCount: number;
+  englishCount: number;
+  hindiCount: number;
+  overallAccuracy: number;
+  intentAccuracy: number;
+  vehicleIdAccuracy: number | null;
+  contextAccuracy: number | null;
+  hinglishAccuracy: number;
+  correctionHandlingAccuracy: number | null;
+  multiStepAccuracy: number | null;
+  toolSelectionAccuracy: number;
+  verificationRate: number | null;
+  authEnforcementRate: number;
+  regressionRate: number;
+  passedCases: number;
+  totalCases: number;
+  failedCases: { id: string; command: string; expected: string; actual: string; reason: string }[];
+  triggeredBy: string;
+  createdAt: string;
+}
+
+export interface LearningCenterDashboard {
+  /** Always explicit: we improve retrieval, aliases, memory & evaluation config — never claim LLM retraining. */
+  learningArchitecture: 'HYBRID_CONFIG_AND_MEMORY';
+  foundationModelRetrained: false;
+  currentVersion: string;
+  enabledCategories: LearningEnabledCategories;
+  learningResetAt: string | null;
+  /** Strictly measured from real DB rows; null means insufficient observations yet. */
+  measured: {
+    totalInteractions: number;
+    hinglishInteractions: number;
+    englishInteractions: number;
+    hindiInteractions: number;
+    toolExecutionSuccessRate: number | null;
+    verifiedExecutionRate: number | null;
+    clarificationRate: number | null;
+    avgLatencyMs: number | null;
+    correctionsTotal: number;
+    correctionsPromotedToEval: number;
+    dynamicEvalCases: number;
+    pendingSuggestions: number;
+  };
+  /** Explicit design targets (clearly separated from measured values). */
+  targets: {
+    hinglishDatasetShare: 0.7;
+    englishDatasetShare: 0.2;
+    hindiDatasetShare: 0.1;
+    minEvalAccuracy: 0.9;
+    authEnforcementRate: 1.0;
+    maxRegressionRate: 0.0;
+  };
+  latestEval: EvalRunReport | null;
+  evalHistory: EvalRunReport[];
+  commonPatterns: AssistantPatternItem[];
+  frequentMisunderstandings: { errorType: CorrectionErrorType; count: number; latestNote: string | null }[];
+  recentCorrections: AssistantCorrectionItem[];
+  learnedPreferences: LearnedPreferenceItem[];
+  pendingSuggestions: ImprovementSuggestionItem[];
+  versions: LearningConfigVersion[];
+}
+
+export interface SttVocabularyResponse {
+  /** Live hotwords built from DB (fleet models/brands, cities, active pricing event/announcement labels). */
+  hotwords: string[];
+  /** Ordered phrase/spelling post-correction pairs applied to voice transcripts (never alters numeric safety checks). */
+  corrections: { from: string; to: string; kind: 'spelling' | 'number' | 'percent' | 'phrase' }[];
+  note: string;
+}
+
+// ------------------------------------------------------------------ Smart Coupon & Discount Management
+
+export type CouponDiscountType = 'PERCENTAGE' | 'FIXED' | 'FREE_ADDON';
+export type CouponScope = 'ALL' | 'VEHICLES' | 'CATEGORIES';
+export type CouponStatus = 'ACTIVE' | 'PAUSED' | 'INACTIVE' | 'ARCHIVED';
+export type CouponEffectiveStatus = CouponStatus | 'SCHEDULED' | 'EXPIRED' | 'EXHAUSTED';
+
+export interface Coupon {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  discountType: CouponDiscountType;
+  /** Percentage (1–100) for PERCENTAGE, paise for FIXED, 0 for FREE_ADDON. */
+  discountValue: number;
+  addonBenefit: string | null;
+  maxDiscountPaise: number | null;
+  minBookingPaise: number;
+  discountIncludesTax: boolean;
+  scope: CouponScope;
+  applicableVehicleIds: string[];
+  applicableCategories: string[];
+  applicableCities: string[];
+  startsAt: string | null;
+  expiresAt: string | null;
+  unlimitedUses: boolean;
+  maxTotalRedemptions: number | null;
+  maxUsesPerCustomer: number | null;
+  newCustomersOnly: boolean;
+  existingCustomersOnly: boolean;
+  minRentalDays: number | null;
+  maxRentalDays: number | null;
+  status: CouponStatus;
+  effectiveStatus: CouponEffectiveStatus;
+  redeemedCount: number;
+  reservedCount: number;
+  totalDiscountGivenPaise: number;
+  revenuePaise: number;
+  failedAttempts: number;
+  appliedEvents: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CouponWriteBody {
+  code?: string;
+  autoGenerateCode?: boolean;
+  name: string;
+  description?: string | null;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  addonBenefit?: string | null;
+  maxDiscountPaise?: number | null;
+  minBookingPaise?: number;
+  discountIncludesTax?: boolean;
+  scope: CouponScope;
+  applicableVehicleIds?: string[];
+  applicableCategories?: string[];
+  applicableCities?: string[];
+  startsAt?: string | null;
+  expiresAt?: string | null;
+  unlimitedUses?: boolean;
+  maxTotalRedemptions?: number | null;
+  maxUsesPerCustomer?: number | null;
+  newCustomersOnly?: boolean;
+  existingCustomersOnly?: boolean;
+  minRentalDays?: number | null;
+  maxRentalDays?: number | null;
+  status?: CouponStatus;
+}
+
+export interface CouponRedemptionRow {
+  id: string;
+  couponId: string;
+  couponCode: string;
+  bookingId: string;
+  bookingReference: string | null;
+  vehicleId: string;
+  vehicleName: string | null;
+  cityCode: string;
+  customerName: string | null;
+  status: 'RESERVED' | 'REDEEMED' | 'RELEASED';
+  originalPaise: number;
+  discountPaise: number;
+  finalPayablePaise: number;
+  reservedUntil: string | null;
+  redeemedAt: string | null;
+  releasedAt: string | null;
+  releaseReason: string | null;
+  createdAt: string;
+}
+
+export interface CouponAnalyticsReport {
+  totalCoupons: number;
+  activeCoupons: number;
+  scheduledCoupons: number;
+  expiredCoupons: number;
+  exhaustedCoupons: number;
+  totalRedemptions: number;
+  totalDiscountGivenPaise: number;
+  totalCouponRevenuePaise: number;
+  avgBookingValuePaise: number | null;
+  mostUsedCoupon: { code: string; name: string; redemptions: number } | null;
+  /** Clearly distinguished from actual redeemed discounts. */
+  appliedCheckoutCount: number;
+  abandonedOrReleasedCount: number;
+  failedAttemptCount: number;
+  byCoupon: {
+    id: string;
+    code: string;
+    name: string;
+    effectiveStatus: CouponEffectiveStatus;
+    redemptions: number;
+    reserved: number;
+    released: number;
+    failedAttempts: number;
+    discountGivenPaise: number;
+    revenuePaise: number;
   }[];
 }
 

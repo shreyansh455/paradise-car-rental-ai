@@ -42,6 +42,13 @@ import type {
   StaffRefundRequest,
   AssistantPreferences,
   DevChangeRequest,
+  LearningCenterDashboard,
+  LearningEnabledCategories,
+  EvalRunReport,
+  SttVocabularyResponse,
+  Coupon,
+  CouponAnalyticsReport,
+  CouponWriteBody,
 } from '@shared/api-types';
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -535,13 +542,68 @@ export function useAdminAssistant() {
   const qc = useQueryClient();
   return useMutation({
     // Claude may look several things up before answering (D-039): allow up to 90 s.
-    mutationFn: (body: { message: string; unitId?: string; conversationId?: string; history?: { role: 'user' | 'assistant'; text: string }[]; idempotencyKey?: string }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 90_000 }),
+    mutationFn: (body: { message: string; unitId?: string; conversationId?: string; history?: { role: 'user' | 'assistant'; text: string }[]; idempotencyKey?: string; channel?: 'web' | 'android' | 'voice' | 'api' }) => api.post<AdminAssistantResponse>('/v1/staff/assistant', body, { timeoutMs: 90_000 }),
     onSuccess: (r) => {
       if (r.intent === 'EXECUTED') invalidateFleetData(qc);
       void qc.invalidateQueries({ queryKey: ['assistant-memories'] });
+      void qc.invalidateQueries({ queryKey: ['learning-center'] });
       if (r.changeRequest) void qc.invalidateQueries({ queryKey: ['assistant-change-requests'] });
     },
   });
+}
+
+export function useLearningCenter() {
+  return useQuery({
+    queryKey: ['learning-center'],
+    queryFn: () => api.get<LearningCenterDashboard>('/v1/staff/assistant/learning/center'),
+  });
+}
+
+export function useSttVocabulary() {
+  return useQuery({
+    queryKey: ['stt-vocabulary'],
+    queryFn: () => api.get<SttVocabularyResponse>('/v1/staff/assistant/stt-vocabulary'),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useCoupons(status?: string) {
+  return useQuery({
+    queryKey: ['coupons', status ?? 'ALL'],
+    queryFn: () => api.get<{ items: Coupon[] }>(`/v1/staff/coupons${status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : ''}`),
+  });
+}
+
+export function useCouponAnalytics(enabled = true) {
+  return useQuery({
+    queryKey: ['coupons', 'analytics'],
+    enabled,
+    queryFn: () => api.get<CouponAnalyticsReport>('/v1/staff/coupons/analytics'),
+  });
+}
+
+export function useCouponActions() {
+  const qc = useQueryClient();
+  const inv = () => qc.invalidateQueries({ queryKey: ['coupons'] });
+  return {
+    create: useMutation({ mutationFn: (body: CouponWriteBody) => api.post<Coupon>('/v1/staff/coupons', body), onSuccess: inv }),
+    setStatus: useMutation({ mutationFn: ({ id, status }: { id: string; status: 'ACTIVE' | 'PAUSED' | 'INACTIVE' }) => api.post<Coupon>(`/v1/staff/coupons/${id}/status`, { status }), onSuccess: inv }),
+    archive: useMutation({ mutationFn: (id: string) => api.del(`/v1/staff/coupons/${id}`), onSuccess: inv }),
+  };
+}
+
+export function useLearningActions() {
+  const qc = useQueryClient();
+  const inv = () => qc.invalidateQueries({ queryKey: ['learning-center'] });
+  return {
+    evaluate: useMutation({ mutationFn: () => api.post<EvalRunReport>('/v1/staff/assistant/learning/evaluate', {}), onSuccess: inv }),
+    discover: useMutation({ mutationFn: () => api.post<{ patternsDetected: number; suggestionsCreated: number }>('/v1/staff/assistant/learning/discover', {}), onSuccess: inv }),
+    toggleCategory: useMutation({ mutationFn: (patch: Partial<LearningEnabledCategories>) => api.patch<LearningEnabledCategories>('/v1/staff/assistant/learning/categories', patch), onSuccess: inv }),
+    deletePreference: useMutation({ mutationFn: (id: string) => api.del(`/v1/staff/assistant/learning/preferences/${id}`), onSuccess: inv }),
+    resetLearning: useMutation({ mutationFn: () => api.post('/v1/staff/assistant/learning/reset', {}), onSuccess: inv }),
+    decideSuggestion: useMutation({ mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) => api.post(`/v1/staff/assistant/learning/suggestions/${id}/decide`, { decision }), onSuccess: inv }),
+    rollbackVersion: useMutation({ mutationFn: (version: string) => api.post(`/v1/staff/assistant/learning/versions/${version}/rollback`, {}), onSuccess: inv }),
+  };
 }
 
 export function useAssistantPreferences() {
@@ -588,7 +650,13 @@ export function useAssistantProposal() {
         if (r.intent === 'EXECUTED') invalidateFleetData(qc);
       },
     }),
-    cancel: useMutation({ mutationFn: (id: string) => api.post(`/v1/staff/assistant/proposals/${id}/cancel`) }),
+    cancel: useMutation({
+      mutationFn: (arg: string | { id: string; correctionText?: string }) => {
+        const id = typeof arg === 'string' ? arg : arg.id;
+        const correctionText = typeof arg === 'string' ? undefined : arg.correctionText;
+        return api.post(`/v1/staff/assistant/proposals/${id}/cancel`, correctionText ? { correctionText } : {});
+      },
+    }),
   };
 }
 
