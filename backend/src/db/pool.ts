@@ -11,7 +11,7 @@ pg.types.setTypeParser(1082, (v) => v);
 export const pool = new pg.Pool({
   connectionString: config.DATABASE_URL,
   ssl: databaseSsl(config.DATABASE_SSL === 'true', config.DATABASE_SSL_CA),
-  max: 10,
+  max: 15,
   idleTimeoutMillis: 30_000,
   statement_timeout: 15_000,
 });

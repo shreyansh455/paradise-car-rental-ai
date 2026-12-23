@@ -1,7 +1,10 @@
+import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PullToRefresh } from '@/components/PullToRefresh';
 import { errorMessage } from '@/api/client';
 import { type RefundListStatus, useMarkRefundProcessed, useRefundDecision, useRefundRequests } from '@/api/hooks';
 import { useSession } from '@/auth/session';
@@ -202,42 +205,65 @@ const CITIES = [
   { key: 'RAJNANDGAON', label: 'Rajnandgaon' },
 ] as const;
 
+const ListGapMd = () => <View style={{ height: space.md }} />;
+
 export default function AdminRefunds() {
   const user = useSession((s) => s.user);
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<RefundListStatus>('PENDING');
   const [city, setCity] = useState<string | undefined>(undefined);
   const q = useRefundRequests(tab, true, city);
-  const items = q.data?.items;
+  const items = q.data?.items ?? [];
   const canDecide = user?.role === 'ADMIN';
   const canMarkProcessed = Boolean(user && (user.role === 'ADMIN' || user.permissions.includes('payments:refund')));
+  const keyExtractor = useCallback((r: StaffRefundRequest) => r.id, []);
+  const renderItem = useCallback(
+    ({ item, index }: { item: StaffRefundRequest; index: number }) => (
+      <RequestCard r={item} i={index} canDecide={Boolean(canDecide)} canMarkProcessed={canMarkProcessed} />
+    ),
+    [canDecide, canMarkProcessed],
+  );
   return (
     <Screen
       back
+      scroll={false}
       title="Refunds"
       subtitle={canDecide ? 'Completed shows only after verified payout processing' : 'An admin approves every refund'}
       right={<ConnectionPill />}
-      refreshing={q.isRefetching}
-      onRefresh={() => void q.refetch()}
     >
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
-        {TABS.map((t) => (
-          <Chip key={t.key} label={t.label} selected={tab === t.key} onPress={() => setTab(t.key)} />
-        ))}
-      </ScrollView>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
-        {CITIES.map((ct) => (
-          <Chip key={ct.label} label={ct.label} selected={city === ct.key} onPress={() => setCity(ct.key)} />
-        ))}
-      </ScrollView>
-      {q.isLoading ? (
-        <Skeleton height={260} rounded={radius.xl} />
-      ) : q.error && !items ? (
-        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
-      ) : !items?.length ? (
-        <EmptyState icon="return-down-back-outline" title={tab === 'PENDING' ? 'No refunds waiting' : 'No refunds here'} body={tab === 'PENDING' ? 'Cancellations, deposit returns and payment errors appear here for approval.' : undefined} />
-      ) : (
-        items.map((r, i) => <RequestCard key={r.id} r={r} i={i} canDecide={Boolean(canDecide)} canMarkProcessed={canMarkProcessed} />)
-      )}
+      <View style={{ paddingHorizontal: space.lg, gap: space.sm, paddingBottom: space.md }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+          {TABS.map((t) => (
+            <Chip key={t.key} label={t.label} selected={tab === t.key} onPress={() => setTab(t.key)} />
+          ))}
+        </ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+          {CITIES.map((ct) => (
+            <Chip key={ct.label} label={ct.label} selected={city === ct.key} onPress={() => setCity(ct.key)} />
+          ))}
+        </ScrollView>
+      </View>
+      <PullToRefresh refreshing={q.isRefetching} onRefresh={() => void q.refetch()} transparent>
+        {(pull) => (
+          <FlashList
+            data={items}
+            keyExtractor={keyExtractor}
+            renderItem={renderItem}
+            ItemSeparatorComponent={ListGapMd}
+            contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xl }}
+            {...pull}
+            ListEmptyComponent={
+              q.isLoading ? (
+                <Skeleton height={260} rounded={radius.xl} />
+              ) : q.error && !q.data ? (
+                <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+              ) : (
+                <EmptyState icon="return-down-back-outline" title={tab === 'PENDING' ? 'No refunds waiting' : 'No refunds here'} body={tab === 'PENDING' ? 'Cancellations, deposit returns and payment errors appear here for approval.' : undefined} />
+              )
+            }
+          />
+        )}
+      </PullToRefresh>
     </Screen>
   );
 }

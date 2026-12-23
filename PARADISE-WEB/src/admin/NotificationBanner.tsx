@@ -3,7 +3,7 @@ import { AlarmClock, BellRing, CheckCircle2, FileText, Hourglass, MessagesSquare
 import type { AppNotification, Paginated } from '../../../shared/api-types';
 import { get, post } from './api';
 import { navigate } from './lib';
-import { subscribeRealtime } from './realtime';
+import { subscribeRealtime, useRealtimeStatus } from './realtime';
 
 /*
  * In-panel notification banner, as in the app: when something new lands in the staff inbox while the panel is open
@@ -33,6 +33,7 @@ export function NotificationBanner() {
   const [shown, setShown] = useState<{ n: AppNotification; more: number } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [hover, setHover] = useState(false);
+  const rtStatus = useRealtimeStatus();
 
   useEffect(() => {
     let alive = true;
@@ -56,7 +57,8 @@ export function NotificationBanner() {
       }
     };
     void check();
-    const t = window.setInterval(check, 20_000);
+    // Gentle safety-net poll when Socket.IO is connected; faster fallback when offline/reconnecting.
+    const t = window.setInterval(check, rtStatus === 'connected' ? 60_000 : 20_000);
     document.addEventListener('visibilitychange', check);
     const offRt = subscribeRealtime((ev) => {
       if (ev === 'notification:created' || ev === '__sync') void check();
@@ -67,7 +69,7 @@ export function NotificationBanner() {
       document.removeEventListener('visibilitychange', check);
       offRt();
     };
-  }, []);
+  }, [rtStatus]);
 
   useEffect(() => {
     if (!shown || hover) return;

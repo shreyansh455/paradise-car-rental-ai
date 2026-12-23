@@ -270,3 +270,75 @@ describe('Paradise Intelligence — Hinglish Voice & Text Coupon Control', () =>
     await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
   });
 });
+
+describe('Smart Coupon Discovery & One-Tap Apply', () => {
+  test('ranks multiple eligible offers by highest savings, hides expired/inactive/exhausted, reports ineligible reasons & keeps event log clean', async () => {
+    const start = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const end = new Date(Date.now() + 4 * 86_400_000).toISOString();
+
+    // Seed clean discovery coupons (isolated codes)
+    const mk = async (body: Record<string, unknown>) => {
+      const r = await api.post('/v1/staff/coupons', { unlimitedUses: true, status: 'ACTIVE', scope: 'ALL', ...body }, { token: admin.token });
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      return r.body;
+    };
+    await mk({ code: 'DISC_LOW', name: 'Flat ₹200 Off', discountType: 'FIXED', discountValue: 20_000 });
+    await mk({ code: 'DISC_BEST', name: 'Flat ₹900 Off', discountType: 'FIXED', discountValue: 90_000 });
+    await mk({ code: 'DISC_MIN', name: 'High Min Spend', discountType: 'FIXED', discountValue: 150_000, minBookingPaise: 50_000_000 });
+    await mk({ code: 'DISC_DURG', name: 'Durg Only', discountType: 'FIXED', discountValue: 50_000, applicableCities: ['DURG'] });
+    await mk({ code: 'DISC_SUV', name: 'SUV Only', discountType: 'PERCENTAGE', discountValue: 20, scope: 'CATEGORIES', applicableCategories: ['SUV'] });
+    await mk({ code: 'DISC_OFF', name: 'Inactive Offer', discountType: 'FIXED', discountValue: 100_000, status: 'INACTIVE' });
+    await mk({ code: 'DISC_PAUSE', name: 'Paused Offer', discountType: 'FIXED', discountValue: 100_000, status: 'PAUSED' });
+    await mk({ code: 'DISC_EXP', name: 'Expired Offer', discountType: 'FIXED', discountValue: 100_000, startsAt: '2025-01-01T00:00:00Z', expiresAt: '2025-01-02T00:00:00Z' });
+
+    const eventsBefore = (await h.db.pool.query(`SELECT count(*)::int AS n FROM coupon_events`)).rows[0].n;
+
+    // Discover for a hatchback (swift-01) in BHILAI
+    const disc = await api.post('/v1/coupons/discover', { vehicleId: 'swift-01', pickupCity: 'BHILAI', pickupAt: start, dropAt: end }, { token: cust1.token });
+    assert.equal(disc.status, 200, JSON.stringify(disc.body));
+    assert.equal(disc.body.stackingAllowed, false);
+
+    // Event log must NOT be polluted by discovery previews
+    const eventsAfter = (await h.db.pool.query(`SELECT count(*)::int AS n FROM coupon_events`)).rows[0].n;
+    assert.equal(eventsAfter, eventsBefore);
+
+    const eligCodes = disc.body.eligible.map((c: { code: string }) => c.code);
+    const ineligCodes = disc.body.ineligible.map((c: { code: string }) => c.code);
+    const allShown = [...eligCodes, ...ineligCodes];
+
+    // Hidden completely: inactive, paused, expired
+    for (const hidden of ['DISC_OFF', 'DISC_PAUSE', 'DISC_EXP']) {
+      assert.ok(!allShown.includes(hidden), `${hidden} must be hidden from customers`);
+    }
+
+    // Best coupon ranked #1 with exact savings vs runner-up
+    assert.equal(disc.body.bestCouponCode, 'DISC_BEST');
+    const best = disc.body.eligible[0];
+    assert.equal(best.recommended, true);
+    assert.equal(best.estimatedSavingsPaise, 90_000);
+    assert.ok(best.savingsVsNextBestPaise > 0);
+    assert.ok(eligCodes.includes('DISC_LOW'));
+
+    // Ineligible reasons returned clearly for car/city/min amount
+    assert.ok(ineligCodes.includes('DISC_MIN'));
+    assert.match(disc.body.ineligible.find((c: { code: string }) => c.code === 'DISC_MIN').ineligibleReason, /more in rental|Minimum/i);
+    assert.ok(ineligCodes.includes('DISC_DURG'));
+    assert.ok(ineligCodes.includes('DISC_SUV'));
+
+    // One-tap apply matches discovery quote EXACTLY (Web + Android share this endpoint)
+    const applied = await api.post('/v1/quotes', { vehicleId: 'swift-01', pickupCity: 'BHILAI', pickupAt: start, dropAt: end, couponCode: best.code }, { token: cust1.token });
+    assert.equal(applied.status, 201, JSON.stringify(applied.body));
+    assert.equal(applied.body.breakdown.coupon.discountPaise, best.estimatedSavingsPaise);
+    assert.equal(applied.body.breakdown.payablePaise, best.finalPayablePaise);
+
+    // Changing city to DURG dynamically unlocks DISC_DURG!
+    const discDurg = await api.post('/v1/coupons/discover', { vehicleId: 'swift-01', pickupCity: 'DURG', pickupAt: start, dropAt: end }, { token: cust1.token });
+    assert.equal(discDurg.status, 200);
+    assert.ok(discDurg.body.eligible.some((c: { code: string }) => c.code === 'DISC_DURG'));
+
+    // Applying DISC_DURG in BHILAI fails with clear backend reason
+    const badCity = await api.post('/v1/quotes', { vehicleId: 'swift-01', pickupCity: 'BHILAI', pickupAt: start, dropAt: end, couponCode: 'DISC_DURG' }, { token: cust1.token });
+    assert.equal(badCity.status, 400);
+    assert.equal(badCity.body.error.code, 'COUPON_CITY_INELIGIBLE');
+  });
+});

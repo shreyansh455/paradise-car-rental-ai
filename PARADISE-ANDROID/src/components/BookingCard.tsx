@@ -25,7 +25,7 @@ export const BookingCard = memo(function BookingCard({ b, href }: { b: Booking; 
     >
       <View style={styles.top}>
         <View style={[styles.thumb, { backgroundColor: c.surfaceSunken }]}>
-          <Image source={b.vehicle.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" />
+          <Image source={b.vehicle.imageUrl} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" recyclingKey={b.id} />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
           <View style={styles.titleRow}>

@@ -1163,6 +1163,8 @@ select.input {
   border: 1px solid var(--hairline);
   padding: 14px 16px;
   box-shadow: var(--shadow);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
 }
 .list.cards .list-row:hover {
   transform: translateY(-1px);

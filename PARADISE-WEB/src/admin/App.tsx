@@ -44,7 +44,8 @@ function prefetchConsole() {
     // The Fleet and Service pages' data, and the car photos (large, from other sites), so the first visit opens without
     // a skeleton or a decoding hitch mid-transition (BUG-062).
     void warmLoad<FleetUnit[]>('fleet', () => get('/v1/staff/fleet')).then((units) => {
-      for (const u of units ?? []) {
+      // Only pre-decode the first 6 visible thumbnails so login does not saturate mobile bandwidth/CPU.
+      for (const u of (units ?? []).slice(0, 6)) {
         if (!u.imageUrl) continue;
         const img = new Image();
         img.decoding = 'async';

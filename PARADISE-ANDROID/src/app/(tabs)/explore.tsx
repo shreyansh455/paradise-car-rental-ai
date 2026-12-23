@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVehicles } from '@/api/hooks';
@@ -18,8 +18,10 @@ import { useLayout } from '@/lib/layout';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
+import type { VehicleSummary } from '@shared/api-types';
 
 const CATEGORIES = ['Hatchback', 'Sedan', 'SUV', 'Luxury'];
+const ListGapLg = () => <View style={{ height: space.lg }} />;
 
 export default function Explore() {
   const { columns } = useLayout();
@@ -55,6 +57,15 @@ export default function Explore() {
   const list = useVehicles(query);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const count = activeFilterCount(filters);
+  const keyExtractor = useCallback((v: VehicleSummary) => v.id, []);
+  const renderItem = useCallback(
+    ({ item }: { item: VehicleSummary }) => (
+      <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
+        <VehicleCard v={item} />
+      </View>
+    ),
+    [columns],
+  );
 
   const header = (
     <View style={{ gap: space.md, paddingBottom: space.md }}>
@@ -130,13 +141,9 @@ export default function Explore() {
             key={`cols-${columns}`}
             numColumns={columns}
             data={items}
-            keyExtractor={(v) => v.id}
-            renderItem={({ item }) => (
-              <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
-                <VehicleCard v={item} />
-              </View>
-            )}
-            ItemSeparatorComponent={() => <View style={{ height: space.lg }} />}
+            keyExtractor={keyExtractor}
+            renderItem={renderItem}
+            ItemSeparatorComponent={ListGapLg}
             ListHeaderComponent={header}
             contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabSpace }}
             onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage()}

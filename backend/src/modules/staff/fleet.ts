@@ -232,11 +232,16 @@ async function decorate(db: Db, rows: UnitRow[], withMoney: boolean): Promise<Fl
   const now = Date.now();
   const today = istDate(new Date());
   const alertThresholds = (await getSettings()).alerts;
+  // O(1) lookup maps avoid repeated linear scans across fleet rows.
+  const rentByUnit = new Map(onRent.map((x) => [x.unit_id, x]));
+  const maintByUnit = new Map(maintenance.map((x) => [x.unit_id, x]));
+  const nextByUnit = new Map(next.map((x) => [x.unit_id, x]));
+  const trackerByUnit = new Map(trackers.map((x) => [x.unit_id, x]));
   return rows.map((r) => {
-    const rent = onRent.find((x) => x.unit_id === r.unit_id);
-    const maint = maintenance.find((x) => x.unit_id === r.unit_id);
-    const nb = next.find((x) => x.unit_id === r.unit_id);
-    const tr = trackers.find((x) => x.unit_id === r.unit_id);
+    const rent = rentByUnit.get(r.unit_id);
+    const maint = maintByUnit.get(r.unit_id);
+    const nb = nextByUnit.get(r.unit_id);
+    const tr = trackerByUnit.get(r.unit_id);
     const nextServiceDueKm = r.next_service_due_km ?? (r.last_service_km ?? 0) + r.service_interval_km;
     const kmToService = nextServiceDueKm - r.odometer_km;
     const state: FleetUnit['state'] =
@@ -373,6 +378,78 @@ async function decorate(db: Db, rows: UnitRow[], withMoney: boolean): Promise<Fl
 export async function listFleet(db: Db, withMoney: boolean): Promise<FleetUnit[]> {
   const rows = await query<UnitRow>(db, `${UNIT_SELECT} ORDER BY (u.status = 'RETIRED'), v.sort_order, v.name, u.created_at`);
   return decorate(db, rows, withMoney);
+}
+
+/**
+ * Lightweight fleet status snapshot for analytics: skips lifetime revenue/expense lateral joins,
+ * GPS trackers, and document expiry calculations that the snapshot counts do not need.
+ */
+export async function fleetSnapshotQuick(
+  db: Db,
+  scope: { unitId?: string | null; city?: string | null } = {},
+): Promise<{
+  size: number; available: number; booked: number; rented: number; overdue: number;
+  maintenance: number; inactive: number; serviceOverdue: number; serviceDueSoon: number; totalOdometerKm: number;
+}> {
+  const [units, onRent, maintenance, next] = await maybeAll(db, [
+    () =>
+      query<{ unit_id: string; status: 'ACTIVE' | 'RETIRED'; odometer_km: number; service_interval_km: number; last_service_km: number | null; next_service_due_km: number | null; next_service_due_on: string | null }>(
+        db,
+        `SELECT u.id AS unit_id, u.status, u.odometer_km, u.service_interval_km, u.last_service_km, u.next_service_due_km, u.next_service_due_on::text AS next_service_due_on
+           FROM vehicle_units u
+          WHERE ($1::uuid IS NULL OR u.id = $1) AND ($2::text IS NULL OR u.home_city = $2)`,
+        [scope.unitId ?? null, scope.city ?? null],
+      ),
+    () =>
+      query<{ unit_id: string; drop_at: Date }>(
+        db,
+        `SELECT DISTINCT ON (unit_id) unit_id, drop_at FROM bookings WHERE status = 'ON_RENT' AND ($1::uuid IS NULL OR unit_id = $1) ORDER BY unit_id, pickup_at DESC`,
+        [scope.unitId ?? null],
+      ),
+    () =>
+      query<{ unit_id: string }>(
+        db,
+        `SELECT DISTINCT unit_id FROM allocations WHERE kind = 'MAINTENANCE' AND status <> 'RELEASED' AND period @> now() AND ($1::uuid IS NULL OR unit_id = $1)`,
+        [scope.unitId ?? null],
+      ),
+    () =>
+      query<{ unit_id: string; pickup_at: Date }>(
+        db,
+        `SELECT DISTINCT ON (unit_id) unit_id, pickup_at FROM bookings WHERE status IN ('APPROVED', 'CONFIRMED') AND pickup_at >= now() - interval '12 hours' AND ($1::uuid IS NULL OR unit_id = $1) ORDER BY unit_id, pickup_at`,
+        [scope.unitId ?? null],
+      ),
+  ]);
+  const now = Date.now();
+  const today = istDate(new Date());
+  const rentMap = new Map(onRent.map((r) => [r.unit_id, r]));
+  const maintSet = new Set(maintenance.map((m) => m.unit_id));
+  const nextMap = new Map(next.map((n) => [n.unit_id, n]));
+  const snap = { size: 0, available: 0, booked: 0, rented: 0, overdue: 0, maintenance: 0, inactive: 0, serviceOverdue: 0, serviceDueSoon: 0, totalOdometerKm: 0 };
+  for (const r of units) {
+    if (r.status === 'RETIRED') {
+      snap.inactive += 1;
+      continue;
+    }
+    snap.size += 1;
+    snap.totalOdometerKm += r.odometer_km;
+    const dueKm = r.next_service_due_km ?? (r.last_service_km ?? 0) + r.service_interval_km;
+    const alert = serviceAlert(dueKm - r.odometer_km, r.next_service_due_on, today);
+    if (alert === 'OVERDUE') snap.serviceOverdue += 1;
+    else if (alert === 'DUE_SOON') snap.serviceDueSoon += 1;
+    const rent = rentMap.get(r.unit_id);
+    const nb = nextMap.get(r.unit_id);
+    if (rent) {
+      if (rent.drop_at.getTime() < now) snap.overdue += 1;
+      else snap.rented += 1;
+    } else if (maintSet.has(r.unit_id)) {
+      snap.maintenance += 1;
+    } else if (nb && nb.pickup_at.getTime() - now <= 24 * 3_600_000) {
+      snap.booked += 1;
+    } else {
+      snap.available += 1;
+    }
+  }
+  return snap;
 }
 
 const receiptPath = (kind: 'services' | 'expenses', id: string, key: string | null) => (key ? `/v1/staff/${kind}/${id}/receipt` : null);

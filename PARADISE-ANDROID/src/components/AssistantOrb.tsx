@@ -1,5 +1,6 @@
+import { useIsFocused } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { useTheme } from '@/theme/ThemeProvider';
@@ -43,19 +44,22 @@ function Blob({ i, size, spin }: { i: number; size: number; spin: SharedValue<nu
   );
 }
 
-export function AssistantOrb({ state, level, size = 168, still = false }: { state: OrbState; level: SharedValue<number>; size?: number; /** No continuous motion (small entry buttons on busy screens). */ still?: boolean }) {
+export const AssistantOrb = memo(function AssistantOrb({ state, level, size = 168, still = false }: { state: OrbState; level: SharedValue<number>; size?: number; /** No continuous motion (small entry buttons on busy screens). */ still?: boolean }) {
   const c = useTheme();
+  const focused = useIsFocused();
   const spin = useSharedValue(0);
   const breath = useSharedValue(0);
   const energy = useSharedValue(0.3);
 
   useEffect(() => {
-    if (still) {
+    if (still || !focused) {
       cancelAnimation(spin);
       cancelAnimation(breath);
-      spin.set(0.6);
-      breath.set(0.4);
-      energy.set(0.3);
+      if (still) {
+        spin.set(0.6);
+        breath.set(0.4);
+        energy.set(0.3);
+      }
       return;
     }
     const period = state === 'processing' ? 2200 : state === 'listening' ? 7000 : state === 'speaking' ? 5000 : 14000;
@@ -66,7 +70,7 @@ export function AssistantOrb({ state, level, size = 168, still = false }: { stat
     else if (state === 'processing') breath.set(withRepeat(withTiming(1, { duration: 520, easing: Easing.inOut(Easing.sin) }), -1, true));
     else breath.set(withRepeat(withTiming(1, { duration: 3600, easing: Easing.inOut(Easing.sin) }), -1, true));
     energy.set(withSpring(state === 'idle' ? 0.3 : state === 'processing' ? 0.75 : 1, { damping: 14, stiffness: 120 }));
-  }, [state, still, spin, breath, energy]);
+  }, [state, still, focused, spin, breath, energy]);
 
   const core = useAnimatedStyle(() => {
     const pulse = state === 'listening' ? 1 + level.value * 0.16 : 1 + breath.value * (state === 'idle' ? 0.03 : 0.07);
@@ -98,29 +102,36 @@ export function AssistantOrb({ state, level, size = 168, still = false }: { stat
       </Animated.View>
     </View>
   );
-}
+});
 
 const BARS = 29;
 
 function Bar({ i, phase, amp, level }: { i: number; phase: SharedValue<number>; amp: SharedValue<number>; level: SharedValue<number> }) {
   const c = useTheme();
   const center = 1 - Math.abs(i - (BARS - 1) / 2) / ((BARS - 1) / 2);
+  // Uses GPU scaleY transform instead of animating Yoga `height`, avoiding per-frame layout passes across 29 bars.
   const style = useAnimatedStyle(() => {
     const wave = Math.abs(Math.sin(phase.value + i * 0.55)) * 0.6 + Math.abs(Math.sin(phase.value * 1.7 + i * 0.23)) * 0.4;
     const h = 4 + (amp.value + level.value * 0.9) * 30 * (0.35 + 0.65 * center) * wave;
-    return { height: h };
+    return { transform: [{ scaleY: Math.max(0.12, h / 34) }] };
   });
-  return <Animated.View style={[{ width: 3, borderRadius: 2, backgroundColor: c.accent, opacity: 0.4 + 0.6 * center }, style]} />;
+  return <Animated.View style={[{ width: 3, height: 34, borderRadius: 2, backgroundColor: c.accent, opacity: 0.4 + 0.6 * center }, style]} />;
 }
 
 /** Voice waveform under the orb: flat when idle, alive while listening (mic level) or speaking. */
-export function VoiceWave({ state, level }: { state: OrbState; level: SharedValue<number> }) {
+export const VoiceWave = memo(function VoiceWave({ state, level }: { state: OrbState; level: SharedValue<number> }) {
+  const focused = useIsFocused();
   const phase = useSharedValue(0);
   const amp = useSharedValue(0.05);
   useEffect(() => {
+    cancelAnimation(phase);
+    if (!focused || state === 'idle') {
+      amp.set(withSpring(0.04, { damping: 16, stiffness: 120 }));
+      return;
+    }
     phase.set(withRepeat(withTiming(phase.value + Math.PI * 2, { duration: state === 'speaking' ? 900 : 1800, easing: Easing.linear }), -1, false));
-    amp.set(withSpring(state === 'speaking' ? 0.75 : state === 'processing' ? 0.25 : state === 'listening' ? 0.12 : 0.04, { damping: 16, stiffness: 120 }));
-  }, [state, phase, amp]);
+    amp.set(withSpring(state === 'speaking' ? 0.75 : state === 'processing' ? 0.25 : 0.12, { damping: 16, stiffness: 120 }));
+  }, [state, focused, phase, amp]);
   return (
     <View style={{ height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 }} importantForAccessibility="no-hide-descendants">
       {Array.from({ length: BARS }, (_, i) => (
@@ -128,4 +139,4 @@ export function VoiceWave({ state, level }: { state: OrbState; level: SharedValu
       ))}
     </View>
   );
-}
+});

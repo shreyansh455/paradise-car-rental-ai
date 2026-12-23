@@ -26,7 +26,7 @@ export function Dashboard({ user }: { user: User }) {
   const year = useLoad<AnalyticsReport>(
     money ? `y${today}` : null,
     () => get(`/v1/staff/analytics${qs({ from: yearAgo, to: today, granularity: 'month' })}`),
-    { events: ['payment:updated', 'refund:approved'], pollMs: 60_000 },
+    { events: ['payment:updated', 'refund:approved'], pollMs: 120_000 },
   );
   const services = useLoad<ServiceOverview>('svc', () => get('/v1/staff/services'), { events: ['inventory:updated'], pollMs: 60_000 });
   // Refunds waiting for approval (D-037): a card at the top, which is also how phones reach the Refunds page.

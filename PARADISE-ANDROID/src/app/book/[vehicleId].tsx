@@ -2,10 +2,10 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, Pressable } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { ApiError, errorMessage } from '@/api/client';
-import { useConfig, useCreateBooking, useDocuments, useQuote, useVehicle } from '@/api/hooks';
+import { useConfig, useCreateBooking, useDiscoverCoupons, useDocuments, useQuote, useVehicle } from '@/api/hooks';
 import { useSession } from '@/auth/session';
 import { Button } from '@/components/Button';
 import { LoadingSuccessButton } from '@/components/LoadingSuccessButton';
@@ -19,7 +19,7 @@ import { PriceBreakdown } from '@/components/PriceBreakdown';
 import { Screen } from '@/components/Screen';
 import { Card, Chip, Pill } from '@/components/Surface';
 import { Text } from '@/components/Text';
-import { cityName, dateTime, plural } from '@/lib/format';
+import { cityName, dateTime, plural, rupees } from '@/lib/format';
 import { interact } from '@/lib/feedback';
 import { registerForPush } from '@/lib/push';
 import { usePrefs } from '@/store/prefs';
@@ -52,6 +52,7 @@ export default function Book() {
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
+  const [showOtherOffers, setShowOtherOffers] = useState(false);
   const [form, setForm] = useState({
     name: user?.name ?? '',
     phone: (user?.phone ?? '').replace('+91', ''),
@@ -65,6 +66,10 @@ export default function Book() {
 
   const cities = config.data?.cities ?? [];
   const cityCode = city ?? cities[0]?.code ?? null;
+  const offersQ = useDiscoverCoupons(
+    cityCode ? { vehicleId, pickupCity: cityCode, pickupAt: pickupAt.toISOString(), dropAt: dropAt.toISOString() } : null,
+  );
+  const offers = offersQ.data;
   const required = config.data?.documents.required ?? ['DL_FRONT', 'DL_BACK', 'AADHAAR_FRONT', 'AADHAAR_BACK'];
   const docsReady = required.every((t) => docs.data?.documents.some((d) => d.type === t && d.status !== 'REJECTED'));
   const [mountedAt] = useState(() => Date.now());
@@ -206,16 +211,124 @@ export default function Book() {
                   </Text>
                 </Card>
               )}
+              {offers && offers.eligible.length > 0 ? (
+                <View style={{ gap: space.sm }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Text variant="caption" weight="bold" tone="accent">
+                      AVAILABLE OFFERS ({offers.eligible.length})
+                    </Text>
+                    {!offers.stackingAllowed && offers.eligible.length > 1 ? (
+                      <Text variant="caption" tone="tertiary">
+                        Best 1 per booking
+                      </Text>
+                    ) : null}
+                  </View>
+                  {offers.eligible.slice(0, 4).map((o) => {
+                    const isApplied = appliedCoupon?.toUpperCase() === o.code.toUpperCase() && quote.breakdown.coupon?.code.toUpperCase() === o.code.toUpperCase();
+                    const discLabel = o.discountType === 'PERCENTAGE' ? `${o.discountValue}% off` : o.discountType === 'FIXED' ? `${rupees(o.discountValue)} off` : (o.addonBenefit ?? 'Free add-on');
+                    return (
+                      <Card
+                        key={o.id}
+                        style={{
+                          gap: space.xs,
+                          borderColor: isApplied ? c.success : o.recommended ? c.accent : c.border,
+                          backgroundColor: isApplied ? c.successSoft : o.recommended ? c.accentSoft : c.surface,
+                        }}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' }}>
+                              <Ionicons name="pricetag" size={14} color={isApplied ? c.success : c.accentText} />
+                              <Text variant="bodyStrong">{o.code}</Text>
+                              <Pill label={discLabel} tone={isApplied ? 'success' : 'accent'} />
+                              {o.recommended && !isApplied ? <Pill label="Best Deal" tone="accent" /> : null}
+                              {isApplied ? <Pill label="Applied" tone="success" icon="checkmark-circle" /> : null}
+                            </View>
+                            <Text variant="small" tone="secondary" numberOfLines={1}>
+                              {o.name}
+                            </Text>
+                            <Text variant="caption" tone={o.estimatedSavingsPaise > 0 ? 'success' : 'tertiary'}>
+                              {o.estimatedSavingsPaise > 0 ? `Save ${rupees(o.estimatedSavingsPaise)}` : o.addonBenefit}
+                              {o.recommended && o.savingsVsNextBestPaise > 0 ? ` · ${rupees(o.savingsVsNextBestPaise)} more than next offer` : ''}
+                            </Text>
+                            <Text variant="caption" tone="tertiary">
+                              {o.scopeLabel}
+                              {o.maxDiscountPaise ? ` · Cap ${rupees(o.maxDiscountPaise)}` : ''}
+                              {o.minBookingPaise > 0 ? ` · Min ${rupees(o.minBookingPaise)}` : ''}
+                              {o.expiresAt ? ` · Till ${new Date(o.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''}
+                            </Text>
+                          </View>
+                          <Button
+                            label={isApplied ? 'Remove' : 'Apply'}
+                            variant={isApplied ? 'secondary' : 'primary'}
+                            size="sm"
+                            fullWidth={false}
+                            disabled={quoteM.isPending}
+                            onPress={() => {
+                              interact(isApplied ? 'optionSelect' : 'saved');
+                              if (isApplied) {
+                                setAppliedCoupon(null);
+                                setCouponInput('');
+                                setCouponError(null);
+                              } else {
+                                setCouponError(null);
+                                setCouponInput(o.code);
+                                setAppliedCoupon(o.code);
+                              }
+                            }}
+                          />
+                        </View>
+                      </Card>
+                    );
+                  })}
+                </View>
+              ) : null}
+
+              {offers && offers.ineligible.length > 0 ? (
+                <View style={{ gap: space.xs }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setShowOtherOffers((v) => !v)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 }}
+                  >
+                    <Ionicons name={showOtherOffers ? 'chevron-up' : 'chevron-down'} size={16} color={c.textTertiary} />
+                    <Text variant="caption" weight="semibold" tone="secondary">
+                      {offers.ineligible.length} other {offers.ineligible.length === 1 ? 'offer' : 'offers'} not eligible for this trip
+                    </Text>
+                  </Pressable>
+                  {showOtherOffers
+                    ? offers.ineligible.map((o) => (
+                        <Card key={o.id} style={{ gap: 2, opacity: 0.78 }}>
+                          <Text variant="small" weight="bold">
+                            {o.code} · {o.discountType === 'PERCENTAGE' ? `${o.discountValue}% off` : o.discountType === 'FIXED' ? `${rupees(o.discountValue)} off` : o.addonBenefit}
+                          </Text>
+                          <Text variant="caption" tone="warning">
+                            {o.ineligibleReason}
+                          </Text>
+                        </Card>
+                      ))
+                    : null}
+                </View>
+              ) : null}
+
               <Card style={{ gap: space.sm }}>
                 <Field
-                  label="Coupon code"
+                  label="Have a coupon code?"
                   icon="pricetag-outline"
                   value={couponInput}
                   onChangeText={(t) => setCouponInput(t.toUpperCase())}
                   autoCapitalize="characters"
                   placeholder="PARADISE10"
-                  error={couponError ?? undefined}
+                  error={couponError ? `${couponError} Select another offer above.` : undefined}
                 />
+                {quote.breakdown.coupon ? (
+                  <Animated.View entering={FadeIn.duration(220)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons name="checkmark-circle" size={16} color={c.success} />
+                    <Text variant="caption" weight="bold" tone="success" style={{ flex: 1 }}>
+                      Applied {quote.breakdown.coupon.code} — saved {rupees(quote.breakdown.coupon.discountPaise)} (deposit excluded)
+                    </Text>
+                  </Animated.View>
+                ) : null}
                 {appliedCoupon ? (
                   <Button
                     label={`Remove ${appliedCoupon}`}

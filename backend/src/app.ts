@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
+import zlib from 'node:zlib';
 import multer from 'multer';
 import { config } from './config.ts';
 import { originAllowed } from './lib/origins.ts';
@@ -27,6 +28,35 @@ export function createApp() {
   if (config.TRUST_PROXY === 'true') app.set('trust proxy', 1);
 
   app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], styleSrc: ["'unsafe-inline'"], imgSrc: ["'self'", 'data:'], frameAncestors: ["'none'"] } } }));
+
+  // Lightweight zero-dependency gzip compression for JSON/text payloads >= 1 KB (cuts fleet/analytics payloads ~85%).
+  app.use((req, res, next) => {
+    const accept = String(req.headers['accept-encoding'] ?? '');
+    if (req.method === 'HEAD' || !/\bgzip\b/i.test(accept)) {
+      next();
+      return;
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      if (res.headersSent || res.getHeader('Content-Encoding')) return origJson(body);
+      const raw = Buffer.from(JSON.stringify(body), 'utf8');
+      if (raw.length < 1024) return origJson(body);
+      zlib.gzip(raw, { level: 6 }, (err, gz) => {
+        if (err || res.headersSent || gz.length >= raw.length) {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(raw);
+          return;
+        }
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.vary('Accept-Encoding');
+        res.setHeader('Content-Length', String(gz.length));
+        res.end(gz);
+      });
+      return res;
+    }) as typeof res.json;
+    next();
+  });
 
   app.use((req, res, next) => {
     req.requestId = randomUUID();

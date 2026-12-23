@@ -3,14 +3,14 @@ import StepProgress from '../shared/StepProgress';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Shield, CreditCard, Upload, CheckCircle2,
-  ChevronRight, AlertCircle, FileText, User, ArrowLeft,
-  MapPin, Loader2, Info, Eye, CalendarClock, Clock, RefreshCw, XCircle,
+  ChevronRight, ChevronDown, AlertCircle, FileText, User, ArrowLeft,
+  MapPin, Loader2, Info, Eye, CalendarClock, Clock, RefreshCw, XCircle, Tag, Sparkles,
 } from 'lucide-react';
-import type { Booking as ApiBooking, DocumentRequirements, DocumentType, PriceBreakdown, PublicConfig, Quote, User as ApiUser, UserDocument, Vehicle } from '../../../shared/api-types';
+import type { Booking as ApiBooking, DiscoverCouponsResponse, DocumentRequirements, DocumentType, PriceBreakdown, PublicConfig, Quote, User as ApiUser, UserDocument, Vehicle } from '../../../shared/api-types';
 import type { User as UserInterface } from '../types';
 import type { Trip } from '../App';
 import { authed } from '../services/auth';
-import { ApiError, createBooking, createQuote, DOCUMENT_LABELS, errorMessage, getConfig, getDocuments, uploadDocument } from '../services/rental';
+import { ApiError, createBooking, createQuote, discoverCoupons, DOCUMENT_LABELS, errorMessage, getConfig, getDocuments, uploadDocument } from '../services/rental';
 import { dateTime, fromIstKeys, istDateKey, istTimeKey, plural, rupees } from '../shared/format';
 
 /*
@@ -209,6 +209,8 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
+  const [offers, setOffers] = useState<DiscoverCouponsResponse | null>(null);
+  const [showOtherOffers, setShowOtherOffers] = useState(false);
 
   // ---- Driver
   const [formData, setFormData] = useState({
@@ -308,6 +310,31 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [car.id, cityCode, pickupAt?.getTime(), dropAt?.getTime(), quoteNonce, appliedCoupon]);
+
+  // Automatically discover eligible coupons whenever car, city, dates, duration or customer changes.
+  useEffect(() => {
+    if (!cityCode || !pickupAt || !dropAt) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      discoverCoupons({
+        vehicleId: car.id,
+        pickupCity: cityCode,
+        pickupAt: pickupAt.toISOString(),
+        dropAt: dropAt.toISOString(),
+      })
+        .then((res) => {
+          if (alive) setOffers(res);
+        })
+        .catch(() => {
+          if (alive) setOffers(null);
+        });
+    }, 320);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [car.id, cityCode, pickupAt?.getTime(), dropAt?.getTime(), user.id]);
 
   const changePickupDate = (d: string) => {
     setPickupDate(d);
@@ -765,8 +792,107 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
                 </div>
 
                 <div className="p-8 md:p-10">
-                  <div className="mb-6 space-y-2">
-                    <label className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest block">Coupon code</label>
+                  <div className="mb-6 space-y-3">
+                    {offers && offers.eligible.length > 0 && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-black text-amber-400 uppercase tracking-widest flex items-center gap-1.5">
+                            <Sparkles size={13} /> Available offers ({offers.eligible.length})
+                          </span>
+                          {!offers.stackingAllowed && offers.eligible.length > 1 ? (
+                            <span className="text-[10px] font-semibold text-[var(--text-secondary)]">Best 1 coupon per booking</span>
+                          ) : null}
+                        </div>
+                        {offers.eligible.slice(0, 4).map((o) => {
+                          const isApplied = appliedCoupon?.toUpperCase() === o.code.toUpperCase() && quote?.breakdown.coupon?.code.toUpperCase() === o.code.toUpperCase();
+                          const discLabel = o.discountType === 'PERCENTAGE' ? `${o.discountValue}% off` : o.discountType === 'FIXED' ? `${rupees(o.discountValue)} off` : (o.addonBenefit ?? 'Free add-on');
+                          return (
+                            <div
+                              key={o.id}
+                              className={`rounded-2xl border p-3.5 transition-colors ${isApplied ? 'border-emerald-500/60 bg-emerald-500/10' : o.recommended ? 'border-amber-400/60 bg-amber-500/10' : 'border-[var(--input-border)] bg-[var(--input-bg)]'}`}
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="inline-flex items-center gap-1 text-xs font-black tracking-wider text-[var(--text-primary)]">
+                                      <Tag size={12} className={isApplied ? 'text-emerald-400' : 'text-amber-400'} /> {o.code}
+                                    </span>
+                                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{discLabel}</span>
+                                    {o.recommended && !isApplied ? (
+                                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-400 text-black">Best Deal</span>
+                                    ) : null}
+                                    {isApplied ? (
+                                      <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500 text-black">
+                                        <CheckCircle2 size={11} /> Applied
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  <p className="text-xs font-semibold text-[var(--text-primary)] truncate">{o.name}</p>
+                                  <p className="text-[10px] text-[var(--text-secondary)]">
+                                    {o.estimatedSavingsPaise > 0 ? <b className="text-emerald-400">Save {rupees(o.estimatedSavingsPaise)}</b> : o.addonBenefit}
+                                    {o.recommended && o.savingsVsNextBestPaise > 0 ? ` · ${rupees(o.savingsVsNextBestPaise)} more than next offer` : ''}
+                                    {o.maxDiscountPaise ? ` · Up to ${rupees(o.maxDiscountPaise)}` : ''}
+                                    {o.minBookingPaise > 0 ? ` · Min ${rupees(o.minBookingPaise)}` : ''}
+                                  </p>
+                                  <p className="text-[10px] text-[var(--text-secondary)]">
+                                    {o.scopeLabel}
+                                    {o.expiresAt ? ` · Valid till ${new Date(o.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}` : ''}
+                                  </p>
+                                </div>
+                                {isApplied ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => { setAppliedCoupon(null); setCouponInput(''); setCouponError(null); }}
+                                    className="shrink-0 px-3 py-2 rounded-xl border border-rose-500/40 text-rose-400 text-[10px] font-black uppercase tracking-wider hover:bg-rose-500/10"
+                                  >
+                                    Remove
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={quoting}
+                                    onClick={() => { setCouponError(null); setCouponInput(o.code); setAppliedCoupon(o.code); }}
+                                    className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-400 text-black text-[10px] font-black uppercase tracking-wider hover:bg-amber-300 disabled:opacity-40"
+                                  >
+                                    Apply
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {offers && offers.ineligible.length > 0 && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setShowOtherOffers((v) => !v)}
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--text-secondary)] uppercase tracking-wider hover:text-[var(--text-primary)]"
+                        >
+                          <ChevronDown size={13} className={`transition-transform ${showOtherOffers ? 'rotate-180' : ''}`} />
+                          {offers.ineligible.length} other {offers.ineligible.length === 1 ? 'offer' : 'offers'} not eligible for this trip
+                        </button>
+                        {showOtherOffers && (
+                          <div className="mt-2 space-y-1.5">
+                            {offers.ineligible.map((o) => (
+                              <div key={o.id} className="rounded-xl border border-[var(--input-border)]/70 p-2.5 opacity-75">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11px] font-black tracking-wider text-[var(--text-primary)]">{o.code}</span>
+                                  <span className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                                    {o.discountType === 'PERCENTAGE' ? `${o.discountValue}% off` : o.discountType === 'FIXED' ? `${rupees(o.discountValue)} off` : o.addonBenefit}
+                                  </span>
+                                </div>
+                                <p className="text-[10px] text-amber-400/90 mt-0.5">{o.ineligibleReason}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <label className="text-[10px] font-black text-[var(--text-secondary)] uppercase tracking-widest block pt-1">Have a coupon code?</label>
                     <div className="flex gap-2">
                       <input
                         className="flex-1 bg-[var(--input-bg)] border border-[var(--input-border)] rounded-2xl px-4 py-3 text-sm font-black uppercase tracking-wider text-[var(--text-primary)] outline-none focus:border-amber-500"
@@ -794,9 +920,13 @@ const Booking: React.FC<BookingProps> = ({ car, user, trip, onTripChange, onBook
                         </button>
                       )}
                     </div>
-                    {couponError ? <p className="text-[11px] font-bold text-rose-500">{couponError}</p> : null}
+                    {couponError ? (
+                      <p className="text-[11px] font-bold text-rose-500">{couponError} Pick another eligible offer above if available.</p>
+                    ) : null}
                     {quote?.breakdown.coupon ? (
-                      <p className="text-[11px] font-bold text-emerald-500">Applied {quote.breakdown.coupon.code} — saved {rupees(quote.breakdown.coupon.discountPaise)}</p>
+                      <p className="text-[11px] font-bold text-emerald-500 flex items-center gap-1.5">
+                        <CheckCircle2 size={14} /> Applied {quote.breakdown.coupon.code} — saved {rupees(quote.breakdown.coupon.discountPaise)} (deposit excluded)
+                      </p>
                     ) : null}
                   </div>
                   {quote ? (

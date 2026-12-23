@@ -1543,6 +1543,45 @@ export interface CouponRedemptionRow {
   createdAt: string;
 }
 
+export interface DiscoveredCoupon {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  discountType: CouponDiscountType;
+  discountValue: number;
+  addonBenefit: string | null;
+  maxDiscountPaise: number | null;
+  minBookingPaise: number;
+  scope: CouponScope;
+  scopeLabel: string;
+  applicableCities: string[];
+  expiresAt: string | null;
+  eligible: boolean;
+  /** True only for the single eligible coupon giving the highest estimated savings. */
+  recommended: boolean;
+  /** Estimated savings for the current booking from the central pricing engine (0 when ineligible or FREE_ADDON). */
+  estimatedSavingsPaise: number;
+  /** Estimated final payable amount (incl. GST + refundable security deposit) when applied. */
+  finalPayablePaise: number | null;
+  /** Extra savings compared to the second-best eligible coupon (set on recommended coupon when >= 2 eligible). */
+  savingsVsNextBestPaise: number;
+  /** Backend rejection code when eligible === false. */
+  reasonCode: string | null;
+  /** Customer-facing explanation when eligible === false. */
+  ineligibleReason: string | null;
+}
+
+export interface DiscoverCouponsResponse {
+  originalRentalPaise: number;
+  securityDepositPaise: number;
+  eligible: DiscoveredCoupon[];
+  ineligible: DiscoveredCoupon[];
+  bestCouponCode: string | null;
+  /** Explicitly false until Admin/backend multi-coupon stacking is supported. */
+  stackingAllowed: boolean;
+}
+
 export interface CouponAnalyticsReport {
   totalCoupons: number;
   activeCoupons: number;

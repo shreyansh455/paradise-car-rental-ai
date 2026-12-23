@@ -10,7 +10,7 @@ import { DEV_TEST_ACCOUNTS } from '../../lib/dev-accounts.ts';
 import { availabilityCalendar, getVehicle, LIVE_ALLOCATION, toSummary, VEHICLE_COLUMNS, type VehicleRow } from './repo.ts';
 import { blockedRange, tripSchema, validateTrip } from '../bookings/trip.ts';
 import { priceTrip } from '../pricing/service.ts';
-import { validateAndApplyCoupon } from '../coupons/service.ts';
+import { discoverCouponsForTrip, validateAndApplyCoupon } from '../coupons/service.ts';
 import type { City, HomeFeed, Offer, Paginated, PublicConfig, Quote, VehicleSummary } from '../../../../shared/api-types.ts';
 
 export const catalogRouter = Router();
@@ -272,4 +272,28 @@ catalogRouter.post('/quotes', async (req, res) => {
     expiresAt: expiresAt.toISOString(),
   };
   res.status(201).json(quote);
+});
+
+// POST /v1/coupons/discover  (lists eligible coupons ranked by highest savings + ineligible reasons for the current trip)
+catalogRouter.post('/coupons/discover', async (req, res) => {
+  const body = parse(tripSchema, req.body);
+  const settings = await getSettings();
+  const trip = await validateTrip(pool, body, settings);
+  const v = await one<VehicleRow & { id: string }>(pool, `SELECT ${VEHICLE_COLUMNS} FROM vehicles v WHERE v.id = $1 AND v.is_active`, [body.vehicleId]);
+  if (!v) throw notFound('Car');
+  const breakdown = await priceTrip(
+    pool,
+    { id: v.id, category: v.category, basePricePaise: v.base_price_paise, minPricePaise: v.min_price_paise, maxPricePaise: v.max_price_paise, securityDepositPaise: v.security_deposit_paise },
+    body.pickupCity,
+    trip.pickupAt,
+    trip.dropAt,
+  );
+  res.json(
+    await discoverCouponsForTrip(pool, {
+      userId: req.auth?.userId ?? null,
+      vehicle: { id: v.id, category: v.category },
+      cityCode: body.pickupCity,
+      breakdown,
+    }),
+  );
 });

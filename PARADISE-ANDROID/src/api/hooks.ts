@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
+import { useRealtimeState } from './realtime';
 import { useSession } from '@/auth/session';
 import type {
   AdminAssistantResponse,
@@ -51,6 +52,7 @@ import type {
   Coupon,
   CouponAnalyticsReport,
   CouponWriteBody,
+  DiscoverCouponsResponse,
   AppUpdateRelease,
 } from '@shared/api-types';
 
@@ -60,6 +62,13 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
   return parts.length ? `?${parts.join('&')}` : '';
 };
+
+/**
+ * Stretches polling when Socket.IO is live so idle dashboards stop hammering the API every 20 s.
+ * Falls back immediately to `fallbackMs` while offline or reconnecting.
+ */
+const smartPollInterval = (fallbackMs: number) => () =>
+  useRealtimeState.getState().status === 'connected' ? Math.max(60_000, fallbackMs * 3) : fallbackMs;
 
 const useSignedIn = () => useSession((s) => s.status === 'signedIn');
 
@@ -104,6 +113,16 @@ export const useAvailability = (id: string, from: string, days = 62) =>
   useQuery({ queryKey: ['availability', id, from, days], queryFn: () => api.get<DayAvailability[]>(`/v1/vehicles/${id}/availability${qs({ from, days })}`), staleTime: 30_000 });
 
 export const useQuote = () => useMutation({ mutationFn: (body: QuoteRequest) => api.post<Quote>('/v1/quotes', body) });
+
+export function useDiscoverCoupons(body: Omit<QuoteRequest, 'couponCode'> | null) {
+  const userId = useSession((s) => s.user?.id ?? 'guest');
+  return useQuery({
+    queryKey: ['discover-coupons', userId, body?.vehicleId, body?.pickupCity, body?.pickupAt, body?.dropAt],
+    enabled: Boolean(body?.vehicleId && body?.pickupCity && body?.pickupAt && body?.dropAt),
+    queryFn: () => api.post<DiscoverCouponsResponse>('/v1/coupons/discover', body!),
+    staleTime: 15_000,
+  });
+}
 
 // ---------------------------------------------------------------- account
 
@@ -297,7 +316,8 @@ export function useStaffBookings(status: string | undefined, q?: string, city?: 
     queryKey: ['staff-bookings', status, q, city],
     initialPageParam: '' as string,
     // Fast fallback polling when offline/reconnecting; Socket.IO triggers immediate invalidation when live.
-    refetchInterval: 20_000,
+    refetchInterval: smartPollInterval(20_000),
+    refetchIntervalInBackground: false,
     queryFn: ({ pageParam }) => api.get<Paginated<StaffBooking>>(`/v1/staff/bookings${qs({ status, q, city, limit: 20, cursor: pageParam || undefined })}`),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -310,7 +330,8 @@ export const useRefundRequests = (status: RefundListStatus, enabled = true, city
   useQuery({
     queryKey: ['refund-requests', status, city],
     enabled,
-    refetchInterval: 20_000,
+    refetchInterval: smartPollInterval(20_000),
+    refetchIntervalInBackground: false,
     queryFn: () => api.get<{ items: StaffRefundRequest[] }>(`/v1/staff/refund-requests${qs({ status, city })}`),
   });
 
@@ -372,7 +393,13 @@ export function useStaffAction(id: string) {
 
 // ---------------------------------------------------------------- admin: fleet & revenue
 
-export const useFleet = () => useQuery({ queryKey: ['fleet'], queryFn: () => api.get<FleetUnit[]>('/v1/staff/fleet'), refetchInterval: 60_000 });
+export const useFleet = () =>
+  useQuery({
+    queryKey: ['fleet'],
+    queryFn: () => api.get<FleetUnit[]>('/v1/staff/fleet'),
+    refetchInterval: smartPollInterval(60_000),
+    refetchIntervalInBackground: false,
+  });
 
 export const useUnit = (id: string | undefined) => useQuery({ queryKey: ['unit', id], enabled: Boolean(id), queryFn: () => api.get<FleetUnitDetail>(`/v1/staff/units/${id}`) });
 
@@ -509,7 +536,13 @@ export function useMaintenance(unitId: string) {
   };
 }
 
-export const useServiceOverview = () => useQuery({ queryKey: ['services'], queryFn: () => api.get<ServiceOverview>('/v1/staff/services'), refetchInterval: 120_000 });
+export const useServiceOverview = () =>
+  useQuery({
+    queryKey: ['services'],
+    queryFn: () => api.get<ServiceOverview>('/v1/staff/services'),
+    refetchInterval: smartPollInterval(120_000),
+    refetchIntervalInBackground: false,
+  });
 
 export interface AnalyticsParams {
   from: string;

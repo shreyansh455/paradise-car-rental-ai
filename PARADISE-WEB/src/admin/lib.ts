@@ -163,8 +163,12 @@ export interface Loaded<T> {
  * Cleared on sign-out.
  */
 const loadCache = new Map<string, unknown>();
+const inFlightLoads = new Map<string, Promise<unknown>>();
 onSession((u) => {
-  if (!u) loadCache.clear();
+  if (!u) {
+    loadCache.clear();
+    inFlightLoads.clear();
+  }
 });
 
 /** Loads data for a page ahead of time (idle after sign-in), under the same key the page uses. */
@@ -210,8 +214,15 @@ export function useLoad<T>(key: string | null, fetcher: () => Promise<T>, opts?:
     let live = true;
     setLoading(true);
     if (loadCache.has(key)) setDataState(loadCache.get(key) as T);
-    fetchRef
-      .current()
+    // Deduplicate concurrent identical GETs (e.g. App sidebar + Dashboard both requesting 'refunds-waiting').
+    let pending = inFlightLoads.get(key) as Promise<T> | undefined;
+    if (!pending) {
+      pending = fetchRef.current().finally(() => {
+        if (inFlightLoads.get(key) === pending) inFlightLoads.delete(key);
+      });
+      inFlightLoads.set(key, pending);
+    }
+    pending
       .then((d) => {
         if (!live) return;
         loadCache.set(key, d);

@@ -58,7 +58,7 @@ export default function DriveBackdrop({
   const a = (x: number) => `color-mix(in srgb, var(${bgVar}) ${Math.min(100, Math.round(x * 100 * strength))}%, transparent)`;
   const fill: React.CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%' };
   return (
-    <div aria-hidden className="drive-backdrop" style={{ position: fixed ? 'fixed' : 'absolute', inset: 0, zIndex, pointerEvents: 'none', overflow: 'hidden' }}>
+    <div aria-hidden className="drive-backdrop" style={{ position: fixed ? 'fixed' : 'absolute', inset: 0, zIndex, pointerEvents: 'none', overflow: 'hidden', contain: 'strict', transform: 'translateZ(0)' }}>
       <video
         key={cut}
         ref={video}

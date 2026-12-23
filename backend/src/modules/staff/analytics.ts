@@ -1,6 +1,6 @@
 import { query, type Db } from '../../db/pool.ts';
 import { badRequest } from '../../lib/errors.ts';
-import { COSTS_CTE, EARNED_CTE, IST, listFleet } from './fleet.ts';
+import { COSTS_CTE, EARNED_CTE, fleetSnapshotQuick, IST } from './fleet.ts';
 import type { AnalyticsGranularity, AnalyticsPoint, AnalyticsReport, AnalyticsUnitRow, ExpenseCategory, FleetSnapshot, FleetUnit, ServiceType } from '../../../../shared/api-types.ts';
 
 /**
@@ -111,7 +111,7 @@ export async function analytics(db: Db, input: AnalyticsInput): Promise<Analytic
         WHERE c.day BETWEEN $1::date AND $2::date GROUP BY 1, 2 ORDER BY 3 DESC`,
       params,
     ),
-    listFleet(db, false),
+    fleetSnapshotQuick(db, { unitId: input.unitId ?? null, city: input.city ?? null }),
   ]);
 
   const util = new Map(utilRows.map((u) => [u.id, u]));
@@ -155,7 +155,6 @@ export async function analytics(db: Db, input: AnalyticsInput): Promise<Analytic
   const withMaintenance = byUnit.filter((u) => u.maintenancePaise > 0);
   const highestMaintenance = withMaintenance.length ? withMaintenance.reduce((top, u) => (u.maintenancePaise > top.maintenancePaise ? u : top)) : null;
 
-  const inScope = fleet.filter((u) => (!input.unitId || u.unitId === input.unitId) && (!input.city || u.homeCity === input.city));
   return {
     query: { from, to, granularity, unitId: input.unitId ?? null, city: input.city ?? null },
     totals: {
@@ -182,7 +181,7 @@ export async function analytics(db: Db, input: AnalyticsInput): Promise<Analytic
     expensesByCategory: categories.map((c) => ({ category: c.category as ExpenseCategory | ServiceType, kind: c.kind, amountPaise: Number(c.amount) })),
     mostProfitable,
     highestMaintenance,
-    fleet: snapshot(inScope),
+    fleet,
     generatedAt: new Date().toISOString(),
   };
 }

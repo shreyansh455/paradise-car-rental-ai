@@ -21,7 +21,10 @@ import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
 import type { AdminAssistantResponse, AssistantConversationDetail } from '@shared/api-types';
 
-type Turn = { id: number; role: 'you'; text: string } | { id: number; role: 'assistant'; answer: AdminAssistantResponse } | { id: number; role: 'error'; text: string };
+type Turn =
+  | { id: number; role: 'you'; text: string; animate?: boolean }
+  | { id: number; role: 'assistant'; answer: AdminAssistantResponse; animate?: boolean }
+  | { id: number; role: 'error'; text: string; animate?: boolean };
 
 const STARTERS = ["Show today's revenue", 'Thar Roxx ka price 500 kam kardo', 'Kaunsi car sabse zyada profit de rahi hai?', 'Show vehicles due for servicing', 'Swift ka insurance 12000 add karo'];
 const STATE_LABEL: Record<OrbState, string> = { idle: 'Ask about revenue, cars, services or bookings', listening: 'Listening…', processing: 'Looking it up…', speaking: 'Speaking…' };
@@ -175,7 +178,7 @@ export default function AdminAssistant() {
     setWaiting(true);
     setText('');
     stopSpeaking();
-    setTurns((t) => [...t, { id: nextId.current++, role: 'you', text: m }]);
+    setTurns((t) => [...t, { id: nextId.current++, role: 'you', text: m, animate: true }]);
     setOrb('processing');
     try {
       const history: { role: 'user' | 'assistant'; text: string }[] = [];
@@ -198,7 +201,7 @@ export default function AdminAssistant() {
           return next;
         });
       }
-      setTurns((t) => [...t, { id: nextId.current++, role: 'assistant', answer }]);
+      setTurns((t) => [...t, { id: nextId.current++, role: 'assistant', answer, animate: true }]);
       interact('assistantDone'); // one response when the answer lands; nothing while it was thinking
       if (voiceOut) speak(answer.speech, answer.language, { start: () => setOrb('speaking'), done: () => setOrb('idle') });
       else setOrb('idle');
@@ -381,17 +384,17 @@ export default function AdminAssistant() {
 
         {turns.map((t) =>
           t.role === 'you' ? (
-            <Animated.View key={t.id} entering={FadeInDown.springify().damping(spring.snappy.damping)} style={[styles.you, { backgroundColor: c.accent }]}>
+            <Animated.View key={t.id} entering={t.animate ? FadeInDown.springify().damping(spring.snappy.damping) : undefined} style={[styles.you, { backgroundColor: c.accent }]}>
               <Text tone="onAccent" weight="semibold">
                 {t.text}
               </Text>
             </Animated.View>
           ) : t.role === 'error' ? (
-            <Animated.View key={t.id} entering={FadeInDown} style={[styles.reply, { backgroundColor: c.dangerSoft, borderColor: c.border }]}>
+            <Animated.View key={t.id} entering={t.animate ? FadeInDown : undefined} style={[styles.reply, { backgroundColor: c.dangerSoft, borderColor: c.border }]}>
               <Text tone="danger">{t.text}</Text>
             </Animated.View>
           ) : (
-            <Animated.View key={t.id} entering={FadeInDown.springify().damping(spring.gentle.damping)} style={[styles.reply, { backgroundColor: c.surface, borderColor: c.glassBorder }]}>
+            <Animated.View key={t.id} entering={t.animate ? FadeInDown.springify().damping(spring.gentle.damping) : undefined} style={[styles.reply, { backgroundColor: c.surface, borderColor: c.glassBorder }]}>
               <Text style={{ lineHeight: 22 }}>{t.answer.reply}</Text>
               {t.answer.period ? (
                 <Text variant="caption" tone="tertiary">

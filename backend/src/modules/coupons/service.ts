@@ -24,6 +24,8 @@ import type {
   CouponRedemptionRow,
   CouponScope,
   CouponStatus,
+  DiscoverCouponsResponse,
+  DiscoveredCoupon,
   PriceBreakdown,
 } from '../../../../shared/api-types.ts';
 
@@ -542,6 +544,136 @@ export async function validateAndApplyCoupon(db: Db, p: ApplyCouponParams): Prom
     await logCouponEvent(db, { couponId: c.id, code: c.code, userId: p.userId, vehicleId: p.vehicle.id, cityCode: p.cityCode, eventType: 'APPLIED', discountPaise });
   }
   return { coupon: c, breakdown: updatedBreakdown, discountPaise };
+}
+
+// ------------------------------------------------------------------ Automatic Coupon Discovery (checkout)
+
+const DISCOVER_INELIGIBLE_CODES = new Set([
+  'COUPON_VEHICLE_INELIGIBLE',
+  'COUPON_CATEGORY_INELIGIBLE',
+  'COUPON_CITY_INELIGIBLE',
+  'COUPON_MIN_AMOUNT',
+  'COUPON_DURATION_INELIGIBLE',
+  'COUPON_NEW_CUSTOMERS_ONLY',
+  'COUPON_EXISTING_CUSTOMERS_ONLY',
+  'COUPON_USER_LIMIT_REACHED',
+]);
+
+export interface DiscoverCouponsParams {
+  userId: string | null;
+  vehicle: { id: string; category: string };
+  cityCode: string;
+  breakdown: PriceBreakdown;
+  now?: Date;
+}
+
+/**
+ * Evaluates every active, non-expired, non-exhausted coupon against the real server quote breakdown
+ * using `validateAndApplyCoupon` (`logEvent: false`). Returns eligible offers ranked by highest
+ * actual savings plus potentially relevant ineligible offers with exact backend reasons.
+ * Expired, paused, inactive, archived, scheduled and exhausted coupons are hidden.
+ */
+export async function discoverCouponsForTrip(db: Db, p: DiscoverCouponsParams): Promise<DiscoverCouponsResponse> {
+  const now = p.now ?? new Date();
+  await releaseExpiredReservations(db);
+  const rows = await query<CouponRow>(
+    db,
+    `SELECT * FROM coupons
+      WHERE status = 'ACTIVE'
+        AND (starts_at IS NULL OR starts_at <= $1)
+        AND (expires_at IS NULL OR expires_at > $1)
+      ORDER BY created_at DESC`,
+    [now],
+  );
+  const originalRentalPaise = p.breakdown.coupon?.originalRentalPaise ?? p.breakdown.rentalPaise;
+  const eligible: DiscoveredCoupon[] = [];
+  const ineligible: DiscoveredCoupon[] = [];
+
+  for (const c of rows) {
+    const scopeLabel =
+      c.scope === 'VEHICLES'
+        ? 'Selected cars'
+        : c.scope === 'CATEGORIES'
+          ? (c.applicable_categories ?? []).join(', ') || 'Selected categories'
+          : 'All eligible cars';
+    const baseItem = {
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      description: c.description,
+      discountType: c.discount_type,
+      discountValue: c.discount_value,
+      addonBenefit: c.addon_benefit,
+      maxDiscountPaise: c.max_discount_paise,
+      minBookingPaise: c.min_booking_paise,
+      scope: c.scope,
+      scopeLabel,
+      applicableCities: c.applicable_cities ?? [],
+      expiresAt: c.expires_at?.toISOString() ?? null,
+    };
+    try {
+      const applied = await validateAndApplyCoupon(db, {
+        code: c.code,
+        userId: p.userId,
+        vehicle: p.vehicle,
+        cityCode: p.cityCode,
+        breakdown: p.breakdown,
+        now,
+        logEvent: false,
+      });
+      eligible.push({
+        ...baseItem,
+        eligible: true,
+        recommended: false,
+        estimatedSavingsPaise: applied.discountPaise,
+        finalPayablePaise: applied.breakdown.payablePaise,
+        savingsVsNextBestPaise: 0,
+        reasonCode: null,
+        ineligibleReason: null,
+      });
+    } catch (err) {
+      if (err instanceof AppError && DISCOVER_INELIGIBLE_CODES.has(err.code)) {
+        const extra =
+          err.code === 'COUPON_MIN_AMOUNT' && c.min_booking_paise > originalRentalPaise
+            ? ` Add ${formatRupees(c.min_booking_paise - originalRentalPaise)} more in rental to unlock.`
+            : '';
+        ineligible.push({
+          ...baseItem,
+          eligible: false,
+          recommended: false,
+          estimatedSavingsPaise: 0,
+          finalPayablePaise: null,
+          savingsVsNextBestPaise: 0,
+          reasonCode: err.code,
+          ineligibleReason: `${err.message}${extra}`,
+        });
+      }
+      // Hide EXPIRED / INACTIVE / PAUSED / NOT_STARTED / USAGE_LIMIT_REACHED completely.
+    }
+  }
+
+  eligible.sort((a, b) => {
+    if (b.estimatedSavingsPaise !== a.estimatedSavingsPaise) return b.estimatedSavingsPaise - a.estimatedSavingsPaise;
+    const expA = a.expiresAt ? Date.parse(a.expiresAt) : Number.MAX_SAFE_INTEGER;
+    const expB = b.expiresAt ? Date.parse(b.expiresAt) : Number.MAX_SAFE_INTEGER;
+    if (expA !== expB) return expA - expB;
+    return a.code.localeCompare(b.code);
+  });
+
+  if (eligible.length > 0) {
+    eligible[0]!.recommended = true;
+    const runnerUp = eligible[1]?.estimatedSavingsPaise ?? 0;
+    eligible[0]!.savingsVsNextBestPaise = Math.max(0, eligible[0]!.estimatedSavingsPaise - runnerUp);
+  }
+
+  return {
+    originalRentalPaise,
+    securityDepositPaise: p.breakdown.securityDepositPaise,
+    eligible,
+    ineligible,
+    bestCouponCode: eligible[0]?.code ?? null,
+    stackingAllowed: false,
+  };
 }
 
 // ------------------------------------------------------------------ Concurrency-safe booking lifecycle hooks

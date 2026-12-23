@@ -1,6 +1,6 @@
 import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Linking, ScrollView, TextInput, View } from 'react-native';
 import { useStaffBookings } from '@/api/hooks';
 import { BookingCard, BookingCardSkeleton } from '@/components/BookingCard';
@@ -15,6 +15,9 @@ import { useLayout } from '@/lib/layout';
 import { PullToRefresh } from '@/components/PullToRefresh';
 import { useTheme } from '@/theme/ThemeProvider';
 import { font, radius, space } from '@/theme/tokens';
+import type { StaffBooking } from '@shared/api-types';
+
+const ListGapMd = () => <View style={{ height: space.md }} />;
 
 const FILTERS = [
   { key: 'IN_REVIEW', label: 'To review' },
@@ -49,6 +52,22 @@ export default function AdminBookings() {
   }, [text]);
   const list = useStaffBookings(status, q || undefined, city);
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const keyExtractor = useCallback((b: StaffBooking) => b.id, []);
+  const renderItem = useCallback(
+    ({ item }: { item: StaffBooking }) => (
+      <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
+        <SwipeRow
+          actions={[
+            { label: 'Call', icon: 'call', onPress: () => void Linking.openURL(`tel:${item.customer.phone}`) },
+            { label: 'Open', icon: 'open-outline', tone: 'neutral', onPress: () => router.push({ pathname: '/staff/booking/[id]', params: { id: item.id } }) },
+          ]}
+        >
+          <BookingCard b={item} href={`/staff/booking/${item.id}`} />
+        </SwipeRow>
+      </View>
+    ),
+    [columns],
+  );
 
   return (
     <Screen
@@ -88,20 +107,9 @@ export default function AdminBookings() {
             key={`cols-${columns}`}
             numColumns={columns}
             data={items}
-            keyExtractor={(b) => b.id}
-            renderItem={({ item }) => (
-              <View style={columns > 1 ? { flex: 1, paddingHorizontal: space.sm / 2 } : undefined}>
-              <SwipeRow
-                actions={[
-                  { label: 'Call', icon: 'call', onPress: () => void Linking.openURL(`tel:${item.customer.phone}`) },
-                  { label: 'Open', icon: 'open-outline', tone: 'neutral', onPress: () => router.push({ pathname: '/staff/booking/[id]', params: { id: item.id } }) },
-                ]}
-              >
-                <BookingCard b={item} href={`/staff/booking/${item.id}`} />
-              </SwipeRow>
-              </View>
-            )}
-            ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
+            keyExtractor={keyExtractor}
+            renderItem={renderItem}
+            ItemSeparatorComponent={ListGapMd}
             contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: tabSpace }}
             onEndReached={() => list.hasNextPage && !list.isFetchingNextPage && void list.fetchNextPage()}
             {...pull}

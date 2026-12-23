@@ -8,6 +8,7 @@ import type {
   Booking,
   CityCode,
   CreateBookingBody,
+  DiscoverCouponsResponse,
   DocumentRequirements,
   DocumentType,
   Paginated,
@@ -65,6 +66,9 @@ export const getVehicle = (id: string) => publicCall<Vehicle>('GET', `/v1/vehicl
 
 /** Price and live availability for a trip (sent signed in when possible, so the quote belongs to the customer). */
 export const createQuote = (body: QuoteRequest) => authed<Quote>('POST', '/v1/quotes', body);
+
+/** Automatically discovers active coupons eligible (and ineligible with reasons) for this exact trip. */
+export const discoverCoupons = (body: Omit<QuoteRequest, 'couponCode'>) => authed<DiscoverCouponsResponse>('POST', '/v1/coupons/discover', body);
 
 // ---------------------------------------------------------------- documents
 
