@@ -1,8 +1,8 @@
 import { GoldBeam } from '../../shared/GoldBeam';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUp, Mic, MicOff, Plus, Settings2, Sparkles, Trash2, Volume2, VolumeX, X } from 'lucide-react';
-import type { AdminAssistantResponse, AppCapability, AssistantMemoryItem, AssistantPreferences, DevChangeRequest, SttVocabularyResponse } from '../../../../shared/api-types';
-import { del, get, patch, post } from '../api';
+import { ArrowUp, History, Mic, MicOff, Plus, Search, Settings2, Sparkles, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import type { AdminAssistantResponse, AppCapability, AssistantConversationDetail, AssistantConversationSummary, AssistantMemoryItem, AssistantPreferences, DevChangeRequest, SttVocabularyResponse } from '../../../../shared/api-types';
+import { del, get, patch, post, qs } from '../api';
 import { useBackToClose } from '../../shared/history';
 import { errorText, navigate } from '../lib';
 
@@ -101,7 +101,31 @@ interface Turn {
 
 const STARTERS = ["Show today's revenue", 'Thar Roxx ka price 500 kam kardo', 'Kaunsi car sabse zyada profit de rahi hai?', 'Show vehicles due for servicing', 'Swift ka insurance 12000 add karo', 'आज की कमाई बताओ'];
 
-function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: () => void; full?: boolean }) {
+const convStorageKey = (userId: string) => `paradise_asst_conv_${userId}`;
+
+function hydrateTurnsFromDetail(detail: AssistantConversationDetail): Turn[] {
+  const out: Turn[] = [];
+  for (const m of detail.messages) {
+    if (m.role === 'user') {
+      out.push({ q: m.content });
+    } else {
+      const answer: AdminAssistantResponse = {
+        intent: (m.intent as AdminAssistantResponse['intent']) ?? 'ANSWER',
+        language: 'hinglish',
+        reply: m.content,
+        speech: '',
+        suggestions: [],
+        conversationId: detail.id,
+      };
+      const last = out.at(-1);
+      if (last && !last.a && !last.error) last.a = answer;
+      else out.push({ q: '…', a: answer });
+    }
+  }
+  return out;
+}
+
+function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; unitId?: string; onClose?: () => void; full?: boolean }) {
   const [state, setState] = useState<OrbState>('idle');
   const [text, setText] = useState('');
   const [interim, setInterim] = useState('');
@@ -115,14 +139,115 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
   const [wrongOpen, setWrongOpen] = useState<Record<string, boolean>>({});
   const [wrongNote, setWrongNote] = useState<Record<string, string>>({});
   const [prefLang, setPrefLang] = useState<'hinglish' | 'en' | 'hi'>('hinglish');
-  const [panel, setPanel] = useState<null | 'settings'>(null);
+  const [panel, setPanel] = useState<null | 'settings' | 'history'>(null);
   const [memories, setMemories] = useState<AssistantMemoryItem[]>([]);
   const [changeRequests, setChangeRequests] = useState<DevChangeRequest[]>([]);
   const [capabilities, setCapabilities] = useState<AppCapability[]>([]);
+  const [conversations, setConversations] = useState<AssistantConversationSummary[]>([]);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [activeContextLabel, setActiveContextLabel] = useState<string | null>(null);
   const [sttCorrections, setSttCorrections] = useState<SttVocabularyResponse['corrections']>([]);
-  const [conversationId, setConversationId] = useState<string | undefined>(() => {
-    try { return localStorage.getItem('paradise_asst_conv_id') || undefined; } catch { return undefined; }
-  });
+  const [conversationId, setConversationId] = useState<string | undefined>(undefined);
+
+  const applyDetail = useCallback((detail: AssistantConversationDetail) => {
+    setConversationId(detail.id);
+    setTurns(hydrateTurnsFromDetail(detail));
+    const ents = detail.activeEntities ?? {};
+    const label = (ents.carLabel as string | undefined) ?? (ents.bookingReference as string | undefined) ?? (ents.branch as string | undefined) ?? null;
+    setActiveContextLabel(label);
+    try { localStorage.setItem(convStorageKey(userId), detail.id); } catch { /* ignore */ }
+  }, [userId]);
+
+  // Hydrate persistent conversation strictly scoped to this authenticated admin (never reuse legacy global key).
+  useEffect(() => {
+    let alive = true;
+    setTurns([]);
+    setDecided({});
+    setCrDecided({});
+    setConversationId(undefined);
+    setActiveContextLabel(null);
+    try { localStorage.removeItem('paradise_asst_conv_id'); } catch { /* ignore */ }
+    let savedId: string | null = null;
+    try { savedId = localStorage.getItem(convStorageKey(userId)); } catch { /* ignore */ }
+    (async () => {
+      if (savedId) {
+        try {
+          const detail = await get<AssistantConversationDetail>(`/v1/staff/assistant/conversations/${savedId}`);
+          if (alive) applyDetail(detail);
+          return;
+        } catch {
+          try { localStorage.removeItem(convStorageKey(userId)); } catch { /* ignore */ }
+        }
+      }
+      // Fall back to the admin's latest conversation from the server (cross-device continuity: Android -> Web).
+      try {
+        const list = await get<{ items: AssistantConversationSummary[] }>('/v1/staff/assistant/conversations?limit=1');
+        const latest = list.items?.[0];
+        if (latest && alive) {
+          const detail = await get<AssistantConversationDetail>(`/v1/staff/assistant/conversations/${latest.id}`);
+          if (alive) applyDetail(detail);
+        }
+      } catch {
+        /* offline or no prior conversations yet */
+      }
+    })();
+    return () => { alive = false; };
+  }, [userId, applyDetail]);
+
+  const loadConversations = useCallback(async (q = '') => {
+    setHistoryBusy(true);
+    try {
+      const res = await get<{ items: AssistantConversationSummary[] }>(`/v1/staff/assistant/conversations${qs({ q: q.trim() || undefined, limit: 30 })}`);
+      setConversations(res.items ?? []);
+    } catch {
+      setConversations([]);
+    } finally {
+      setHistoryBusy(false);
+    }
+  }, []);
+
+  const openHistory = () => {
+    if (panel === 'history') {
+      setPanel(null);
+      return;
+    }
+    setPanel('history');
+    void loadConversations(historyQuery);
+  };
+
+  useEffect(() => {
+    if (panel !== 'history') return;
+    const t = window.setTimeout(() => void loadConversations(historyQuery), 180);
+    return () => window.clearTimeout(t);
+  }, [panel, historyQuery, loadConversations]);
+
+  const resumeConversation = async (id: string) => {
+    try {
+      const detail = await get<AssistantConversationDetail>(`/v1/staff/assistant/conversations/${id}`);
+      applyDetail(detail);
+      setDecided({});
+      setCrDecided({});
+      setPanel(null);
+    } catch (e) {
+      setMicError(errorText(e));
+    }
+  };
+
+  const removeConversation = async (id: string) => {
+    try {
+      await del(`/v1/staff/assistant/conversations/${id}`);
+      setConversations((list) => list.filter((c) => c.id !== id));
+      if (conversationId === id) {
+        setTurns([]);
+        setConversationId(undefined);
+        setActiveContextLabel(null);
+        try { localStorage.removeItem(convStorageKey(userId)); } catch { /* ignore */ }
+      }
+    } catch (e) {
+      setMicError(errorText(e));
+    }
+  };
 
   useEffect(() => {
     get<SttVocabularyResponse>('/v1/staff/assistant/stt-vocabulary')
@@ -179,8 +304,12 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
 
   const startNewChat = () => {
     setTurns([]);
+    setDecided({});
+    setCrDecided({});
     setConversationId(undefined);
-    try { localStorage.removeItem('paradise_asst_conv_id'); } catch { /* ignore */ }
+    setActiveContextLabel(null);
+    setPanel(null);
+    try { localStorage.removeItem(convStorageKey(userId)); } catch { /* ignore */ }
   };
   const level = useRef(0);
   const rec = useRef<Recognition | null>(null);
@@ -278,7 +407,7 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
         const a = await post<AdminAssistantResponse>('/v1/staff/assistant', { message: q, unitId, conversationId, history, idempotencyKey, channel: 'web' });
         if (a.conversationId) {
           setConversationId(a.conversationId);
-          try { localStorage.setItem('paradise_asst_conv_id', a.conversationId); } catch { /* ignore */ }
+          try { localStorage.setItem(convStorageKey(userId), a.conversationId); } catch { /* ignore */ }
         }
         setTurns((t) => {
           // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.
@@ -297,7 +426,7 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
         setState('idle');
       }
     },
-    [unitId, conversationId, say],
+    [unitId, conversationId, userId, say],
   );
 
   async function listen() {
@@ -388,6 +517,9 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
             <option value="en">English</option>
             <option value="hi">Hindi</option>
           </select>
+          <button className="icon-btn" onClick={openHistory} title="Chat history" aria-label="Chat history">
+            <History size={17} />
+          </button>
           <button className="icon-btn" onClick={startNewChat} title="New chat" aria-label="New chat">
             <Plus size={17} />
           </button>
@@ -404,6 +536,59 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
           ) : null}
         </div>
       </div>
+      {activeContextLabel ? (
+        <div className="asst-ctx small">
+          <span>Active context: <b>{activeContextLabel}</b></span>
+          <button className="icon-btn" onClick={() => setActiveContextLabel(null)} aria-label="Dismiss context label"><X size={13} /></button>
+        </div>
+      ) : null}
+      {panel === 'history' ? (
+        <div className="proposal asst-history">
+          <div className="row spread">
+            <b className="small">Conversation History</b>
+            <div className="row gap-xs">
+              <button className="btn btn-secondary" onClick={startNewChat}>New chat</button>
+              <button className="icon-btn" onClick={() => setPanel(null)} aria-label="Close history"><X size={15} /></button>
+            </div>
+          </div>
+          <div className="asst-search">
+            <Search size={14} className="muted" />
+            <input
+              value={historyQuery}
+              onChange={(e) => setHistoryQuery(e.target.value)}
+              placeholder="Search past chats…"
+              aria-label="Search past conversations"
+              maxLength={120}
+            />
+          </div>
+          {historyBusy ? (
+            <div className="muted tiny">Loading conversations…</div>
+          ) : conversations.length === 0 ? (
+            <div className="muted tiny">No matching conversations yet.</div>
+          ) : (
+            <div className="asst-history-list">
+              {conversations.map((convItem) => {
+                const carTag = typeof convItem.activeEntities?.carLabel === 'string' ? convItem.activeEntities.carLabel : null;
+                return (
+                  <div key={convItem.id} className={`asst-history-item ${conversationId === convItem.id ? 'active' : ''}`}>
+                    <button className="asst-history-open" onClick={() => void resumeConversation(convItem.id)}>
+                      <span className="strong small truncate block">{convItem.title || 'Untitled conversation'}</span>
+                      <span className="muted tiny block truncate">
+                        {new Date(convItem.updatedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        {convItem.messageCount ? ` · ${convItem.messageCount} msgs` : ''}
+                        {carTag ? ` · ${carTag}` : ''}
+                      </span>
+                    </button>
+                    <button className="icon-btn" aria-label="Delete conversation" onClick={() => void removeConversation(convItem.id)}>
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : null}
       {panel === 'settings' ? (
         <div className="proposal" style={{ margin: '0 16px 12px', maxHeight: 280, overflowY: 'auto' }}>
           <div className="row spread">
@@ -603,7 +788,7 @@ function AssistantPanel({ unitId, onClose, full }: { unitId?: string; onClose?: 
   );
 }
 
-export function AssistantLauncher({ unitId }: { unitId?: string }) {
+export function AssistantLauncher({ unitId, userId }: { unitId?: string; userId: string }) {
   const [open, setOpen] = useState(false);
   // Back closes the panel (instead of leaving the page); the phone top bar's assistant button opens it.
   useBackToClose(open, () => setOpen(false));
@@ -626,7 +811,7 @@ export function AssistantLauncher({ unitId }: { unitId?: string }) {
         <div className="sheet-root">
           <div className="modal-backdrop" onClick={() => setOpen(false)} />
           <div className="sheet glass">
-            <AssistantPanel unitId={unitId} onClose={() => setOpen(false)} />
+            <AssistantPanel userId={userId} unitId={unitId} onClose={() => setOpen(false)} />
           </div>
         </div>
       ) : null}
@@ -634,10 +819,10 @@ export function AssistantLauncher({ unitId }: { unitId?: string }) {
   );
 }
 
-export function AssistantPage() {
+export function AssistantPage({ userId }: { userId: string }) {
   return (
     <div className="page">
-      <AssistantPanel full />
+      <AssistantPanel userId={userId} full />
     </div>
   );
 }

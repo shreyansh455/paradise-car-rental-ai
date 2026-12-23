@@ -1186,7 +1186,23 @@ export interface AssistantConversationSummary {
   title: string | null;
   summary: string | null;
   activeEntities: Record<string, unknown>;
+  messageCount?: number;
+  lastMessagePreview?: string | null;
   updatedAt: string;
+}
+
+export interface AssistantConversationMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  intent: string | null;
+  entities: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface AssistantConversationDetail extends AssistantConversationSummary {
+  pendingState: Record<string, unknown> | null;
+  messages: AssistantConversationMessage[];
 }
 
 export type AssistantRequestCategory =

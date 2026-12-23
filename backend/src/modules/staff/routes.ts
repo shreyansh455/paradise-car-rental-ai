@@ -55,6 +55,7 @@ import { staffCouponsRouter } from '../coupons/routes.ts';
 import {
   deleteConversation,
   deleteMemory,
+  getConversationDetail,
   getPreferences,
   listConversations,
   listMemories,
@@ -1401,7 +1402,15 @@ staffRouter.patch('/assistant/learning/patterns/:id', async (req, res) => {
 // ---- Persistent conversational memory & admin preferences (strictly isolated per authenticated admin)
 staffRouter.get('/assistant/conversations', async (req, res) => {
   const auth = requirePermission(req, 'bookings:review');
-  res.json({ items: await listConversations(pool, auth.userId) });
+  const q = parse(z.object({ q: z.string().trim().max(120).optional(), limit: z.coerce.number().int().min(1).max(50).optional() }), req.query);
+  res.json({ items: await listConversations(pool, auth.userId, q) });
+});
+staffRouter.get('/assistant/conversations/:id', async (req, res) => {
+  const auth = requirePermission(req, 'bookings:review');
+  const id = parse(z.uuid(), req.params.id);
+  const detail = await getConversationDetail(pool, auth.userId, id);
+  if (!detail) throw notFound('Conversation');
+  res.json(detail);
 });
 staffRouter.delete('/assistant/conversations/:id', async (req, res) => {
   const auth = requirePermission(req, 'bookings:review');

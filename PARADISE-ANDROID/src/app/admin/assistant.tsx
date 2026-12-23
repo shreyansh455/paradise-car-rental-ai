@@ -1,12 +1,14 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInDown, useAnimatedKeyboard, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '@/api/client';
-import { useAdminAssistant, useAssistantPreferences, useAssistantProposal, useDecideChangeRequest, useFleet, useSttVocabulary, useUpdateAssistantLanguage } from '@/api/hooks';
+import { fetchAssistantConversation, fetchAssistantConversationList, useAdminAssistant, useAssistantConversations, useAssistantPreferences, useAssistantProposal, useDecideChangeRequest, useDeleteAssistantConversation, useFleet, useSttVocabulary, useUpdateAssistantLanguage } from '@/api/hooks';
+import { useSession } from '@/auth/session';
 import { Button, IconButton } from '@/components/Button';
 import { AssistantOrb, VoiceWave, type OrbState } from '@/components/AssistantOrb';
 import { PromptBox } from '@/components/PromptBox';
@@ -17,7 +19,7 @@ import { spring } from '@/lib/motion';
 import { canListen, canSpeak, listen, speak, stopSpeaking, type VoiceLang } from '@/lib/voice';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space } from '@/theme/tokens';
-import type { AdminAssistantResponse } from '@shared/api-types';
+import type { AdminAssistantResponse, AssistantConversationDetail } from '@shared/api-types';
 
 type Turn = { id: number; role: 'you'; text: string } | { id: number; role: 'assistant'; answer: AdminAssistantResponse } | { id: number; role: 'error'; text: string };
 
@@ -31,10 +33,13 @@ const STATE_LABEL: Record<OrbState, string> = { idle: 'Ask about revenue, cars, 
 // Number of the latest question; an answer to a stopped question is dropped. One assistant screen exists at a time.
 let latestAdminQuestion = 0;
 
+const convStorageKey = (userId: string) => `paradise.asst.conv.${userId}`;
+
 export default function AdminAssistant() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ unitId?: string }>();
+  const userId = useSession((s) => s.user?.id);
   const fleet = useFleet();
   const ask = useAdminAssistant();
   const proposal = useAssistantProposal();
@@ -42,6 +47,11 @@ export default function AdminAssistant() {
   const sttVocab = useSttVocabulary();
   const setPrefLang = useUpdateAssistantLanguage();
   const decideCr = useDecideChangeRequest();
+  const delConv = useDeleteAssistantConversation();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState('');
+  const historyList = useAssistantConversations(historyQuery, historyOpen);
+  const [activeContextLabel, setActiveContextLabel] = useState<string | null>(null);
   const [crDecided, setCrDecided] = useState<Record<string, 'approved' | 'cancelled'>>({});
   const activePrefLang = prefs.data?.preferredLanguage ?? 'hinglish';
   // Proposals already confirmed or cancelled (their buttons disappear).
@@ -72,6 +82,84 @@ export default function AdminAssistant() {
   const keyboard = useAnimatedKeyboard();
   const keyboardLift = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, keyboard.height.value - insets.bottom) }));
 
+  const applyDetail = useCallback(
+    (detail: AssistantConversationDetail) => {
+      const next: Turn[] = [];
+      for (const m of detail.messages) {
+        if (m.role === 'user') next.push({ id: nextId.current++, role: 'you', text: m.content });
+        else {
+          next.push({
+            id: nextId.current++,
+            role: 'assistant',
+            answer: {
+              intent: (m.intent as AdminAssistantResponse['intent']) ?? 'ANSWER',
+              language: activePrefLang,
+              reply: m.content,
+              speech: '',
+              suggestions: [],
+              conversationId: detail.id,
+            },
+          });
+        }
+      }
+      setConversationId(detail.id);
+      setTurns(next);
+      setDecided({});
+      setCrDecided({});
+      const ents = detail.activeEntities ?? {};
+      setActiveContextLabel(
+        (ents.carLabel as string | undefined) ?? (ents.bookingReference as string | undefined) ?? (ents.branch as string | undefined) ?? null,
+      );
+      if (userId) void AsyncStorage.setItem(convStorageKey(userId), detail.id);
+      setTimeout(() => scroll.current?.scrollToEnd({ animated: false }), 120);
+    },
+    [activePrefLang, userId],
+  );
+
+  // Restore this admin's last active conversation on mount / restart / user switch (falls back to latest server thread).
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    setTurns([]);
+    setConversationId(undefined);
+    setActiveContextLabel(null);
+    void (async () => {
+      const saved = await AsyncStorage.getItem(convStorageKey(userId)).catch(() => null);
+      if (saved) {
+        try {
+          const detail = await fetchAssistantConversation(saved);
+          if (alive) applyDetail(detail);
+          return;
+        } catch {
+          await AsyncStorage.removeItem(convStorageKey(userId)).catch(() => undefined);
+        }
+      }
+      try {
+        const res = await fetchAssistantConversationList();
+        const latest = res.items?.[0];
+        if (latest && alive) {
+          const detail = await fetchAssistantConversation(latest.id);
+          if (alive) applyDetail(detail);
+        }
+      } catch {
+        /* offline or no prior conversations yet */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [userId, applyDetail]);
+
+  const startNewChat = () => {
+    setTurns([]);
+    setDecided({});
+    setCrDecided({});
+    setConversationId(undefined);
+    setActiveContextLabel(null);
+    setHistoryOpen(false);
+    if (userId) void AsyncStorage.removeItem(convStorageKey(userId));
+  };
+
   useEffect(
     () => () => {
       stopRef.current?.();
@@ -97,7 +185,10 @@ export default function AdminAssistant() {
       }
       const idempotencyKey = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const answer = await ask.mutateAsync({ message: m, unitId, conversationId, history, idempotencyKey, channel: orb === 'listening' ? 'voice' : 'android' });
-      if (answer.conversationId) setConversationId(answer.conversationId);
+      if (answer.conversationId) {
+        setConversationId(answer.conversationId);
+        if (userId) void AsyncStorage.setItem(convStorageKey(userId), answer.conversationId);
+      }
       if (qid !== latestAdminQuestion) return; // stopped: drop the late answer
       if (answer.intent === 'EXECUTED' || answer.intent === 'CANCELLED' || answer.intent === 'PROPOSAL') {
         // A spoken "haan"/"nahi" (or a new request) settles any proposal still showing buttons.
@@ -207,6 +298,12 @@ export default function AdminAssistant() {
           Paradise AI
         </Text>
         <IconButton
+          icon="time-outline"
+          label="Chat history"
+          tone={c.scheme === 'dark' ? 'clear' : 'default'}
+          onPress={() => setHistoryOpen(true)}
+        />
+        <IconButton
           icon="analytics-outline"
           label="Learning Center"
           tone={c.scheme === 'dark' ? 'clear' : 'default'}
@@ -216,10 +313,7 @@ export default function AdminAssistant() {
           icon="add-outline"
           label="New chat"
           tone={c.scheme === 'dark' ? 'clear' : 'default'}
-          onPress={() => {
-            setTurns([]);
-            setConversationId(undefined);
-          }}
+          onPress={startNewChat}
         />
         <IconButton
           icon={voiceOut ? 'volume-high-outline' : 'volume-mute-outline'}
@@ -270,6 +364,16 @@ export default function AdminAssistant() {
               {car.registrationNumber ? ` · ${car.registrationNumber}` : ''}
             </Text>
             <Pressable accessibilityRole="button" accessibilityLabel="Stop asking about this car" hitSlop={10} onPress={() => setUnitId(undefined)}>
+              <Ionicons name="close-circle" size={18} color={c.textTertiary} />
+            </Pressable>
+          </View>
+        ) : activeContextLabel ? (
+          <View style={[styles.context, { backgroundColor: c.surfaceRaised, borderColor: c.border }]}>
+            <Ionicons name="bookmark-outline" size={15} color={c.accentText} />
+            <Text variant="small" weight="semibold" style={{ flex: 1 }} numberOfLines={1}>
+              Active context: {activeContextLabel}
+            </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear context chip" hitSlop={10} onPress={() => setActiveContextLabel(null)}>
               <Ionicons name="close-circle" size={18} color={c.textTertiary} />
             </Pressable>
           </View>
@@ -473,6 +577,80 @@ export default function AdminAssistant() {
           />
         </View>
       </View>
+      <Modal visible={historyOpen} animationType="slide" transparent onRequestClose={() => setHistoryOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { backgroundColor: c.surface, borderColor: c.border, paddingBottom: insets.bottom + space.md }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+              <Text variant="heading" style={{ flex: 1 }}>
+                Chat History
+              </Text>
+              <Button label="New chat" variant="secondary" size="sm" onPress={startNewChat} />
+              <IconButton icon="close" label="Close history" onPress={() => setHistoryOpen(false)} />
+            </View>
+            <View style={[styles.searchBox, { borderColor: c.border, backgroundColor: c.surfaceRaised }]}>
+              <Ionicons name="search" size={16} color={c.textTertiary} />
+              <TextInput
+                value={historyQuery}
+                onChangeText={setHistoryQuery}
+                placeholder="Search past chats…"
+                placeholderTextColor={c.textTertiary}
+                maxLength={120}
+                style={{ flex: 1, color: c.text, paddingVertical: 6 }}
+              />
+            </View>
+            <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: space.xs }}>
+              {historyList.isLoading ? (
+                <Text variant="small" tone="secondary">
+                  Loading conversations…
+                </Text>
+              ) : !(historyList.data?.items?.length) ? (
+                <Text variant="small" tone="secondary">
+                  No matching conversations found.
+                </Text>
+              ) : (
+                historyList.data.items.map((item) => {
+                  const carTag = typeof item.activeEntities?.carLabel === 'string' ? item.activeEntities.carLabel : null;
+                  const active = item.id === conversationId;
+                  return (
+                    <View key={item.id} style={[styles.histRow, { backgroundColor: c.surfaceRaised, borderColor: active ? c.accent : c.border }]}>
+                      <Pressable
+                        accessibilityRole="button"
+                        style={{ flex: 1, gap: 2 }}
+                        onPress={() => {
+                          void fetchAssistantConversation(item.id)
+                            .then((detail) => {
+                              applyDetail(detail);
+                              setHistoryOpen(false);
+                            })
+                            .catch((err) => setTurns((t) => [...t, { id: nextId.current++, role: 'error', text: errorMessage(err) }]));
+                        }}
+                      >
+                        <Text variant="small" weight="semibold" numberOfLines={1}>
+                          {item.title || 'Untitled conversation'}
+                        </Text>
+                        <Text variant="caption" tone="tertiary" numberOfLines={1}>
+                          {new Date(item.updatedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                          {item.messageCount ? ` · ${item.messageCount} msgs` : ''}
+                          {carTag ? ` · ${carTag}` : ''}
+                        </Text>
+                      </Pressable>
+                      <IconButton
+                        icon="trash-outline"
+                        label="Delete conversation"
+                        onPress={() => {
+                          void delConv.mutateAsync(item.id).then(() => {
+                            if (item.id === conversationId) startNewChat();
+                          });
+                        }}
+                      />
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </Animated.View>
   );
 }
@@ -498,4 +676,8 @@ const styles = StyleSheet.create({
   suggestion: { borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: space.md, paddingVertical: space.sm },
   bar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth },
   lang: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
+  modalSheet: { borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, borderTopWidth: 1, padding: space.lg, gap: space.md, maxHeight: '78%' },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: space.xs, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.sm },
+  histRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, borderWidth: 1, borderRadius: radius.md, padding: space.sm },
 });

@@ -422,8 +422,8 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
     });
   }
 
-  // 1a-2. Undo shortcut ("Jo change kiya tha usko undo kro")
-  if (/\b(undo|revert|previous\s+version\s+restore|rollback)\b/i.test(tLow) && !pending && !/booking|Booking/.test(input.message)) {
+  // 1a-2. Undo shortcut ("Jo change kiya tha usko undo kro", "Pichle wale ko restore karo")
+  if (/\b(undo|revert|restore|rollback)\b/i.test(tLow) && !pending && !/booking|Booking|password|backup/i.test(input.message)) {
     if (!hasPermission(auth, 'vehicles:manage')) {
       return finish({
         intent: 'WRITE_REFUSED',
@@ -813,6 +813,48 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
       });
     }
     if (picked.state === 'MAINTENANCE') {
+      const wantsRelease = /\b(available|release|nikalo|hatao|wapas|vapas|उपलब्ध)\b/i.test(tLow);
+      if (wantsRelease) {
+        if (!hasPermission(auth, 'vehicles:manage')) {
+          return finish(
+            {
+              intent: 'WRITE_REFUSED',
+              requestCategory: 'FLEET_OPERATION',
+              language: lang,
+              riskLevel: 'HIGH',
+              reply: `${carName(picked)} abhi maintenance mein hai. Maintenance release karne ke liye vehicles:manage permission chahiye.`,
+              speech: 'Permission chahiye.',
+              suggestions: SUGGESTIONS[lang],
+            },
+            { unitId: picked.unitId, vehicleId: picked.vehicleId, carLabel: picked.name, lastTopic: 'fleet' },
+          );
+        }
+        const blocks = await query<{ id: string }>(
+          db,
+          `SELECT id FROM allocations WHERE unit_id = $1 AND kind = 'MAINTENANCE' AND status <> 'RELEASED' AND upper(period) > now()`,
+          [picked.unitId],
+        );
+        if (blocks.length) {
+          const action: PlannedAction = { kind: 'END_MAINTENANCE', unitId: picked.unitId, car: carName(picked), allocationIds: blocks.map((b) => b.id) };
+          const proposal = await saveProposal(db, auth, input.message, [action]);
+          await saveSessionContext(db, auth.userId, { lastUnitIds: [picked.unitId], lastVehicleIds: [picked.vehicleId], lastCarLabel: picked.name, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+          return finish(
+            {
+              intent: 'PROPOSAL',
+              requestCategory: 'FLEET_OPERATION',
+              language: lang,
+              riskLevel: 'HIGH',
+              affectedCount: 1,
+              proposal,
+              reply: `${carName(picked)} abhi maintenance mein hai. Maintenance block release karke ise available karne ke liye confirm kar dein — Confirm dabaiye ya "haan" boliye.`,
+              speech: `${picked.name} ka maintenance release karke available kar doon?`,
+              rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: `${a.before} → ${a.after}` })),
+              suggestions: [],
+            },
+            { unitId: picked.unitId, vehicleId: picked.vehicleId, carLabel: picked.name, lastTopic: 'fleet' },
+          );
+        }
+      }
       return finish(
         {
           intent: 'ANSWER',
@@ -985,13 +1027,78 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
     });
   }
 
-  // 1c. Contextual "Isko 45000 kar do" / "Iski reading 45000" when a vehicle is active in conversation
-  if (ctxUnitId && /\b(isko|iske|iski|iska|same\s+car|this\s+car)\b/i.test(tLow)) {
+  // 1c. Contextual "Isko 45000 kar do" / "Ab 2500 kar do" / "Uski price badhao" / "Isko update karo"
+  if (ctxUnitId && /\b(isko|iske|iski|iska|same\s+car|this\s+car|wahi\s+car|ab\s+₹?\s*\d+|usko|uska|uski)\b/i.test(tLow)) {
     const numMatch = /\b(\d{3,7})\b/.exec(normalizedMsg.replace(/,/g, ''));
-    if (numMatch && !/rent|price|deposit|kiraya|weekend|service|insurance|puc/i.test(tLow) && (conv.activeEntities.lastTopic === 'odometer' || /meter|reading|km|odo/i.test(tLow))) {
+    const unit = await unitDetail(db, ctxUnitId, hasPermission(auth, 'reports:view'));
+    if (unit && numMatch && !/rent|price|deposit|kiraya|weekend|service|insurance|puc|meter|reading|km|odo/i.test(tLow) && /^\s*(?:ab|isko|usko|same|is|use)?\s*₹?\s*[\d,]+\s*(?:kar\s*do|krdo|karo|set\s*karo|rupaye|rs)?\s*[.!।]*\s*$/i.test(normalizedMsg.trim())) {
+      if (!hasPermission(auth, 'vehicles:manage')) {
+        return finish({
+          intent: 'WRITE_REFUSED',
+          requestCategory: 'DATABASE_UPDATE',
+          language: lang,
+          riskLevel: 'HIGH',
+          reply: 'Is car ko update karne ke liye vehicles:manage permission chahiye.',
+          speech: 'Permission chahiye.',
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      const val = Number(numMatch[1]);
+      if (conv.activeEntities.lastTopic === 'odometer') {
+        const action: PlannedAction = {
+          kind: 'UPDATE_VEHICLE_FIELDS',
+          unitId: unit.unitId,
+          vehicleId: unit.vehicleId,
+          car: carName(unit),
+          expectedVersion: unit.version,
+          expectedVehicleVersion: unit.vehicleVersion,
+          updates: { odometerKm: val },
+          originalCommand: input.message,
+          preview: [{ label: 'Current odometer', before: km(unit.odometerKm), after: km(val) }],
+        };
+        const proposal = await saveProposal(db, auth, input.message, [action]);
+        await saveSessionContext(db, auth.userId, { lastUnitIds: [unit.unitId], lastVehicleIds: [unit.vehicleId], lastCarLabel: unit.name, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+        return finish(
+          {
+            intent: 'PROPOSAL',
+            requestCategory: 'DATABASE_UPDATE',
+            language: lang,
+            riskLevel: 'HIGH',
+            affectedCount: 1,
+            proposal,
+            reply: `${unit.name} ki reading ${km(unit.odometerKm)} se ${km(val)} karne ke liye confirmation chahiye. Confirm dabaiye ya "haan" boliye.`,
+            speech: `${unit.name} ki reading ${val} km kar doon?`,
+            rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: `${a.before} → ${a.after}` })),
+            suggestions: [],
+          },
+          { unitId: unit.unitId, vehicleId: unit.vehicleId, carLabel: unit.name, lastTopic: 'odometer' },
+        );
+      }
+      const toPaise = Math.round(val * 100);
+      if (toPaise >= 10_000 && toPaise <= 10_000_000) {
+        const action: PlannedAction = { kind: 'SET_PRICE', vehicleId: unit.vehicleId, car: unit.name, fromPaise: unit.basePricePaise, toPaise };
+        const proposal = await saveProposal(db, auth, input.message, [action]);
+        await saveSessionContext(db, auth.userId, { lastUnitIds: [unit.unitId], lastVehicleIds: [unit.vehicleId], lastCarLabel: unit.name, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+        return finish(
+          {
+            intent: 'PROPOSAL',
+            requestCategory: 'DATABASE_UPDATE',
+            language: lang,
+            riskLevel: 'CRITICAL',
+            affectedCount: 1,
+            proposal,
+            reply: `${unit.name} ka daily rent ${rs(unit.basePricePaise)} se ${rs(toPaise)} karne ke liye confirm kar dein. Confirm dabaiye ya "haan" boliye.`,
+            speech: `${unit.name} ka rent ${rs(toPaise)} kar doon?`,
+            rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: `${a.before} → ${a.after}` })),
+            suggestions: [],
+          },
+          { unitId: unit.unitId, vehicleId: unit.vehicleId, carLabel: unit.name, lastTopic: 'pricing' },
+        );
+      }
+    }
+    if (unit && numMatch && !/rent|price|deposit|kiraya|weekend|service|insurance|puc/i.test(tLow) && (conv.activeEntities.lastTopic === 'odometer' || /meter|reading|km|odo/i.test(tLow))) {
       const targetKm = Number(numMatch[1]);
-      const unit = await unitDetail(db, ctxUnitId, hasPermission(auth, 'reports:view'));
-      if (unit && hasPermission(auth, 'vehicles:manage')) {
+      if (hasPermission(auth, 'vehicles:manage')) {
         const action: PlannedAction = {
           kind: 'UPDATE_VEHICLE_FIELDS',
           unitId: unit.unitId,
@@ -1020,6 +1127,23 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
           { unitId: unit.unitId, vehicleId: unit.vehicleId, carLabel: unit.name, lastTopic: 'odometer' },
         );
       }
+    }
+    // Missing value follow-ups: "Isko update karo" / "Uski price badhao"
+    if (unit && !numMatch && !/available|service\s*status|insurance|puc|detail|info|profit|revenue/i.test(tLow) && /\b(update|badhao|badha|kam|ghatao|change|edit|price|rent|rate|kiraya)\b/i.test(tLow)) {
+      const asksPrice = /price|rent|rate|kiraya/i.test(tLow);
+      return finish(
+        {
+          intent: 'CLARIFY',
+          requestCategory: 'DATABASE_UPDATE',
+          language: lang,
+          reply: asksPrice
+            ? `${unit.name} (abhi ${rs(unit.basePricePaise)}/day) ka price kitna badhana ya set karna hai? Jaise "2500 kar do" ya "10% badhao".`
+            : `${unit.name} mein kya update karna hai? Jaise odometer reading, daily rent, deposit, colour ya insurance date.`,
+          speech: asksPrice ? `${unit.name} ka price kitna set karna hai?` : `${unit.name} mein kya update karna hai?`,
+          suggestions: SUGGESTIONS[lang],
+        },
+        { unitId: unit.unitId, vehicleId: unit.vehicleId, carLabel: unit.name, lastTopic: asksPrice ? 'pricing' : conv.activeEntities.lastTopic },
+      );
     }
   }
 
@@ -1284,7 +1408,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
           partialResults.push({ label: 'Available cars', status: 'ANSWERED', detail: `${fleetAvail.length} cars available right now.` });
           rows.push(...fleetAvail.slice(0, 8).map((u) => ({ title: u.name, subtitle: `${u.registrationNumber ?? 'No reg'} · Available`, value: km(u.odometerKm), unitId: u.unitId })));
         }
-        return {
+        return finish({
           intent: 'PROPOSAL',
           language: lang,
           riskLevel: affected.length > 3 ? 'HIGH' : 'CRITICAL',
@@ -1299,7 +1423,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
           speech: `${affected.length} ${matchedCategory} models pricing ready. Confirm?`,
           rows,
           suggestions: [],
-        };
+        }, { lastTopic: 'pricing' });
       }
     } else if (numVal !== null && numVal >= 100 && numVal <= 100_000) {
       const s = await searchVehicles(db, input.message, auth, { contextUnitId: ctxUnitId });
@@ -1322,7 +1446,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
         };
         const proposal = await saveProposal(db, auth, input.message, [action]);
         await saveSessionContext(db, auth.userId, { lastUnitIds: [m.unitId], lastVehicleIds: [m.vehicleId], lastCarLabel: m.name, lastPeriod: tempRange, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
-        return {
+        return finish({
           intent: 'PROPOSAL',
           language: lang,
           riskLevel: 'CRITICAL',
@@ -1336,8 +1460,124 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
           speech: `${m.name} temporary price ready. Confirm?`,
           rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: a.after })),
           suggestions: [],
-        };
+        }, { unitId: m.unitId, vehicleId: m.vehicleId, carLabel: m.name, lastTopic: 'pricing' });
       }
+    }
+  }
+
+  // 4b. Bulk permanent price adjustments ("Sabhi SUVs ka rate 10% badhao", "Sabhi cars ka rate 500 rupaye badhao")
+  if (
+    /\b(sabhi|all|saari|sari|every|सभी)\b/i.test(tLow) &&
+    /\b(cars?|gaadi|gaadiyan|vehicles?|suvs?|sedans?|hatchbacks?|luxury)\b/i.test(tLow) &&
+    /\b(price|rent|rate|kiraya|daam|किराया|दाम)\b/i.test(tLow) &&
+    !isTempPricingMsg &&
+    !/(coupon|promo|discount|voucher|कूपन)/i.test(tLow)
+  ) {
+    const bulkPct = /(\d{1,2}(?:\.\d+)?)\s*(?:%|percent|pratishat)/i.exec(tLow);
+    const bulkRs = /(?:₹|rs\.?\s*)?(\d{2,5})\s*(?:rupaye|rupees?|rs)?/i.exec(tLow.replace(/,/g, ''));
+    const inc = /badha|increase|raise|hike|upar|zyada|jyada|बढ़ा/i.test(tLow);
+    const dec = /kam|ghata|reduce|decrease|lower|cut|कम/i.test(tLow);
+    if ((bulkPct || bulkRs) && (inc || dec)) {
+      if (!hasPermission(auth, 'vehicles:manage') || !hasPermission(auth, 'pricing:manage')) {
+        return finish({
+          intent: 'WRITE_REFUSED',
+          requestCategory: 'DATABASE_UPDATE',
+          language: lang,
+          riskLevel: 'HIGH',
+          reply: 'Bulk price changes ke liye vehicles:manage aur pricing:manage permission chahiye.',
+          speech: 'Bulk price change ke liye permission chahiye.',
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      const catMatch = /\b(suv|suvs|sedan|sedans|hatchback|hatchbacks|luxury)\b/i.exec(tLow);
+      const catMap: Record<string, string> = { suv: 'SUV', suvs: 'SUV', sedan: 'Sedan', sedans: 'Sedan', hatchback: 'Hatchback', hatchbacks: 'Hatchback', luxury: 'Luxury' };
+      const targetCat = catMatch ? catMap[catMatch[1]!.toLowerCase()] ?? null : null;
+      const allModels = await query<{ id: string; name: string; category: string; base_price_paise: number; min_price_paise: number | null; max_price_paise: number | null }>(
+        db,
+        `SELECT id, name, category, base_price_paise, min_price_paise, max_price_paise FROM vehicles WHERE is_active AND ($1::text IS NULL OR category = $1) ORDER BY sort_order, name`,
+        [targetCat],
+      );
+      const actions: PlannedAction[] = [];
+      for (const m of allModels.slice(0, 20)) {
+        const nextPaise = bulkPct
+          ? Math.round((m.base_price_paise * (dec && !inc ? 100 - Number(bulkPct[1]) : 100 + Number(bulkPct[1]))) / 100 / 100) * 100
+          : dec && !inc
+            ? m.base_price_paise - Number(bulkRs![1]) * 100
+            : m.base_price_paise + Number(bulkRs![1]) * 100;
+        if (nextPaise < 10_000 || nextPaise > 10_000_000 || nextPaise === m.base_price_paise) continue;
+        if ((m.min_price_paise && nextPaise < m.min_price_paise) || (m.max_price_paise && nextPaise > m.max_price_paise)) continue;
+        actions.push({ kind: 'SET_PRICE', vehicleId: m.id, car: m.name, fromPaise: m.base_price_paise, toPaise: nextPaise });
+      }
+      if (!actions.length) {
+        return finish({
+          intent: 'CLARIFY',
+          requestCategory: 'DATABASE_UPDATE',
+          language: lang,
+          reply: `${targetCat ? `Koi ${targetCat}` : 'Koi car'} is price range ke andar update nahi ho sakti.`,
+          speech: 'Koi car update nahi ho sakti.',
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      const proposal = await saveProposal(db, auth, input.message, actions);
+      await saveSessionContext(db, auth.userId, { lastCategory: targetCat ?? undefined, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+      const label = targetCat ? `${targetCat}s` : 'cars';
+      return finish(
+        {
+          intent: 'PROPOSAL',
+          requestCategory: 'DATABASE_UPDATE',
+          language: lang,
+          riskLevel: 'HIGH',
+          affectedCount: actions.length,
+          proposal,
+          reply: `Bulk preview ready: ${actions.length} ${label} ka daily rate update hoga (${bulkPct ? `${dec && !inc ? '-' : '+'}${bulkPct[1]}%` : `${dec && !inc ? '-' : '+'}${rs(Number(bulkRs![1]) * 100)}`}). Confirmed bookings change nahi hongi. Confirm dabaiye ya "haan" boliye.`,
+          speech: `${actions.length} ${label} ka rate change ready hai. Confirm karein?`,
+          rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: `${a.before} → ${a.after}` })),
+          suggestions: [],
+        },
+        { lastTopic: 'pricing' },
+      );
+    }
+  }
+
+  // 4c. Single-day / tomorrow unavailability ("Scorpio ko kal ke liye unavailable karo")
+  if (/\bunavailable\b|booking\s+band|available\s+mat/i.test(tLow) && !/list|dikhao|batao/i.test(tLow)) {
+    if (!hasPermission(auth, 'vehicles:manage')) {
+      return finish({ intent: 'WRITE_REFUSED', requestCategory: 'FLEET_OPERATION', language: lang, riskLevel: 'HIGH', reply: 'Car ko unavailable karne ke liye vehicles:manage permission chahiye.', speech: 'Permission chahiye.', suggestions: SUGGESTIONS[lang] });
+    }
+    const s = await searchVehicles(db, input.message, auth, { includeRetired: false, contextUnitId: ctxUnitId });
+    if (s.matches.length > 1) {
+      return finish({
+        intent: 'CLARIFY',
+        requestCategory: 'FLEET_OPERATION',
+        language: lang,
+        reply: `Multiple cars match hui (${s.matches.map((m) => m.unit.name).join(', ')}). Kaunsi car ko unavailable karna hai? Registration number ya poora naam batayein.`,
+        speech: 'Kaunsi car unavailable karni hai?',
+        rows: s.matches.slice(0, 6).map((m) => ({ title: carName(m.unit), subtitle: m.unit.state, value: m.unit.homeCity ?? '—', unitId: m.unit.unitId })),
+        suggestions: SUGGESTIONS[lang],
+      });
+    }
+    if (s.matches.length === 1) {
+      const u = s.matches[0]!.unit;
+      const untilDay = /kal|tomorrow/i.test(tLow) ? addDaysIst(istDate(new Date()), 1) : istDate(new Date());
+      const proposal = await saveProposal(db, auth, input.message, [
+        { kind: 'START_MAINTENANCE', unitId: u.unitId, car: carName(u), untilDay, note: `Unavailable block via assistant: ${input.message.slice(0, 120)}` },
+      ]);
+      await saveSessionContext(db, auth.userId, { lastUnitIds: [u.unitId], lastVehicleIds: [u.vehicleId], lastCarLabel: u.name, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+      return finish(
+        {
+          intent: 'PROPOSAL',
+          requestCategory: 'FLEET_OPERATION',
+          language: lang,
+          riskLevel: 'HIGH',
+          affectedCount: 1,
+          proposal,
+          reply: `${carName(u)} ko ${untilDay} tak unavailable (blocked) karne ke liye confirm kar dein. Existing bookings ke saath conflict hoga to backend block kar dega.`,
+          speech: `${u.name} ko ${untilDay} tak unavailable kar doon?`,
+          rows: proposal.actions.map((a) => ({ title: a.car, subtitle: a.label, value: a.after })),
+          suggestions: [],
+        },
+        { unitId: u.unitId, vehicleId: u.vehicleId, carLabel: u.name, lastTopic: 'fleet' },
+      );
     }
   }
 
@@ -1460,7 +1700,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
     const fleetAll = await listFleet(db, hasPermission(auth, 'reports:view'));
     const avail = fleetAll.filter((u) => u.state === 'AVAILABLE' && (!cityInQuery || u.homeCity === cityInQuery));
     const due = fleetAll.filter((u) => u.status === 'ACTIVE' && u.serviceAlert !== 'OK');
-    return {
+    return finish({
       intent: 'ANSWER',
       language: lang,
       riskLevel: 'READ',
@@ -1479,7 +1719,116 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
         ...due.map((u) => ({ title: `Service due · ${u.name}`, subtitle: `${u.registrationNumber ?? '—'} · ${u.serviceAlert}`, value: km(u.odometerKm), unitId: u.unitId })),
       ],
       suggestions: SUGGESTIONS[lang],
-    };
+    }, cityInQuery ? { branch: cityInQuery, lastTopic: 'fleet' } : { lastTopic: 'fleet' });
+  }
+
+  // 7c. Pending bookings list ("Aaj ki pending bookings ki list do")
+  if (/\bpending\b/i.test(tLow) && /\b(booking|bookings|request|requests)\b/i.test(tLow)) {
+    const rows = await query<{ id: string; reference: string; name: string; customer_name: string; status: string; total_paise: number; unit_id: string }>(
+      db,
+      `SELECT b.id, b.reference, v.name, b.customer_name, b.status, b.total_paise, b.unit_id
+         FROM bookings b JOIN vehicles v ON v.id = b.vehicle_id
+        WHERE b.status IN ('IN_REVIEW', 'APPROVED')
+        ORDER BY b.created_at DESC LIMIT 20`,
+    );
+    return finish({
+      intent: 'ANSWER',
+      requestCategory: 'INFORMATION_REQUEST',
+      language: lang,
+      riskLevel: 'READ',
+      reply: rows.length
+        ? `${rows.length} pending ${rows.length === 1 ? 'booking' : 'bookings'} mili (IN_REVIEW / APPROVED).`
+        : 'Abhi koi pending booking nahi hai.',
+      speech: `${rows.length} pending bookings mili.`,
+      rows: rows.map((b) => ({ title: `${b.reference} · ${b.name}`, subtitle: `${b.customer_name} · ${b.status}`, value: rs(b.total_paise), bookingId: b.id, unitId: b.unit_id })),
+      suggestions: SUGGESTIONS[lang],
+    }, { lastTopic: 'booking' });
+  }
+
+  // 7d. Tomorrow's bookings list ("Kal ki saari bookings dikhao")
+  if (/\b(kal|tomorrow)\b/i.test(tLow) && /\bbookings\b/i.test(tLow)) {
+    const tomorrow = addDaysIst(istDate(new Date()), 1);
+    const rows = await query<{ id: string; reference: string; name: string; customer_name: string; status: string; total_paise: number; unit_id: string }>(
+      db,
+      `SELECT b.id, b.reference, v.name, b.customer_name, b.status, b.total_paise, b.unit_id
+         FROM bookings b JOIN vehicles v ON v.id = b.vehicle_id
+        WHERE (b.pickup_at AT TIME ZONE 'Asia/Kolkata')::date = $1::date
+        ORDER BY b.pickup_at ASC LIMIT 20`,
+      [tomorrow],
+    );
+    return finish({
+      intent: 'ANSWER',
+      requestCategory: 'INFORMATION_REQUEST',
+      language: lang,
+      riskLevel: 'READ',
+      reply: rows.length ? `Kal (${tomorrow}) ke liye ${rows.length} bookings hain.` : `Kal (${tomorrow}) ke liye koi booking nahi hai.`,
+      speech: `Kal ${rows.length} bookings hain.`,
+      rows: rows.map((b) => ({ title: `${b.reference} · ${b.name}`, subtitle: `${b.customer_name} · ${b.status}`, value: rs(b.total_paise), bookingId: b.id, unitId: b.unit_id })),
+      suggestions: SUGGESTIONS[lang],
+    }, { lastTopic: 'booking' });
+  }
+
+  // 7e. Branch-filtered available cars ("Durg branch ki saari available cars dikhao")
+  if (cityInQuery && /available|khali|खाली/i.test(tLow)) {
+    const fleetAll = await listFleet(db, hasPermission(auth, 'reports:view'));
+    const free = fleetAll.filter((u) => u.state === 'AVAILABLE' && u.homeCity === cityInQuery);
+    return finish({
+      intent: 'AVAILABLE_CARS',
+      requestCategory: 'INFORMATION_REQUEST',
+      language: lang,
+      riskLevel: 'READ',
+      reply: free.length ? `${cityInQuery} branch mein abhi ${free.length} cars available hain.` : `${cityInQuery} branch mein abhi koi available car nahi hai.`,
+      speech: `${cityInQuery} mein ${free.length} cars available hain.`,
+      rows: free.map((u) => ({ title: carName(u), subtitle: `${u.homeCity ?? cityInQuery} · Available`, value: km(u.odometerKm), unitId: u.unitId })),
+      suggestions: SUGGESTIONS[lang],
+    }, { branch: cityInQuery, lastTopic: 'fleet' });
+  }
+
+  // 7f. Single-car total profit ("Creta ka total profit calculate karo")
+  if (/\b(profit|munafa|मुनाफा)\b/i.test(tLow) && !/sabse|most|least|highest|lowest/i.test(tLow) && hasPermission(auth, 'reports:view')) {
+    const s = await searchVehicles(db, input.message, auth, { includeRetired: true, contextUnitId: ctxUnitId });
+    if (s.matches.length === 1) {
+      const u = s.matches[0]!.unit;
+      const firstDaySingle = (await query<{ d: string }>(db, `SELECT to_char(LEAST(COALESCE((SELECT min(pickup_at AT TIME ZONE 'Asia/Kolkata')::date FROM bookings), now()::date), now()::date), 'YYYY-MM-DD') AS d`))[0]!.d;
+      const rep = await analytics(db, { from: firstDaySingle, to: istDate(new Date()), unitId: u.unitId });
+      const t = rep.totals;
+      return finish(
+        {
+          intent: 'ANSWER',
+          requestCategory: 'INFORMATION_REQUEST',
+          language: lang,
+          riskLevel: 'READ',
+          reply: `${carName(u)} ka total profit: ${rs(t.netEarningsPaise)} (revenue ${rs(t.rentalRevenuePaise)}, expenses ${rs(t.totalExpensesPaise)}, ${bk(t.bookings)}).`,
+          speech: `${u.name} ka net profit ${rs(t.netEarningsPaise)} hai.`,
+          rows: [
+            { title: `${u.name} — Revenue`, value: rs(t.rentalRevenuePaise), unitId: u.unitId },
+            { title: `${u.name} — Expenses`, value: rs(t.totalExpensesPaise), unitId: u.unitId },
+            { title: `${u.name} — Net profit`, value: rs(t.netEarningsPaise), unitId: u.unitId },
+          ],
+          suggestions: SUGGESTIONS[lang],
+        },
+        { unitId: u.unitId, vehicleId: u.vehicleId, carLabel: u.name, lastTopic: 'revenue' },
+      );
+    }
+  }
+
+  // 7g. Service record add prompt when odometer/cost is missing ("Creta ka service record add karo")
+  if (/service\s+record\s+add/i.test(tLow) && !/\d{3,}/.test(tLow)) {
+    const s = await searchVehicles(db, input.message, auth, { includeRetired: true, contextUnitId: ctxUnitId });
+    const u = s.matches.length === 1 ? s.matches[0]!.unit : null;
+    return finish(
+      {
+        intent: 'CLARIFY',
+        requestCategory: 'FLEET_OPERATION',
+        language: lang,
+        reply: u
+          ? `${u.name} ka service record add karne ke liye odometer reading aur cost batayein (jaise "${u.name.split(' ')[0]} ki service ${u.odometerKm + 500} km par hui 3500 rupaye").`
+          : 'Kis car ka service record add karna hai? Car naam, odometer reading aur cost batayein.',
+        speech: u ? `${u.name} ki service reading aur cost batayein.` : 'Car naam, reading aur cost batayein.',
+        suggestions: SUGGESTIONS[lang],
+      },
+      u ? { unitId: u.unitId, vehicleId: u.vehicleId, carLabel: u.name, lastTopic: 'service' } : undefined,
+    );
   }
 
   // 3. Everything else: read-only answers from the database (including universal fleet intelligence).
@@ -1487,14 +1836,18 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
   const tNorm = input.message.toLowerCase();
   const canSeeMoney = hasPermission(auth, 'reports:view');
   const intel = await fleetIntelligence(db, auth);
-  const replySimple = (replyText: string, rows?: AdminAssistantResponse['rows']): AdminAssistantResponse => ({
-    intent: 'ANSWER',
-    language: lang,
-    reply: capitalise(replyText),
-    speech: capitalise(replyText.split(/(?<=[.।])\s/)[0]!),
-    rows,
-    suggestions: SUGGESTIONS[lang],
-  });
+  const replySimple = (replyText: string, rows?: AdminAssistantResponse['rows'], entityPatch?: Partial<typeof conv.activeEntities>): Promise<AdminAssistantResponse> =>
+    finish(
+      {
+        intent: 'ANSWER',
+        language: lang,
+        reply: capitalise(replyText),
+        speech: capitalise(replyText.split(/(?<=[.।])\s/)[0]!),
+        rows,
+        suggestions: SUGGESTIONS[lang],
+      },
+      entityPatch,
+    );
 
   // Universal fleet-wide intelligence queries (works even without ANTHROPIC_API_KEY)
   if (/insurance|bima|beema|बीमा|इंश्योरेंस/.test(tNorm) && /expir|khatam|due|alert|खत्म|बाकी/.test(tNorm)) {
@@ -1591,7 +1944,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
         u.vin ? `VIN: ${u.vin}` : null,
         u.chassisNumber ? `Chassis: ${u.chassisNumber}` : null,
       ].filter(Boolean);
-      return replySimple(lines.join('. '), [{ title: u.name, subtitle: u.registrationNumber ?? 'No registration', value: km(u.odometerKm), unitId: u.unitId }]);
+      return replySimple(lines.join('. '), [{ title: u.name, subtitle: u.registrationNumber ?? 'No registration', value: km(u.odometerKm), unitId: u.unitId }], { unitId: u.unitId, vehicleId: u.vehicleId, carLabel: u.name, lastTopic: 'fleet' });
     }
     if (s.matches.length > 1) {
       return replySimple(
@@ -1605,15 +1958,19 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
     }
   }
 
-  const cmd = parseCommand(input.message, fleet, input.unitId);
-  const reply = (r: Omit<AdminAssistantResponse, 'intent' | 'language' | 'suggestions' | 'speech'> & { speech?: string }): AdminAssistantResponse => ({
-    intent: cmd.intent,
-    language: lang,
-    suggestions: SUGGESTIONS[lang],
-    ...r,
-    reply: capitalise(r.reply),
-    speech: capitalise(r.speech ?? r.reply.split(/(?<=[.।])\s/)[0]!),
-  });
+  const cmd = parseCommand(input.message, fleet, ctxUnitId);
+  const reply = (r: Omit<AdminAssistantResponse, 'intent' | 'language' | 'suggestions' | 'speech'> & { speech?: string }, entityPatch?: Partial<typeof conv.activeEntities>): Promise<AdminAssistantResponse> =>
+    finish(
+      {
+        intent: cmd.intent,
+        language: lang,
+        suggestions: SUGGESTIONS[lang],
+        ...r,
+        reply: capitalise(r.reply),
+        speech: capitalise(r.speech ?? r.reply.split(/(?<=[.।])\s/)[0]!),
+      },
+      entityPatch,
+    );
   const moneyDenied = () =>
     reply({ reply: L(lang, { en: 'Money figures need the reports permission. Ask an admin to give it to you.', hi: 'पैसों के आंकड़े देखने के लिए रिपोर्ट की अनुमति चाहिए। किसी एडमिन से अनुमति लें।', hinglish: 'Paison ke figures dekhne ke liye reports permission chahiye. Admin se permission le lijiye.' }) });
 
@@ -1638,14 +1995,19 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
       const r = range('this_month');
       const a = await analytics(db, { from: r.from, to: r.to });
       const t = a.totals;
+      const wantsByCar = /vehicle[- ]?wise|car[- ]?wise|har\s+car|per\s+car|per\s+vehicle/i.test(tNorm);
+      const rows = wantsByCar
+        ? [...a.byUnit].sort((x, y) => y.revenuePaise - x.revenuePaise).slice(0, 20).map((u) => ({ title: carName(u), subtitle: `${bk(u.bookings)} · Net ${rs(u.netPaise)}`, value: rs(u.revenuePaise), unitId: u.unitId }))
+        : undefined;
       return reply({
         period: { from: r.from, to: r.to, label: r.label },
+        rows,
         reply: L(lang, {
           en: `Revenue ${r.label}: ${rs(t.rentalRevenuePaise)} from ${t.bookings} ${t.bookings === 1 ? 'booking' : 'bookings'}. Expenses ${rs(t.totalExpensesPaise)}, so net earnings are ${rs(t.netEarningsPaise)}.${t.refundsPaise ? ` Refunds of ${rs(t.refundsPaise)} are already taken off.` : ''} Figures exclude GST and deposits.`,
           hi: `${r.label} की कमाई: ${rs(t.rentalRevenuePaise)} (${t.bookings} बुकिंग)। खर्च ${rs(t.totalExpensesPaise)}, यानी शुद्ध कमाई ${rs(t.netEarningsPaise)}।${t.refundsPaise ? ` ${rs(t.refundsPaise)} का रिफंड घटा दिया गया है।` : ''} GST और डिपॉज़िट शामिल नहीं हैं।`,
           hinglish: `${r.label} ka revenue: ${rs(t.rentalRevenuePaise)} (${bk(t.bookings)}). Kharcha ${rs(t.totalExpensesPaise)}, to net kamai ${rs(t.netEarningsPaise)}.${t.refundsPaise ? ` ${rs(t.refundsPaise)} refund pehle hi ghata diya hai.` : ''} GST aur deposit shamil nahi hain.`,
         }),
-      });
+      }, { lastTopic: 'revenue' });
     }
 
     case 'MOST_PROFITABLE':
@@ -1718,7 +2080,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
             hinglish: `${carName(detail)}: service aur repair ${rs(maint)} (${services.length} baar), baaki kharcha ${rs(other)}. Total ${rs(maint + other)}.${detail.maintenanceCostPerKmPaise !== null ? ` Per km maintenance: ${rs(detail.maintenanceCostPerKmPaise)}.` : ''}`,
           }),
           rows: services.slice(0, 5).map((s) => ({ title: `${s.servicedOn} · ${s.serviceType.toLowerCase()}`, subtitle: `${km(s.odometerKm)}${s.serviceCentre ? ` · ${s.serviceCentre}` : ''}`, value: rs(s.costPaise + s.additionalCostPaise), unitId: detail.unitId })),
-        });
+        }, { unitId: detail.unitId, vehicleId: detail.vehicleId, carLabel: detail.name, lastTopic: 'service' });
       }
       const money = canSeeMoney ? L(lang, { en: ` Earned ${rs(detail.revenueTotalPaise ?? 0)}, net ${rs(detail.netEarningsPaise ?? 0)}.`, hi: ` कमाई ${rs(detail.revenueTotalPaise ?? 0)}, शुद्ध ${rs(detail.netEarningsPaise ?? 0)}।`, hinglish: ` Kamai ${rs(detail.revenueTotalPaise ?? 0)}, net ${rs(detail.netEarningsPaise ?? 0)}.` }) : '';
       return reply({
@@ -1729,7 +2091,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
             hinglish: `${carName(detail)}: meter ${km(detail.odometerKm)}, ${detail.trips} trips, rental par ${km(detail.totalKmDriven)}. Agli service ${km(detail.nextServiceDueKm)} par (${detail.kmToService >= 0 ? `${km(detail.kmToService)} baaki` : `${km(-detail.kmToService)} overdue`}).`,
           }) + money,
         rows: [{ title: detail.name, subtitle: detail.registrationNumber ?? undefined, unitId: detail.unitId }],
-      });
+      }, { unitId: detail.unitId, vehicleId: detail.vehicleId, carLabel: detail.name, lastTopic: 'fleet' });
     }
 
     case 'SERVICE_DUE': {

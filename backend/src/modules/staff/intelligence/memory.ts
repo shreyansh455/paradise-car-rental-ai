@@ -1,5 +1,5 @@
 import { one, query, type Db } from '../../../db/pool.ts';
-import type { AssistantConversationSummary, AssistantMemoryItem, AssistantPreferences } from '../../../../../shared/api-types.ts';
+import type { AssistantConversationDetail, AssistantConversationSummary, AssistantMemoryItem, AssistantPreferences } from '../../../../../shared/api-types.ts';
 
 /**
  * Persistent, admin-isolated Hinglish Conversational Memory Engine.
@@ -139,22 +139,105 @@ export async function getOrCreateConversation(db: Db, adminId: string, conversat
   return { id: created!.id, title: null, summary: null, activeEntities: {}, pendingState: null };
 }
 
-export async function listConversations(db: Db, adminId: string, limit = 20): Promise<AssistantConversationSummary[]> {
-  const rows = await query<{ id: string; title: string | null; summary: string | null; active_entities: Record<string, unknown>; updated_at: Date }>(
+export async function listConversations(
+  db: Db,
+  adminId: string,
+  opts: number | { q?: string; limit?: number } = 20,
+): Promise<AssistantConversationSummary[]> {
+  const limit = Math.max(1, Math.min(50, typeof opts === 'number' ? opts : (opts.limit ?? 20)));
+  const rawQ = typeof opts === 'number' ? '' : (opts.q ?? '').trim();
+  const like = rawQ ? `%${rawQ.replace(/[%_\\]/g, '\\$&')}%` : null;
+  const rows = await query<{
+    id: string;
+    title: string | null;
+    summary: string | null;
+    active_entities: Record<string, unknown>;
+    message_count: number;
+    last_preview: string | null;
+    updated_at: Date;
+  }>(
     db,
-    `SELECT id, title, summary, active_entities, updated_at
-       FROM assistant_conversations
-      WHERE admin_id = $1 AND expires_at > now()
-      ORDER BY updated_at DESC LIMIT $2`,
-    [adminId, limit],
+    `SELECT c.id, c.title, c.summary, c.active_entities,
+            (SELECT count(*)::int FROM assistant_messages m WHERE m.conversation_id = c.id AND m.admin_id = $1) AS message_count,
+            (SELECT left(m.content, 120) FROM assistant_messages m WHERE m.conversation_id = c.id AND m.admin_id = $1 ORDER BY m.id DESC LIMIT 1) AS last_preview,
+            c.updated_at
+       FROM assistant_conversations c
+      WHERE c.admin_id = $1 AND c.expires_at > now()
+        AND ($3::text IS NULL
+             OR COALESCE(c.title, '') ILIKE $3
+             OR COALESCE(c.summary, '') ILIKE $3
+             OR EXISTS (SELECT 1 FROM assistant_messages m WHERE m.conversation_id = c.id AND m.admin_id = $1 AND m.content ILIKE $3))
+      ORDER BY c.updated_at DESC LIMIT $2`,
+    [adminId, limit, like],
   );
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
     summary: r.summary,
     activeEntities: r.active_entities ?? {},
+    messageCount: r.message_count,
+    lastMessagePreview: r.last_preview,
     updatedAt: r.updated_at.toISOString(),
   }));
+}
+
+export async function getConversationDetail(
+  db: Db,
+  adminId: string,
+  conversationId: string,
+  messageLimit = 120,
+): Promise<AssistantConversationDetail | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)) return null;
+  const conv = await one<{
+    id: string;
+    title: string | null;
+    summary: string | null;
+    active_entities: Record<string, unknown>;
+    pending_state: Record<string, unknown> | null;
+    updated_at: Date;
+  }>(
+    db,
+    `SELECT id, title, summary, active_entities, pending_state, updated_at
+       FROM assistant_conversations
+      WHERE id = $1 AND admin_id = $2 AND expires_at > now()`,
+    [conversationId, adminId],
+  );
+  if (!conv) return null;
+  const safeLimit = Math.max(1, Math.min(200, messageLimit));
+  const msgs = await query<{
+    id: string;
+    role: 'user' | 'assistant';
+    content: string;
+    intent: string | null;
+    entities: Record<string, unknown>;
+    created_at: Date;
+  }>(
+    db,
+    `SELECT id::text AS id, role, content, intent, entities, created_at
+       FROM assistant_messages
+      WHERE conversation_id = $1 AND admin_id = $2
+      ORDER BY id DESC LIMIT $3`,
+    [conversationId, adminId, safeLimit],
+  );
+  const ordered = msgs.reverse();
+  return {
+    id: conv.id,
+    title: conv.title,
+    summary: conv.summary,
+    activeEntities: conv.active_entities ?? {},
+    pendingState: conv.pending_state ?? null,
+    messageCount: ordered.length,
+    lastMessagePreview: ordered.at(-1)?.content.slice(0, 120) ?? null,
+    updatedAt: conv.updated_at.toISOString(),
+    messages: ordered.map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      intent: m.intent,
+      entities: m.entities ?? {},
+      createdAt: m.created_at.toISOString(),
+    })),
+  };
 }
 
 export async function deleteConversation(db: Db, adminId: string, conversationId: string): Promise<boolean> {

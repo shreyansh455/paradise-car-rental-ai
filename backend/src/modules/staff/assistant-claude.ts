@@ -27,7 +27,7 @@ import { FIELD_BY_KEY, formatFieldValue, getPublicFieldRegistry, validateFieldVa
 import { getVehicleBookingHistory, getVehicleDetails, getVehicleExpiryAlerts, getVehicleHistory, getVehicleServiceHistory, searchVehicles } from './vehicle-profile.ts';
 import { TOOL_BY_NAME, executeRegisteredTool } from './intelligence/tool-registry.ts';
 import { loadSessionContext, saveSessionContext } from './intelligence/session.ts';
-import { buildMemoryPromptBlock } from './intelligence/memory.ts';
+import { buildMemoryPromptBlock, recentMessages } from './intelligence/memory.ts';
 import { createChangeRequest, getApplicationCapabilities, isDevChangeCategory, classifyRequest } from './intelligence/capabilities.ts';
 import { getSettings } from '../../lib/settings.ts';
 import type { AdminAssistantResponse, AssistantProposal, ExpenseCategory, ServiceType, VehicleExpiryKind, VehicleExpiryStatus } from '../../../../shared/api-types.ts';
@@ -884,9 +884,15 @@ export async function claudeAnswer(
   const ctxSummary = Object.keys(session.context).length
     ? ` Session context: ${JSON.stringify({ lastCar: session.context.lastCarLabel, lastUnitIds: session.context.lastUnitIds, lastVehicleIds: session.context.lastVehicleIds, lastPeriod: session.context.lastPeriod, pendingDraft: session.context.pendingDraft, lastExecuted: session.context.lastExecuted })}.`
     : '';
-  // The conversation so far (text only), then today's context and the new message. The system prompt and tools stay
-  // byte-identical across requests so they are cached.
-  const history = (input.history ?? []).slice(-10).filter((t) => t.text.trim());
+  // The conversation so far (text only), hydrated from persistent DB memory when the client sends an empty/short
+  // history (e.g., right after app restart, re-login, or switching between web and Android).
+  let history = (input.history ?? []).slice(-10).filter((t) => t.text.trim());
+  if (input.conversationId && history.length < 2) {
+    const stored = await recentMessages(db, auth.userId, input.conversationId, 11);
+    // Drop the trailing user turn that was just appended for the current message.
+    const prior = stored.length && stored.at(-1)!.role === 'user' && stored.at(-1)!.content.trim() === input.message.trim() ? stored.slice(0, -1) : stored;
+    if (prior.length) history = prior.slice(-10).map((m) => ({ role: m.role, text: m.content }));
+  }
   while (history.length && history[0]!.role !== 'user') history.shift();
   const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.text.slice(0, 2000) }));
   messages.push({ role: 'user', content: `[Today is ${weekday}, ${today} (IST).${viewing}${ctxSummary}${memoryBlock ? `\n${memoryBlock}` : ''}]\n\n${input.message}` });

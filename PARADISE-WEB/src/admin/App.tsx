@@ -195,7 +195,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
       case 'learning':
         return <LearningCenter user={user} />;
       case 'assistant':
-        return <AssistantPage />;
+        return <AssistantPage userId={user.id} />;
       default:
         return <Dashboard user={user} />;
     }
@@ -309,7 +309,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
 
       {section !== 'assistant' ? (
         <Suspense fallback={null}>
-          <AssistantLauncher unitId={unitId} />
+          <AssistantLauncher unitId={unitId} userId={user.id} />
         </Suspense>
       ) : null}
       <NotificationBanner />

@@ -14,6 +14,8 @@ import type {
   ServiceType,
   AppNotification,
   AssistantMessage,
+  AssistantConversationDetail,
+  AssistantConversationSummary,
   AssistantReply,
   Booking,
   BookingScope,
@@ -580,9 +582,32 @@ export function useAdminAssistant() {
     onSuccess: (r) => {
       if (r.intent === 'EXECUTED') invalidateFleetData(qc);
       void qc.invalidateQueries({ queryKey: ['assistant-memories'] });
+      void qc.invalidateQueries({ queryKey: ['assistant-conversations'] });
       void qc.invalidateQueries({ queryKey: ['learning-center'] });
       if (r.changeRequest) void qc.invalidateQueries({ queryKey: ['assistant-change-requests'] });
     },
+  });
+}
+
+export const fetchAssistantConversationList = (q = '', limit = 30) =>
+  api.get<{ items: AssistantConversationSummary[] }>(`/v1/staff/assistant/conversations${qs({ q: q.trim() || undefined, limit })}`);
+
+export function useAssistantConversations(q = '', enabled = true) {
+  return useQuery({
+    queryKey: ['assistant-conversations', q.trim()],
+    enabled,
+    queryFn: () => fetchAssistantConversationList(q, 30),
+  });
+}
+
+export const fetchAssistantConversation = (id: string) =>
+  api.get<AssistantConversationDetail>(`/v1/staff/assistant/conversations/${id}`);
+
+export function useDeleteAssistantConversation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/v1/staff/assistant/conversations/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['assistant-conversations'] }),
   });
 }
 
