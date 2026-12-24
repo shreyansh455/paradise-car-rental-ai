@@ -146,9 +146,8 @@ interface UnitRow {
   maintenance_total: string;
 }
 
-const UNIT_SELECT = `
-  WITH ${EARNED_CTE}, ${COSTS_CTE}
-  SELECT u.id AS unit_id, v.id AS vehicle_id, v.name, v.brand, v.variant, v.model_year, v.category, v.fuel, v.transmission, v.seats,
+const UNIT_BASE_COLUMNS = `
+  u.id AS unit_id, v.id AS vehicle_id, v.name, v.brand, v.variant, v.model_year, v.category, v.fuel, v.transmission, v.seats,
          (SELECT i.url FROM vehicle_images i WHERE i.vehicle_id = v.id ORDER BY i.sort_order LIMIT 1) AS image_url,
          u.registration_number, u.fleet_code, u.nickname, u.manufacturing_year, u.registration_date::text AS registration_date,
          u.chassis_number, u.engine_number, u.vin, u.rc_document_key, u.rc_status,
@@ -164,7 +163,19 @@ const UNIT_SELECT = `
          v.security_deposit_paise, v.min_rental_days, v.max_rental_days,
          v.is_active, v.is_featured, v.features, v.description,
          u.acquisition_cost_paise::text AS acquisition_cost_paise, u.estimated_value_paise::text AS estimated_value_paise,
-         u.version AS unit_version, v.version AS vehicle_version,
+         u.version AS unit_version, v.version AS vehicle_version`;
+
+const UNIT_SERVICE_SELECT = `
+  SELECT ${UNIT_BASE_COLUMNS},
+         0::int AS trips, 0::int AS completed, 0::int AS rental_days,
+         0::int AS total_km, 0::bigint AS revenue_total, 0::bigint AS revenue_month,
+         0::bigint AS expenses_total, 0::bigint AS maintenance_total
+    FROM vehicle_units u
+    JOIN vehicles v ON v.id = u.vehicle_id`;
+
+const UNIT_SELECT = `
+  WITH ${EARNED_CTE}, ${COSTS_CTE}
+  SELECT ${UNIT_BASE_COLUMNS},
          COALESCE(s.trips, 0)::int AS trips, COALESCE(s.completed, 0)::int AS completed, COALESCE(s.rental_days, 0)::int AS rental_days,
          COALESCE(s.total_km, 0)::int AS total_km, COALESCE(s.revenue_total, 0)::bigint AS revenue_total, COALESCE(s.revenue_month, 0)::bigint AS revenue_month,
          COALESCE(c.expenses_total, 0)::bigint AS expenses_total, COALESCE(c.maintenance_total, 0)::bigint AS maintenance_total
@@ -595,13 +606,32 @@ export async function unitDetail(db: Db, unitId: string, withMoney: boolean): Pr
       query<{ month: string; trips: number; km: number; revenue: string; expenses: string }>(
         db,
         `WITH ${EARNED_CTE}, ${COSTS_CTE},
-         m AS (SELECT d::date AS start FROM generate_series(date_trunc('month', now() AT TIME ZONE ${IST}) - interval '11 months', date_trunc('month', now() AT TIME ZONE ${IST}), interval '1 month') d)
+         m AS (SELECT d::date AS start FROM generate_series(date_trunc('month', now() AT TIME ZONE ${IST}) - interval '11 months', date_trunc('month', now() AT TIME ZONE ${IST}), interval '1 month') d),
+         rev AS (
+           SELECT date_trunc('month', e.pickup_day)::date AS bucket,
+                  count(*) FILTER (WHERE e.counted)::int AS trips,
+                  COALESCE(sum(${KM}) FILTER (WHERE e.counted), 0)::int AS km,
+                  COALESCE(sum(e.earned), 0)::bigint AS revenue
+             FROM earned e
+            WHERE e.unit_id = $1 AND e.pickup_day >= (date_trunc('month', now() AT TIME ZONE ${IST}) - interval '11 months')::date
+            GROUP BY 1
+         ),
+         cost AS (
+           SELECT date_trunc('month', c.day)::date AS bucket,
+                  COALESCE(sum(c.amount), 0)::bigint AS expenses
+             FROM costs c
+            WHERE c.unit_id = $1 AND c.day >= (date_trunc('month', now() AT TIME ZONE ${IST}) - interval '11 months')::date
+            GROUP BY 1
+         )
          SELECT to_char(m.start, 'YYYY-MM') AS month,
-                (SELECT count(*) FROM earned e WHERE e.unit_id = $1 AND e.counted AND date_trunc('month', e.pickup_day) = m.start)::int AS trips,
-                (SELECT COALESCE(sum(${KM}), 0) FROM earned e WHERE e.unit_id = $1 AND e.counted AND date_trunc('month', e.pickup_day) = m.start)::int AS km,
-                (SELECT COALESCE(sum(e.earned), 0) FROM earned e WHERE e.unit_id = $1 AND date_trunc('month', e.pickup_day) = m.start)::bigint AS revenue,
-                (SELECT COALESCE(sum(amount), 0) FROM costs c WHERE c.unit_id = $1 AND date_trunc('month', c.day) = m.start)::bigint AS expenses
-           FROM m ORDER BY m.start DESC`,
+                COALESCE(rev.trips, 0)::int AS trips,
+                COALESCE(rev.km, 0)::int AS km,
+                COALESCE(rev.revenue, 0)::bigint AS revenue,
+                COALESCE(cost.expenses, 0)::bigint AS expenses
+           FROM m
+           LEFT JOIN rev ON rev.bucket = m.start
+           LEFT JOIN cost ON cost.bucket = m.start
+          ORDER BY m.start DESC`,
         [unitId],
       ),
   ]);
@@ -644,13 +674,18 @@ export async function unitDetail(db: Db, unitId: string, withMoney: boolean): Pr
 }
 
 export async function serviceOverview(db: Db, withMoney: boolean): Promise<ServiceOverview> {
-  const fleet = (await listFleet(db, withMoney)).filter((u) => u.status === 'ACTIVE');
-  const recent = await query<Parameters<typeof toService>[0] & { unit_name: string; registration_number: string | null }>(
-    db,
-    `SELECT s.*, v.name AS unit_name, u.registration_number
-       FROM (SELECT ${SERVICE_COLUMNS} FROM unit_services) s JOIN vehicle_units u ON u.id = s.unit_id JOIN vehicles v ON v.id = u.vehicle_id
-      ORDER BY s.serviced_on DESC, s.created_at DESC LIMIT 50`,
-  );
+  // Service overview needs current service alerts and active workshop status, not lifetime financial scans.
+  const [unitRows, recent] = await maybeAll(db, [
+    () => query<UnitRow>(db, `${UNIT_SERVICE_SELECT} WHERE u.status = 'ACTIVE' ORDER BY v.sort_order, v.name, u.created_at`),
+    () =>
+      query<Parameters<typeof toService>[0] & { unit_name: string; registration_number: string | null }>(
+        db,
+        `SELECT s.*, v.name AS unit_name, u.registration_number
+           FROM (SELECT ${SERVICE_COLUMNS} FROM unit_services) s JOIN vehicle_units u ON u.id = s.unit_id JOIN vehicles v ON v.id = u.vehicle_id
+          ORDER BY s.serviced_on DESC, s.created_at DESC LIMIT 50`,
+      ),
+  ]);
+  const fleet = await decorate(db, unitRows, false);
   return {
     overdue: fleet.filter((u) => u.serviceAlert === 'OVERDUE').sort((a, b) => a.kmToService - b.kmToService),
     dueSoon: fleet.filter((u) => u.serviceAlert === 'DUE_SOON').sort((a, b) => a.kmToService - b.kmToService),

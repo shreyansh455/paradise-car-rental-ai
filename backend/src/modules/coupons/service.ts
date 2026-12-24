@@ -162,29 +162,33 @@ async function releaseExpiredReservations(db: Db, couponId?: string): Promise<vo
 
 export async function listCoupons(db: Db, filter: { q?: string; status?: string } = {}): Promise<Coupon[]> {
   await releaseExpiredReservations(db);
-  const rows = await query<CouponRow>(db, `SELECT * FROM coupons WHERE status <> 'ARCHIVED' OR $1 = 'ARCHIVED' ORDER BY created_at DESC`, [filter.status ?? '']);
-  const statsRows = await query<{
-    coupon_id: string;
-    redeemed: number;
-    reserved: number;
-    discount_paise: string;
-    revenue_paise: string;
-  }>(
-    db,
-    `SELECT coupon_id,
-            count(*) FILTER (WHERE status = 'REDEEMED')::int AS redeemed,
-            count(*) FILTER (WHERE status = 'RESERVED' AND (reserved_until IS NULL OR reserved_until > now()))::int AS reserved,
-            COALESCE(sum(discount_paise) FILTER (WHERE status = 'REDEEMED'), 0)::text AS discount_paise,
-            COALESCE(sum(final_payable_paise) FILTER (WHERE status = 'REDEEMED'), 0)::text AS revenue_paise
-       FROM coupon_redemptions GROUP BY coupon_id`,
-  );
-  const eventRows = await query<{ coupon_id: string; applied: number; failed: number }>(
-    db,
-    `SELECT coupon_id,
-            count(*) FILTER (WHERE event_type = 'APPLIED')::int AS applied,
-            count(*) FILTER (WHERE event_type = 'FAILED')::int AS failed
-       FROM coupon_events WHERE coupon_id IS NOT NULL GROUP BY coupon_id`,
-  );
+  const [rows, statsRows, eventRows] = await Promise.all([
+    query<CouponRow>(db, `SELECT * FROM coupons WHERE status <> 'ARCHIVED' OR $1 = 'ARCHIVED' ORDER BY created_at DESC`, [filter.status ?? '']),
+    query<{
+      coupon_id: string;
+      redeemed: number;
+      reserved: number;
+      released: number;
+      discount_paise: string;
+      revenue_paise: string;
+    }>(
+      db,
+      `SELECT coupon_id,
+              count(*) FILTER (WHERE status = 'REDEEMED')::int AS redeemed,
+              count(*) FILTER (WHERE status = 'RESERVED' AND (reserved_until IS NULL OR reserved_until > now()))::int AS reserved,
+              count(*) FILTER (WHERE status = 'RELEASED')::int AS released,
+              COALESCE(sum(discount_paise) FILTER (WHERE status = 'REDEEMED'), 0)::text AS discount_paise,
+              COALESCE(sum(final_payable_paise) FILTER (WHERE status = 'REDEEMED'), 0)::text AS revenue_paise
+         FROM coupon_redemptions GROUP BY coupon_id`,
+    ),
+    query<{ coupon_id: string; applied: number; failed: number }>(
+      db,
+      `SELECT coupon_id,
+              count(*) FILTER (WHERE event_type = 'APPLIED')::int AS applied,
+              count(*) FILTER (WHERE event_type = 'FAILED')::int AS failed
+         FROM coupon_events WHERE coupon_id IS NOT NULL GROUP BY coupon_id`,
+    ),
+  ]);
   const statMap = new Map(statsRows.map((s) => [s.coupon_id, s]));
   const evtMap = new Map(eventRows.map((e) => [e.coupon_id, e]));
 
@@ -794,60 +798,89 @@ export async function listCouponRedemptions(db: Db, couponId?: string, limit = 1
 }
 
 export async function getCouponAnalytics(db: Db): Promise<CouponAnalyticsReport> {
-  const coupons = await listCoupons(db);
-  const redStats = await query<{
-    coupon_id: string;
-    redeemed: number;
-    reserved: number;
-    released: number;
-    discount_paise: string;
-    revenue_paise: string;
-  }>(
+  await releaseExpiredReservations(db);
+  const [coupons, totals] = await Promise.all([
+    query<CouponRow>(db, `SELECT * FROM coupons WHERE status <> 'ARCHIVED' ORDER BY created_at DESC`),
+    query<{
+      coupon_id: string;
+      redeemed: number;
+      reserved: number;
+      released: number;
+      discount_paise: string;
+      revenue_paise: string;
+    }>(
+      db,
+      `SELECT coupon_id,
+              count(*) FILTER (WHERE status = 'REDEEMED')::int AS redeemed,
+              count(*) FILTER (WHERE status = 'RESERVED' AND (reserved_until IS NULL OR reserved_until > now()))::int AS reserved,
+              count(*) FILTER (WHERE status = 'RELEASED')::int AS released,
+              COALESCE(sum(discount_paise) FILTER (WHERE status = 'REDEEMED'), 0)::text AS discount_paise,
+              COALESCE(sum(final_payable_paise) FILTER (WHERE status = 'REDEEMED'), 0)::text AS revenue_paise
+         FROM coupon_redemptions GROUP BY coupon_id`,
+    ),
+  ]);
+  const eventRows = await query<{ coupon_id: string | null; applied: number; failed: number }>(
     db,
     `SELECT coupon_id,
-            count(*) FILTER (WHERE status = 'REDEEMED')::int AS redeemed,
-            count(*) FILTER (WHERE status = 'RESERVED')::int AS reserved,
-            count(*) FILTER (WHERE status = 'RELEASED')::int AS released,
-            COALESCE(sum(discount_paise) FILTER (WHERE status = 'REDEEMED'), 0)::text AS discount_paise,
-            COALESCE(sum(final_payable_paise) FILTER (WHERE status = 'REDEEMED'), 0)::text AS revenue_paise
-       FROM coupon_redemptions GROUP BY coupon_id`,
-  );
-  const evtTotals = await one<{ applied: number; failed: number }>(
-    db,
-    `SELECT count(*) FILTER (WHERE event_type = 'APPLIED')::int AS applied,
+            count(*) FILTER (WHERE event_type = 'APPLIED')::int AS applied,
             count(*) FILTER (WHERE event_type = 'FAILED')::int AS failed
-       FROM coupon_events`,
+       FROM coupon_events GROUP BY coupon_id`,
   );
-  const sm = new Map(redStats.map((x) => [x.coupon_id, x]));
+  const sm = new Map(totals.map((x) => [x.coupon_id, x]));
+  const em = new Map<string, { applied: number; failed: number }>();
+  let appliedCheckoutCount = 0;
+  let failedAttemptCount = 0;
+  for (const e of eventRows) {
+    appliedCheckoutCount += e.applied;
+    failedAttemptCount += e.failed;
+    if (e.coupon_id) {
+      const prev = em.get(e.coupon_id) ?? { applied: 0, failed: 0 };
+      prev.applied += e.applied;
+      prev.failed += e.failed;
+      em.set(e.coupon_id, prev);
+    }
+  }
+
   let totalRedemptions = 0;
   let totalDiscountGivenPaise = 0;
   let totalCouponRevenuePaise = 0;
   let abandonedOrReleasedCount = 0;
+  let activeCoupons = 0;
+  let scheduledCoupons = 0;
+  let expiredCoupons = 0;
+  let exhaustedCoupons = 0;
   let mostUsedCoupon: CouponAnalyticsReport['mostUsedCoupon'] = null;
 
-  const byCoupon = coupons.map((c) => {
-    const s = sm.get(c.id);
+  const byCoupon = coupons.map((r) => {
+    const s = sm.get(r.id);
+    const e = em.get(r.id);
     const redeemed = s?.redeemed ?? 0;
     const reserved = s?.reserved ?? 0;
     const released = s?.released ?? 0;
     const disc = Number(s?.discount_paise ?? 0);
     const rev = Number(s?.revenue_paise ?? 0);
+    const effectiveStatus = effectiveStatusOf(r, redeemed + reserved);
+    if (effectiveStatus === 'ACTIVE') activeCoupons += 1;
+    else if (effectiveStatus === 'SCHEDULED') scheduledCoupons += 1;
+    else if (effectiveStatus === 'EXPIRED') expiredCoupons += 1;
+    else if (effectiveStatus === 'EXHAUSTED') exhaustedCoupons += 1;
+
     totalRedemptions += redeemed;
     totalDiscountGivenPaise += disc;
     totalCouponRevenuePaise += rev;
     abandonedOrReleasedCount += released;
     if (!mostUsedCoupon || redeemed > mostUsedCoupon.redemptions) {
-      if (redeemed > 0) mostUsedCoupon = { code: c.code, name: c.name, redemptions: redeemed };
+      if (redeemed > 0) mostUsedCoupon = { code: r.code, name: r.name, redemptions: redeemed };
     }
     return {
-      id: c.id,
-      code: c.code,
-      name: c.name,
-      effectiveStatus: c.effectiveStatus,
+      id: r.id,
+      code: r.code,
+      name: r.name,
+      effectiveStatus,
       redemptions: redeemed,
       reserved,
       released,
-      failedAttempts: c.failedAttempts,
+      failedAttempts: e?.failed ?? 0,
       discountGivenPaise: disc,
       revenuePaise: rev,
     };
@@ -855,18 +888,18 @@ export async function getCouponAnalytics(db: Db): Promise<CouponAnalyticsReport>
 
   return {
     totalCoupons: coupons.length,
-    activeCoupons: coupons.filter((c) => c.effectiveStatus === 'ACTIVE').length,
-    scheduledCoupons: coupons.filter((c) => c.effectiveStatus === 'SCHEDULED').length,
-    expiredCoupons: coupons.filter((c) => c.effectiveStatus === 'EXPIRED').length,
-    exhaustedCoupons: coupons.filter((c) => c.effectiveStatus === 'EXHAUSTED').length,
+    activeCoupons,
+    scheduledCoupons,
+    expiredCoupons,
+    exhaustedCoupons,
     totalRedemptions,
     totalDiscountGivenPaise,
     totalCouponRevenuePaise,
     avgBookingValuePaise: totalRedemptions > 0 ? Math.round(totalCouponRevenuePaise / totalRedemptions) : null,
     mostUsedCoupon,
-    appliedCheckoutCount: evtTotals?.applied ?? 0,
+    appliedCheckoutCount,
     abandonedOrReleasedCount,
-    failedAttemptCount: evtTotals?.failed ?? 0,
+    failedAttemptCount,
     byCoupon,
   };
 }

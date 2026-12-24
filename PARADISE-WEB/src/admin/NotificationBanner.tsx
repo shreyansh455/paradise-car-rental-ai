@@ -34,11 +34,24 @@ export function NotificationBanner() {
   const [leaving, setLeaving] = useState(false);
   const [hover, setHover] = useState(false);
   const rtStatus = useRealtimeStatus();
+  const rtRef = useRef(rtStatus);
+  rtRef.current = rtStatus;
 
   useEffect(() => {
     let alive = true;
-    const check = async () => {
-      if (document.hidden) return;
+    let inFlight = false;
+    let lastCheckedAt = 0;
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void check(), rtRef.current === 'connected' ? 60_000 : 20_000);
+    };
+    const check = async (force = false) => {
+      if (document.hidden || inFlight) return;
+      const now = Date.now();
+      if (!force && lastCheckedAt > 0 && now - lastCheckedAt < 3_000) return;
+      inFlight = true;
+      lastCheckedAt = now;
       try {
         const res = await get<Paginated<AppNotification>>('/v1/me/notifications?limit=20');
         if (!alive) return;
@@ -54,22 +67,27 @@ export function NotificationBanner() {
         }
       } catch {
         /* offline or signed out: try again on the next tick */
+      } finally {
+        inFlight = false;
+        if (alive) schedule();
       }
     };
-    void check();
-    // Gentle safety-net poll when Socket.IO is connected; faster fallback when offline/reconnecting.
-    const t = window.setInterval(check, rtStatus === 'connected' ? 60_000 : 20_000);
-    document.addEventListener('visibilitychange', check);
+    void check(true);
+    const onVis = () => {
+      if (!document.hidden && Date.now() - lastCheckedAt >= 15_000) void check();
+    };
+    document.addEventListener('visibilitychange', onVis);
     const offRt = subscribeRealtime((ev) => {
-      if (ev === 'notification:created' || ev === '__sync') void check();
+      if (ev === 'notification:created') void check(true);
+      else if (ev === '__sync') void check();
     });
     return () => {
       alive = false;
-      clearInterval(t);
-      document.removeEventListener('visibilitychange', check);
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
       offRt();
     };
-  }, [rtStatus]);
+  }, []);
 
   useEffect(() => {
     if (!shown || hover) return;

@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { memo, useEffect, useState, type FormEvent } from 'react';
 import { Camera, CarFront, Check, ImagePlus, KeyRound, Search, Undo2, X } from 'lucide-react';
 import type { BookingPhoto, BookingStatus, FuelLevel, HandoverChecklist, Paginated, StaffBooking, StaffBookingDocument, User } from '../../../../shared/api-types';
 import { ApiError, fileUrl, get, post, qs, upload } from '../api';
-import { BOOKING_STATUS, CITIES, dateIst, errorText, km, localInputNow, localInputToIso, navigate, rupees, toInt, toPaise, useLoad } from '../lib';
+import { BOOKING_STATUS, CITIES, dateIst, errorText, km, localInputNow, localInputToIso, navigate, rupees, toInt, toPaise, useLoad, useSectionState } from '../lib';
 import { Button, Card, Empty, ErrorBox, Field, Input, Modal, Pill, Segmented, Skeleton, TextArea, toast } from '../ui';
 import { DocumentGallery } from '../components/DocumentViewer';
 
@@ -19,17 +19,51 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'ALL', label: 'All' },
 ];
 
+const BookingRow = memo(function BookingRow({ b }: { b: StaffBooking }) {
+  return (
+    <button className="list-row booking-row" onClick={() => navigate(`/bookings/${b.id}`)}>
+      <div className="booking-ref">
+        <div className="strong">{b.reference}</div>
+        <div className="muted small">{b.channel.replace('_', '-').toLowerCase()}</div>
+      </div>
+      <div className="grow">
+        <div className="strong truncate">
+          {b.vehicle.name} {b.unitRegistration ? <span className="muted">· {b.unitRegistration}</span> : null}
+        </div>
+        <div className="muted small truncate">
+          {b.customer.name} · {dateIst(b.pickupAt, true)} → {dateIst(b.dropAt, true)}
+        </div>
+      </div>
+      <div className="booking-right">
+        <Pill tone={BOOKING_STATUS[b.status].tone}>{BOOKING_STATUS[b.status].label}</Pill>
+        <span className="num small muted">{rupees(b.breakdown.payablePaise)}</span>
+      </div>
+    </button>
+  );
+});
+
 export function Bookings({ user, openId }: { user: User; openId?: string }) {
-  const [filter, setFilter] = useState<Filter>('IN_REVIEW');
-  const [city, setCity] = useState('');
-  const [q, setQ] = useState('');
-  const [term, setTerm] = useState('');
+  const [filter, setFilter] = useSectionState<Filter>('bookings:filter', 'IN_REVIEW');
+  const [city, setCity] = useSectionState('bookings:city', '');
+  const [q, setQ] = useSectionState('bookings:q', '');
+  const [term, setTerm] = useState(() => q.trim());
+  const [extraItems, setExtraItems] = useState<StaffBooking[]>([]);
+  const [extraCursor, setExtraCursor] = useState<string | null | undefined>(undefined);
+  const [loadingMore, setLoadingMore] = useState(false);
+
   useEffect(() => {
-    const t = setTimeout(() => setTerm(q.trim()), 300);
+    const t = setTimeout(() => setTerm(q.trim()), 260);
     return () => clearTimeout(t);
   }, [q]);
+
+  const queryKey = `b:${filter}:${city}:${term}`;
+  useEffect(() => {
+    setExtraItems([]);
+    setExtraCursor(undefined);
+  }, [queryKey]);
+
   const list = useLoad<Paginated<StaffBooking>>(
-    `b:${filter}:${city}:${term}`,
+    queryKey,
     () =>
       get(
         `/v1/staff/bookings${qs({
@@ -42,6 +76,35 @@ export function Bookings({ user, openId }: { user: User; openId?: string }) {
     { events: ['booking:created', 'booking:updated', 'booking:cancelled', 'payment:updated', 'refund:requested'], pollMs: 20_000 },
   );
   const close = () => navigate('/bookings');
+
+  const firstItems = list.data?.items ?? [];
+  const rows = extraItems.length ? [...firstItems, ...extraItems] : firstItems;
+  const nextCursor = extraCursor !== undefined ? extraCursor : (list.data?.nextCursor ?? null);
+
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await get<Paginated<StaffBooking>>(
+        `/v1/staff/bookings${qs({
+          status: filter === 'ALL' ? undefined : filter,
+          city: city || undefined,
+          q: term || undefined,
+          cursor: nextCursor,
+          limit: 50,
+        })}`,
+      );
+      setExtraItems((prev) => {
+        const seen = new Set([...firstItems, ...prev].map((x) => x.id));
+        return [...prev, ...page.items.filter((x) => !seen.has(x.id))];
+      });
+      setExtraCursor(page.nextCursor);
+    } catch (e) {
+      toast(errorText(e), 'bad');
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   return (
     <div className="page">
@@ -76,29 +139,22 @@ export function Bookings({ user, openId }: { user: User; openId?: string }) {
         <ErrorBox error={list.error} onRetry={list.reload} />
       ) : !list.data ? (
         <Skeleton h={300} />
-      ) : list.data.items.length ? (
-        <div className="list cards">
-          {list.data.items.map((b) => (
-            <button key={b.id} className="list-row booking-row" onClick={() => navigate(`/bookings/${b.id}`)}>
-              <div className="booking-ref">
-                <div className="strong">{b.reference}</div>
-                <div className="muted small">{b.channel.replace('_', '-').toLowerCase()}</div>
-              </div>
-              <div className="grow">
-                <div className="strong truncate">
-                  {b.vehicle.name} {b.unitRegistration ? <span className="muted">· {b.unitRegistration}</span> : null}
-                </div>
-                <div className="muted small truncate">
-                  {b.customer.name} · {dateIst(b.pickupAt, true)} → {dateIst(b.dropAt, true)}
-                </div>
-              </div>
-              <div className="booking-right">
-                <Pill tone={BOOKING_STATUS[b.status].tone}>{BOOKING_STATUS[b.status].label}</Pill>
-                <span className="num small muted">{rupees(b.breakdown.payablePaise)}</span>
-              </div>
-            </button>
-          ))}
-        </div>
+      ) : rows.length ? (
+        <>
+          {list.error ? <ErrorBox error={list.error} onRetry={list.reload} /> : null}
+          <div className="list cards">
+            {rows.map((b) => (
+              <BookingRow key={b.id} b={b} />
+            ))}
+          </div>
+          {nextCursor ? (
+            <div className="row" style={{ justifyContent: 'center', marginTop: 12 }}>
+              <Button variant="ghost" busy={loadingMore} onClick={() => void loadMore()}>
+                Show more bookings
+              </Button>
+            </div>
+          ) : null}
+        </>
       ) : (
         <Card>
           <Empty title="No bookings here" body={filter === 'IN_REVIEW' ? 'Nothing is waiting for review.' : 'Try another filter.'} />

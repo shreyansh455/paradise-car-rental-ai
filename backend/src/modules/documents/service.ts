@@ -49,6 +49,29 @@ export async function currentDocuments(db: Db, userId: string): Promise<Document
   );
 }
 
+/** Batch variant of currentDocuments for multiple customers in one query (eliminates N+1 in admin booking lists). */
+export async function currentDocumentsForUsers(db: Db, userIds: string[]): Promise<Map<string, DocumentRow[]>> {
+  const uniqueIds = [...new Set(userIds.filter(Boolean))];
+  const map = new Map<string, DocumentRow[]>();
+  if (!uniqueIds.length) return map;
+  const rows = await query<DocumentRow>(
+    db,
+    `SELECT DISTINCT ON (user_id, type) * FROM documents
+      WHERE user_id = ANY($1) AND status IN ('PENDING', 'VERIFIED', 'REJECTED')
+      ORDER BY user_id, type, (status IN ('PENDING','VERIFIED')) DESC, created_at DESC`,
+    [uniqueIds],
+  );
+  for (const r of rows) {
+    let list = map.get(r.user_id);
+    if (!list) {
+      list = [];
+      map.set(r.user_id, list);
+    }
+    list.push(r);
+  }
+  return map;
+}
+
 /** Encrypts and stores a new document, superseding the previous one of the same type. */
 /** `byStaff`: counter staff, who check the originals in person, may replace a verified document at any time. */
 export async function storeDocument(db: Db, userId: string, type: DocumentType, bytes: Buffer, opts: { byStaff?: boolean } = {}): Promise<DocumentRow> {

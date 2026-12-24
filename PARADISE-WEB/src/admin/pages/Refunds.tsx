@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Check, IndianRupee, ReceiptText, Undo2, X } from 'lucide-react';
 import type { StaffRefundRequest, User } from '../../../../shared/api-types';
 import { get, post, qs } from '../api';
-import { CITIES, dateIst, errorText, navigate, rupees, useLoad } from '../lib';
+import { CITIES, dateIst, errorText, navigate, rupees, useLoad, useSectionState } from '../lib';
 import { Button, Card, Empty, ErrorBox, Field, Input, Pill, Segmented, Skeleton, TextArea, toast } from '../ui';
 
 /*
@@ -93,7 +93,7 @@ function Decide({ r, onDone }: { r: StaffRefundRequest; onDone: () => void }) {
   );
 }
 
-function RequestCard({ r, canDecide, canMarkProcessed, onDone }: { r: StaffRefundRequest; canDecide: boolean; canMarkProcessed: boolean; onDone: () => void }) {
+const RequestCard = memo(function RequestCard({ r, canDecide, canMarkProcessed, onDone }: { r: StaffRefundRequest; canDecide: boolean; canMarkProcessed: boolean; onDone: () => void }) {
   const [marking, setMarking] = useState(false);
   const isCompleted = r.status === 'APPROVED' && r.gatewayStatus === 'PROCESSED';
   const tone = isCompleted ? 'good' : r.status === 'APPROVED' ? (r.gatewayStatus === 'FAILED' ? 'bad' : 'info') : r.status === 'REJECTED' ? 'bad' : 'warn';
@@ -165,13 +165,13 @@ function RequestCard({ r, canDecide, canMarkProcessed, onDone }: { r: StaffRefun
       )}
     </Card>
   );
-}
+});
 
 export function Refunds({ user }: { user: User }) {
-  const [tab, setTab] = useState<RefundTab>('PENDING');
-  const [city, setCity] = useState('');
+  const [tab, setTab] = useSectionState<RefundTab>('refunds:tab', 'PENDING');
+  const [city, setCity] = useSectionState('refunds:city', '');
   const data = useLoad<{ items: StaffRefundRequest[] }>(
-    `refunds-${tab}-${city}`,
+    tab === 'PENDING' && !city ? 'refunds-waiting' : `refunds-${tab}-${city}`,
     () => get(`/v1/staff/refund-requests${qs({ status: tab, city: city || undefined })}`),
     { events: ['refund:requested', 'refund:approved', 'refund:rejected', 'refund:updated', 'booking:cancelled'], pollMs: 20_000 },
   );
@@ -195,7 +195,7 @@ export function Refunds({ user }: { user: User }) {
               </option>
             ))}
           </select>
-          <Segmented
+          <Segmented<RefundTab>
             options={[
               { key: 'PENDING', label: 'Waiting' },
               { key: 'APPROVED', label: 'Approved' },

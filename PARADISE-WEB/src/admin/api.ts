@@ -52,28 +52,68 @@ const emit = (u: User | null, reason?: 'expired') => listeners.forEach((l) => l(
 
 const DEVICE = { platform: 'web' as const, name: 'Web admin' };
 
-async function raw(method: string, path: string, body?: unknown, opts: { auth?: boolean; form?: FormData } = {}): Promise<Response> {
+const REQUEST_TIMEOUT_MS = 20_000;
+const UPLOAD_TIMEOUT_MS = 45_000;
+const RETRYABLE_GET_STATUSES = new Set([408, 429, 502, 503, 504]);
+
+let lastRefreshOutcome: 'ok' | 'unauthenticated' | 'transient' = 'ok';
+
+async function raw(method: string, path: string, body?: unknown, opts: { auth?: boolean; form?: FormData; timeoutMs?: number } = {}): Promise<Response> {
   const headers: Record<string, string> = { 'X-Paradise-Client': 'web-admin' };
   if (body !== undefined && !opts.form) headers['Content-Type'] = 'application/json';
   if (opts.auth && accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  const controller = new AbortController();
+  const timeoutMs = opts.timeoutMs ?? (opts.form ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
-    return await fetch(`${API_URL}${path}`, { method, headers, body: opts.form ?? (body === undefined ? undefined : JSON.stringify(body)), credentials: 'include' });
+    return await fetch(`${API_URL}${path}`, {
+      method,
+      headers,
+      body: opts.form ?? (body === undefined ? undefined : JSON.stringify(body)),
+      credentials: 'include',
+      signal: controller.signal,
+    });
   } catch {
+    if (timedOut) {
+      throw new ApiError(408, 'TIMEOUT', 'The Paradise server took too long to respond. Please try again.');
+    }
     throw new ApiError(0, 'NETWORK', 'Could not reach the Paradise server. Check the connection and try again.');
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
 async function parse<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => null)) as unknown;
+  const retryAfter = Number(res.headers.get('Retry-After')) || undefined;
+  const text = await res.text().catch(() => '');
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
   if (!res.ok) {
     const e = (data as ApiErrorBody | null)?.error;
-    throw new ApiError(res.status, e?.code ?? 'ERROR', e?.message ?? 'Something went wrong. Please try again.', e?.fields, Number(res.headers.get('Retry-After')) || undefined);
+    const fallback =
+      res.status === 429
+        ? 'The server is waking up or busy right now. Please try again in a moment.'
+        : res.status >= 502
+          ? 'The Paradise server is temporarily unavailable. Please try again.'
+          : 'Something went wrong. Please try again.';
+    throw new ApiError(res.status, e?.code ?? (res.status === 429 ? 'RATE_LIMITED' : 'ERROR'), e?.message ?? fallback, e?.fields, retryAfter);
   }
   return data as T;
 }
 
 function startSession(res: AuthResponse): User {
+  lastRefreshOutcome = 'ok';
   accessToken = res.tokens.accessToken;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => void restoreSession(), Math.max(30, res.tokens.expiresIn - 60) * 1000);
@@ -94,7 +134,12 @@ export function restoreSession(): Promise<User | null> {
     .then((r) => parse<AuthResponse>(r))
     .then(startSession)
     .catch((err) => {
-      if (err instanceof ApiError && err.status === 401) endSession(hadSession ? 'expired' : undefined);
+      if (err instanceof ApiError && err.status === 401) {
+        lastRefreshOutcome = 'unauthenticated';
+        endSession(hadSession ? 'expired' : undefined);
+      } else {
+        lastRefreshOutcome = 'transient';
+      }
       return null;
     })
     .finally(() => {
@@ -138,12 +183,34 @@ export async function changePassword(currentPassword: string, newPassword: strin
   await call<void>('POST', '/v1/auth/password/change', { currentPassword, newPassword });
 }
 
-/** Authenticated call. On an expired access token, refreshes once and retries. */
+const waitMs = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+
+/** Authenticated call. Refreshes once on 401 and retries idempotent GETs briefly on 429/502/503/504 or wake timeouts. */
 export async function call<T>(method: string, path: string, body?: unknown, form?: FormData): Promise<T> {
-  let res = await raw(method, path, body, { auth: true, form });
-  if (res.status === 401 && (await restoreSession())) res = await raw(method, path, body, { auth: true, form });
-  if (res.status === 401) endSession('expired');
-  return parse<T>(res);
+  const canRetryGet = method === 'GET' && !form;
+  const maxAttempts = canRetryGet ? 3 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      let res = await raw(method, path, body, { auth: true, form });
+      if (res.status === 401) {
+        const refreshed = await restoreSession();
+        if (refreshed) {
+          res = await raw(method, path, body, { auth: true, form });
+        } else if (lastRefreshOutcome === 'transient') {
+          throw new ApiError(503, 'REFRESH_UNAVAILABLE', 'Connection interrupted while refreshing session. Please try again.');
+        }
+      }
+      if (res.status === 401) endSession('expired');
+      return await parse<T>(res);
+    } catch (err) {
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      const retryable = canRetryGet && online && attempt < maxAttempts - 1 && err instanceof ApiError && RETRYABLE_GET_STATUSES.has(err.status);
+      if (!retryable) throw err;
+      const retryDelay = err.retryAfterSeconds ? Math.min(2500, err.retryAfterSeconds * 1000) : 500 * (attempt + 1);
+      await waitMs(retryDelay);
+    }
+  }
+  throw new ApiError(0, 'NETWORK', 'Could not reach the Paradise server. Check the connection and try again.');
 }
 
 export const get = <T>(path: string) => call<T>('GET', path);

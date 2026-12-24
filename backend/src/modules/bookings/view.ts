@@ -41,7 +41,20 @@ export function toPayment(p: PaymentRow, reference: string): Payment {
   };
 }
 
-/** Builds full Booking objects for a set of rows with four queries in total, whatever the list size. */
+function groupByBookingId<T extends { booking_id: string }>(rows: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const r of rows) {
+    let list = map.get(r.booking_id);
+    if (!list) {
+      list = [];
+      map.set(r.booking_id, list);
+    }
+    list.push(r);
+  }
+  return map;
+}
+
+/** Builds full Booking objects for a set of rows with five parallel queries in total, whatever the list size. */
 export async function toBookings(db: Db, rows: BookingRow[], settings: Settings, now = new Date()): Promise<Booking[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
@@ -58,11 +71,17 @@ export async function toBookings(db: Db, rows: BookingRow[], settings: Settings,
     ),
   ]);
   const vById = new Map(vehicles.map((v) => [v.id, toSummary(v)]));
+  const paymentsById = groupByBookingId(payments);
+  const refundsById = groupByBookingId(refunds);
+  const requestsById = groupByBookingId(requests);
+  const eventsById = groupByBookingId(events);
 
   return rows.map((r) => {
-    const myPayments = payments.filter((p) => p.booking_id === r.id);
-    const myRefunds = refunds.filter((x) => x.booking_id === r.id);
-    const paid = myPayments.filter((p) => p.status === 'CAPTURED').reduce((s, p) => s + p.amount_paise, 0) - myRefunds.filter((x) => x.status !== 'FAILED').reduce((s, x) => s + x.amount_paise, 0);
+    const myPayments = paymentsById.get(r.id) ?? [];
+    const myRefunds = refundsById.get(r.id) ?? [];
+    let paid = 0;
+    for (const p of myPayments) if (p.status === 'CAPTURED') paid += p.amount_paise;
+    for (const x of myRefunds) if (x.status !== 'FAILED') paid -= x.amount_paise;
     const preview = cancellationPreview(r, paid, settings, now);
     const canPay = r.status === 'APPROVED' && (config.paymentsEnabled || config.demoPayments) && Boolean(r.payment_expires_at && r.payment_expires_at.getTime() > now.getTime());
     return {
@@ -85,10 +104,8 @@ export async function toBookings(db: Db, rows: BookingRow[], settings: Settings,
       cancellationPreview: preview,
       payments: myPayments.map((p) => toPayment(p, r.reference)),
       refunds: myRefunds.map((x) => ({ id: x.id, amountPaise: x.amount_paise, status: x.status, reason: x.reason, createdAt: x.created_at.toISOString() })),
-      refundRequests: requests
-        .filter((q) => q.booking_id === r.id)
-        .map((q) => ({ id: q.id, purpose: q.purpose, status: q.status, suggestedPaise: q.suggested_paise, approvedPaise: q.approved_paise, note: q.decision_note, createdAt: q.created_at.toISOString(), decidedAt: q.decided_at?.toISOString() ?? null })),
-      timeline: events.filter((e) => e.booking_id === r.id).map((e) => ({ status: e.to_status, at: e.created_at.toISOString(), note: e.note })),
+      refundRequests: (requestsById.get(r.id) ?? []).map((q) => ({ id: q.id, purpose: q.purpose, status: q.status, suggestedPaise: q.suggested_paise, approvedPaise: q.approved_paise, note: q.decision_note, createdAt: q.created_at.toISOString(), decidedAt: q.decided_at?.toISOString() ?? null })),
+      timeline: (eventsById.get(r.id) ?? []).map((e) => ({ status: e.to_status, at: e.created_at.toISOString(), note: e.note })),
       createdAt: r.created_at.toISOString(),
     } satisfies Booking;
   });

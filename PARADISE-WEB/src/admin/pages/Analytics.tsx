@@ -1,10 +1,10 @@
 import { GoldBeam } from '../../shared/GoldBeam';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ArrowDownUp, Lock } from 'lucide-react';
 import type { AnalyticsGranularity, AnalyticsReport, AnalyticsUnitRow, FleetUnit, User } from '../../../../shared/api-types';
 import { get, qs } from '../api';
 import { Bars, ComboChart, HBars } from '../charts';
-import { addDays, CITIES, EXPENSE_CATEGORIES, km, navigate, pct, rupees, SERVICE_TYPES, todayIst, useLoad } from '../lib';
+import { addDays, CITIES, EXPENSE_CATEGORIES, km, navigate, pct, rupees, SERVICE_TYPES, todayIst, useLoad, useSectionState } from '../lib';
 import { Card, Empty, ErrorBox, Field, Input, Segmented, Select, Skeleton, Stat } from '../ui';
 import { canSeeMoney } from './Dashboard';
 
@@ -22,17 +22,17 @@ function presetRange(p: Preset): { from: string; to: string } {
 type SortKey = 'netPaise' | 'revenuePaise' | 'maintenancePaise' | 'otherExpensesPaise' | 'utilization' | 'maintenanceCostPerKmPaise' | 'kmDriven';
 
 export function Analytics({ user }: { user: User }) {
-  const [preset, setPreset] = useState<Preset>('month');
-  const [custom, setCustom] = useState(() => ({ from: addDays(todayIst(), -29), to: todayIst() }));
-  const [gran, setGran] = useState<'' | AnalyticsGranularity>('');
-  const [unitId, setUnitId] = useState('');
-  const [city, setCity] = useState('');
-  const [sort, setSort] = useState<SortKey>('netPaise');
+  const [preset, setPreset] = useSectionState<Preset>('analytics:preset', 'month');
+  const [custom, setCustom] = useSectionState('analytics:custom', { from: addDays(todayIst(), -29), to: todayIst() });
+  const [gran, setGran] = useSectionState<'' | AnalyticsGranularity>('analytics:gran', '');
+  const [unitId, setUnitId] = useSectionState('analytics:unit', '');
+  const [city, setCity] = useSectionState('analytics:city', '');
+  const [sort, setSort] = useSectionState<SortKey>('analytics:sort', 'netPaise');
   const range = preset === 'custom' ? custom : presetRange(preset);
   const query = qs({ from: range.from, to: range.to, granularity: gran || undefined, unitId: unitId || undefined, city: city || undefined });
   const money = canSeeMoney(user);
-  const report = useLoad<AnalyticsReport>(money ? query : null, () => get(`/v1/staff/analytics${query}`));
-  const fleet = useLoad<FleetUnit[]>('fleet-a', () => get('/v1/staff/fleet'));
+  const report = useLoad<AnalyticsReport>(money ? `analytics:${query}` : null, () => get(`/v1/staff/analytics${query}`));
+  const fleet = useLoad<FleetUnit[]>('fleet', () => get('/v1/staff/fleet'));
   const r = report.data;
   const rows = useMemo(() => [...(r?.byUnit ?? [])].sort((a, b) => ((b[sort] as number | null) ?? -Infinity) - ((a[sort] as number | null) ?? -Infinity)), [r, sort]);
 

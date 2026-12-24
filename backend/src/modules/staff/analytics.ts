@@ -95,13 +95,32 @@ export async function analytics(db: Db, input: AnalyticsInput): Promise<Analytic
     query<{ period: string; revenue: string; expenses: string; bookings: number; km: number }>(
       db,
       `WITH ${EARNED_CTE}, ${COSTS_CTE}, ${UNITS_CTE},
-       p AS (SELECT d::date AS start FROM generate_series(date_trunc($5, $1::date), $2::date, ('1 ' || $5)::interval) d)
+       p AS (SELECT d::date AS start FROM generate_series(date_trunc($5, $1::date), $2::date, ('1 ' || $5)::interval) d),
+       rev AS (
+         SELECT date_trunc($5, e.pickup_day)::date AS bucket,
+                COALESCE(sum(e.earned), 0)::bigint AS revenue,
+                (count(*) FILTER (WHERE e.counted))::int AS bookings,
+                COALESCE(sum(${KM}) FILTER (WHERE e.counted), 0)::int AS km
+           FROM earned e JOIN units un ON un.id = e.unit_id
+          WHERE e.pickup_day BETWEEN $1::date AND $2::date
+          GROUP BY 1
+       ),
+       cost AS (
+         SELECT date_trunc($5, c.day)::date AS bucket,
+                COALESCE(sum(c.amount), 0)::bigint AS expenses
+           FROM costs c JOIN units un ON un.id = c.unit_id
+          WHERE c.day BETWEEN $1::date AND $2::date
+          GROUP BY 1
+       )
        SELECT to_char(p.start, 'YYYY-MM-DD') AS period,
-              (SELECT COALESCE(sum(e.earned), 0) FROM earned e JOIN units un ON un.id = e.unit_id WHERE date_trunc($5, e.pickup_day)::date = p.start AND e.pickup_day BETWEEN $1::date AND $2::date)::bigint AS revenue,
-              (SELECT COALESCE(sum(c.amount), 0) FROM costs c JOIN units un ON un.id = c.unit_id WHERE date_trunc($5, c.day)::date = p.start AND c.day BETWEEN $1::date AND $2::date)::bigint AS expenses,
-              (SELECT count(*) FROM earned e JOIN units un ON un.id = e.unit_id WHERE e.counted AND date_trunc($5, e.pickup_day)::date = p.start AND e.pickup_day BETWEEN $1::date AND $2::date)::int AS bookings,
-              (SELECT COALESCE(sum(${KM}), 0) FROM earned e JOIN units un ON un.id = e.unit_id WHERE e.counted AND date_trunc($5, e.pickup_day)::date = p.start AND e.pickup_day BETWEEN $1::date AND $2::date)::int AS km
-         FROM p ORDER BY p.start`,
+              COALESCE(rev.revenue, 0)::bigint AS revenue,
+              COALESCE(cost.expenses, 0)::bigint AS expenses,
+              COALESCE(rev.bookings, 0)::int AS bookings,
+              COALESCE(rev.km, 0)::int AS km
+         FROM p
+         LEFT JOIN rev ON rev.bucket = p.start
+         LEFT JOIN cost ON cost.bucket = p.start
+        ORDER BY p.start`,
       [...params, granularity],
     ),
     query<{ category: string; kind: 'service' | 'expense'; amount: string }>(

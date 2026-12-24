@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, History, Play, RefreshCw, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import type { LearningCategoryKey, LearningCenterDashboard, User } from '../../../../shared/api-types';
 import { del, get, patch, post } from '../api';
-import { errorText } from '../lib';
-import { Skeleton, toast } from '../ui';
+import { errorText, useLoad } from '../lib';
+import { ErrorBox, Skeleton, toast } from '../ui';
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? 'No data yet' : `${(v * 100).toFixed(1)}%`);
 
@@ -15,33 +15,18 @@ const CATEGORY_LABELS: { key: LearningCategoryKey; label: string; hint: string }
 ];
 
 export function LearningCenter({ user }: { user: User }) {
-  const [data, setData] = useState<LearningCenterDashboard | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { data, error, loading, reload } = useLoad<LearningCenterDashboard>(
+    'learning-center',
+    () => get('/v1/staff/assistant/learning/center'),
+  );
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setError(null);
-      const d = await get<LearningCenterDashboard>('/v1/staff/assistant/learning/center');
-      setData(d);
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const runAction = async (key: string, fn: () => Promise<unknown>, okMsg: string) => {
     setBusy(key);
     try {
       await fn();
       toast(okMsg);
-      await load();
+      reload();
     } catch (e) {
       toast(errorText(e), 'bad');
     } finally {
@@ -49,7 +34,7 @@ export function LearningCenter({ user }: { user: User }) {
     }
   };
 
-  if (loading) {
+  if (loading && !data) {
     return (
       <div className="page">
         <Skeleton h={44} className="skel-title" />
@@ -59,17 +44,14 @@ export function LearningCenter({ user }: { user: User }) {
     );
   }
 
-  if (error || !data) {
+  if (error && !data) {
     return (
       <div className="page">
-        <div className="card note-bad">
-          <b>Could not load Learning Center</b>
-          <p className="muted small">{error ?? 'Unknown error.'}</p>
-          <button className="btn btn-secondary" onClick={() => void load()}>Retry</button>
-        </div>
+        <ErrorBox error={error} onRetry={reload} />
       </div>
     );
   }
+  if (!data) return null;
 
   const m = data.measured;
   const ev = data.latestEval;
@@ -77,6 +59,7 @@ export function LearningCenter({ user }: { user: User }) {
 
   return (
     <div className="page">
+      {error ? <ErrorBox error={error} onRetry={reload} /> : null}
       <div className="page-head row spread" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div className="row gap-xs">

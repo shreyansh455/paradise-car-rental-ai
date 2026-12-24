@@ -28,7 +28,7 @@ export function Dashboard({ user }: { user: User }) {
     () => get(`/v1/staff/analytics${qs({ from: yearAgo, to: today, granularity: 'month' })}`),
     { events: ['payment:updated', 'refund:approved'], pollMs: 120_000 },
   );
-  const services = useLoad<ServiceOverview>('svc', () => get('/v1/staff/services'), { events: ['inventory:updated'], pollMs: 60_000 });
+  const services = useLoad<ServiceOverview>('svc-page', () => get('/v1/staff/services'), { events: ['inventory:updated'], pollMs: 60_000 });
   // Refunds waiting for approval (D-037): a card at the top, which is also how phones reach the Refunds page.
   const seesRefunds = user.role === 'ADMIN' || user.permissions.includes('payments:refund') || user.permissions.includes('bookings:manage');
   const refunds = useLoad<{ items: StaffRefundRequest[] }>(
@@ -70,7 +70,7 @@ export function Dashboard({ user }: { user: User }) {
         <Card>
           <Empty icon={<Lock size={22} />} title="Money figures are for admins" body="Ask an admin for the reports permission to see revenue, expenses and profit. Fleet and bookings are open to you." />
         </Card>
-      ) : month.error ? (
+      ) : month.error && !m ? (
         <ErrorBox error={month.error} onRetry={month.reload} />
       ) : !m ? (
         <div className="grid-4">
@@ -80,6 +80,7 @@ export function Dashboard({ user }: { user: User }) {
         </div>
       ) : (
         <>
+          {month.error ? <ErrorBox error={month.error} onRetry={month.reload} /> : null}
           <div className="hero-grid">
             <GoldBeam className="beam-fill">
             <Card glow className="hero-card">

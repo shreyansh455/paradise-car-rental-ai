@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { BookingStatus, ExpenseCategory, FleetUnitState, RealtimeEvent, ServiceType } from '../../../shared/api-types';
-import { flushSync } from 'react-dom';
 import { ApiError, onSession } from './api';
 import { subscribeRealtime, useRealtimeStatus } from './realtime';
 
@@ -112,28 +111,13 @@ const subscribeRoute = (cb: () => void) => {
   routeSubs.add(cb);
   return () => routeSubs.delete(cb);
 };
-type ViewTransitionDoc = Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
-const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// The route a running transition is moving to: the hashchange that navigate() causes must not start a second one.
-let pendingRoute: string | null = null;
-
+// Direct synchronous commit avoids full-page ViewTransition bitmap capture stalls and AbortError noise on fast clicks.
 function commitRoute(next: string) {
-  if (next === route || next === pendingRoute) return;
-  pendingRoute = next;
-  const apply = () => {
-    pendingRoute = null;
-    route = next;
-    flushSync(() => routeSubs.forEach((cb) => cb()));
-    window.scrollTo(0, 0);
-  };
-  const doc = document as ViewTransitionDoc;
-  if (!doc.startViewTransition || reducedMotion() || document.visibilityState !== 'visible') return apply();
-  document.documentElement.classList.add('vt-page');
-  doc
-    .startViewTransition(apply)
-    .finished.catch(() => undefined)
-    .finally(() => document.documentElement.classList.remove('vt-page'));
+  if (next === route) return;
+  route = next;
+  routeSubs.forEach((cb) => cb());
+  window.scrollTo(0, 0);
 }
 
 if (typeof window !== 'undefined') window.addEventListener('hashchange', () => commitRoute(getHash()));
@@ -149,37 +133,80 @@ export const navigate = (path: string) => {
 
 // ---------------------------------------------------------------- data loading
 
+const sectionState = new Map<string, unknown>();
+
+/** Persists local filter/search/tab state across admin section switches (cleared on sign-out). */
+export function useSectionState<T>(key: string, initial: T): [T, (next: T | ((prev: T) => T)) => void] {
+  const [val, setVal] = useState<T>(() => (sectionState.has(key) ? (sectionState.get(key) as T) : initial));
+  const set = useCallback(
+    (next: T | ((prev: T) => T)) => {
+      setVal((prev) => {
+        const resolved = typeof next === 'function' ? (next as (p: T) => T)(prev) : next;
+        sectionState.set(key, resolved);
+        return resolved;
+      });
+    },
+    [key],
+  );
+  return [val, set];
+}
+
 export interface Loaded<T> {
   data: T | undefined;
   error: ApiError | null;
   loading: boolean;
+  refreshing: boolean;
   reload: () => void;
   setData: (d: T) => void;
 }
 
-/*
- * Data already loaded is kept per key for this session (BUG-062): opening a page again shows its last data at once and
- * refreshes it quietly, instead of an empty skeleton that pops into content halfway through the page transition.
- * Cleared on sign-out.
- */
-const loadCache = new Map<string, unknown>();
+interface CacheEntry {
+  data: unknown;
+  fetchedAt: number;
+}
+
+const DEFAULT_STALE_MS = 30_000;
+const loadCache = new Map<string, CacheEntry>();
 const inFlightLoads = new Map<string, Promise<unknown>>();
 onSession((u) => {
   if (!u) {
     loadCache.clear();
     inFlightLoads.clear();
+    sectionState.clear();
   }
 });
 
-/** Loads data for a page ahead of time (idle after sign-in), under the same key the page uses. */
-export async function warmLoad<T>(key: string, fetcher: () => Promise<T>): Promise<T | undefined> {
-  if (loadCache.has(key)) return loadCache.get(key) as T;
+/** Drops matching cached entries so subsequent opens fetch fresh data cleanly. */
+export function invalidateLoad(prefixOrKey: string) {
+  for (const k of loadCache.keys()) {
+    if (k === prefixOrKey || k.startsWith(prefixOrKey)) loadCache.delete(k);
+  }
+}
+
+function fetchShared<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  let pending = inFlightLoads.get(key) as Promise<T> | undefined;
+  if (!pending) {
+    pending = fetcher()
+      .then((d) => {
+        loadCache.set(key, { data: d, fetchedAt: Date.now() });
+        return d;
+      })
+      .finally(() => {
+        if (inFlightLoads.get(key) === pending) inFlightLoads.delete(key);
+      });
+    inFlightLoads.set(key, pending);
+  }
+  return pending;
+}
+
+/** Loads data for a page ahead of time (idle after sign-in), sharing in-flight work with mounted hooks. */
+export async function warmLoad<T>(key: string, fetcher: () => Promise<T>, staleTimeMs = DEFAULT_STALE_MS): Promise<T | undefined> {
+  const cached = loadCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < staleTimeMs) return cached.data as T;
   try {
-    const d = await fetcher();
-    loadCache.set(key, d);
-    return d;
+    return await fetchShared(key, fetcher);
   } catch {
-    return undefined;
+    return cached?.data as T | undefined;
   }
 }
 
@@ -190,51 +217,81 @@ export interface LoadOptions {
   pollMs?: number;
   /** Automatically refetch when the browser tab becomes visible again (default true). */
   refetchOnFocus?: boolean;
+  /** Duration cached data stays fresh on section revisit without background refetching. Defaults to 30s. */
+  staleTimeMs?: number;
 }
 
-/** Fetches when `key` changes; shows the last data for that key (or the previous data) while reloading, so screens do not flash. */
+/** Fetches when `key` changes or `reload()` is called; fresh cached entries render immediately with zero skeleton or duplicate network request. */
 export function useLoad<T>(key: string | null, fetcher: () => Promise<T>, opts?: LoadOptions): Loaded<T> {
-  const [data, setDataState] = useState<T | undefined>(() => (key ? (loadCache.get(key) as T | undefined) : undefined));
+  const staleTimeMs = opts?.staleTimeMs ?? DEFAULT_STALE_MS;
+  const cachedEntry = key ? loadCache.get(key) : undefined;
+  const [data, setDataState] = useState<T | undefined>(() => (cachedEntry ? (cachedEntry.data as T) : undefined));
   const [error, setError] = useState<ApiError | null>(null);
-  const [loading, setLoading] = useState(Boolean(key));
+  const [loading, setLoading] = useState(() => Boolean(key && !cachedEntry));
+  const [refreshing, setRefreshing] = useState(false);
+  const [forceTick, setForceTick] = useState(0);
+  const forcedKeyRef = useRef<string | null>(null);
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const fetchRef = useRef(fetcher);
+  fetchRef.current = fetcher;
   const rtStatus = useRealtimeStatus();
+
+  const reload = useCallback(() => {
+    forcedKeyRef.current = keyRef.current;
+    setForceTick((t) => t + 1);
+  }, []);
   const setData = useCallback(
     (d: T) => {
-      if (key) loadCache.set(key, d);
+      if (key) loadCache.set(key, { data: d, fetchedAt: Date.now() });
       setDataState(d);
+      setError(null);
     },
     [key],
   );
-  const [tick, setTick] = useState(0);
-  const fetchRef = useRef(fetcher);
-  fetchRef.current = fetcher;
-  const reload = useCallback(() => setTick((t) => t + 1), []);
+
   useEffect(() => {
-    if (!key) return;
-    let live = true;
-    setLoading(true);
-    if (loadCache.has(key)) setDataState(loadCache.get(key) as T);
-    // Deduplicate concurrent identical GETs (e.g. App sidebar + Dashboard both requesting 'refunds-waiting').
-    let pending = inFlightLoads.get(key) as Promise<T> | undefined;
-    if (!pending) {
-      pending = fetchRef.current().finally(() => {
-        if (inFlightLoads.get(key) === pending) inFlightLoads.delete(key);
-      });
-      inFlightLoads.set(key, pending);
+    if (!key) {
+      setDataState(undefined);
+      setError(null);
+      setLoading(false);
+      setRefreshing(false);
+      return;
     }
-    pending
+    const force = forcedKeyRef.current === key;
+    if (force) forcedKeyRef.current = null;
+    const entry = loadCache.get(key);
+    const isFresh = Boolean(entry && !force && Date.now() - entry.fetchedAt < staleTimeMs);
+    if (entry) setDataState(entry.data as T);
+    else setDataState(undefined);
+    setError(null);
+    if (isFresh) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    let live = true;
+    setLoading(!entry);
+    setRefreshing(Boolean(entry));
+    fetchShared(key, () => fetchRef.current())
       .then((d) => {
         if (!live) return;
-        loadCache.set(key, d);
         setDataState(d);
         setError(null);
       })
-      .catch((e) => live && setError(e instanceof ApiError ? e : new ApiError(0, 'ERROR', String(e))))
-      .finally(() => live && setLoading(false));
+      .catch((e) => {
+        if (!live) return;
+        setError(e instanceof ApiError ? e : new ApiError(0, 'ERROR', String(e)));
+      })
+      .finally(() => {
+        if (!live) return;
+        setLoading(false);
+        setRefreshing(false);
+      });
     return () => {
       live = false;
     };
-  }, [key, tick]);
+  }, [key, forceTick, staleTimeMs]);
 
   const eventsKey = opts?.events?.join(',') ?? '';
   const refetchOnFocus = opts?.refetchOnFocus !== false;
@@ -245,7 +302,10 @@ export function useLoad<T>(key: string | null, fetcher: () => Promise<T>, opts?:
     const schedule = () => {
       if (document.visibilityState === 'hidden') return;
       clearTimeout(timer);
-      timer = setTimeout(() => setTick((t) => t + 1), 150);
+      timer = setTimeout(() => {
+        forcedKeyRef.current = keyRef.current;
+        setForceTick((t) => t + 1);
+      }, 150);
     };
     const off = subscribeRealtime((ev) => {
       if (ev === '__sync' && refetchOnFocus) schedule();
@@ -262,12 +322,15 @@ export function useLoad<T>(key: string | null, fetcher: () => Promise<T>, opts?:
     // Fast fallback polling when disconnected; gentle safety-net poll when Socket.IO is connected.
     const interval = rtStatus === 'connected' ? Math.max(60_000, opts.pollMs * 3) : opts.pollMs;
     const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') setTick((t) => t + 1);
+      if (document.visibilityState === 'visible') {
+        forcedKeyRef.current = keyRef.current;
+        setForceTick((t) => t + 1);
+      }
     }, interval);
     return () => window.clearInterval(id);
   }, [key, opts?.pollMs, rtStatus]);
 
-  return { data, error, loading, reload, setData };
+  return { data, error, loading, refreshing, reload, setData };
 }
 
 export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : 'Something went wrong.');

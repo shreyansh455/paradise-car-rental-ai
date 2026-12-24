@@ -34,6 +34,8 @@ let status: RealtimeStatus = 'offline';
 let currentToken: string | null = null;
 let refreshTried = false;
 let initialized = false;
+let wasDisconnected = false;
+let hiddenAt = 0;
 const statusSubs = new Set<() => void>();
 const eventSubs = new Set<Listener>();
 
@@ -55,6 +57,7 @@ function disconnect() {
   }
   currentToken = null;
   refreshTried = false;
+  wasDisconnected = false;
   setStatus('offline');
 }
 
@@ -92,15 +95,25 @@ function connect(token: string) {
   socket.on('connect', () => {
     refreshTried = false;
     setStatus('connected');
-    notifyListeners('__sync');
+    // Only resync screens when recovering from a real drop; initial post-login mount already loads fresh data.
+    if (wasDisconnected) {
+      wasDisconnected = false;
+      notifyListeners('__sync');
+    }
   });
 
   socket.on('disconnect', (reason) => {
-    if (reason === 'io client disconnect') setStatus('offline');
-    else setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting');
+    if (reason === 'io client disconnect') {
+      wasDisconnected = false;
+      setStatus('offline');
+    } else {
+      wasDisconnected = true;
+      setStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'reconnecting');
+    }
   });
 
   socket.on('connect_error', (err) => {
+    wasDisconnected = true;
     const code = err?.message ?? '';
     if ((code === 'TOKEN_EXPIRED' || code === 'SESSION_INVALID' || code === 'UNAUTHORIZED') && !refreshTried) {
       refreshTried = true;
@@ -144,10 +157,17 @@ function ensureInit() {
   });
   window.addEventListener('offline', () => setStatus('offline'));
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+      return;
+    }
     if (document.visibilityState === 'visible') {
       const token = getAccessToken();
-      if (token && (!socket || !socket.connected)) connect(token);
-      notifyListeners('__sync');
+      const staleHidden = hiddenAt > 0 && Date.now() - hiddenAt >= 8_000;
+      const disconnected = Boolean(token && (!socket || !socket.connected));
+      hiddenAt = 0;
+      if (disconnected && token) connect(token);
+      if (staleHidden || disconnected) notifyListeners('__sync');
     }
   });
 }

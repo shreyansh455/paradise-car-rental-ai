@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { Archive, Pause, Play, Plus, Search, Tag } from 'lucide-react';
 import type {
   Coupon,
@@ -11,8 +11,8 @@ import type {
   User,
 } from '../../../../shared/api-types';
 import { del, get, patch, post } from '../api';
-import { errorText, rupees } from '../lib';
-import { Modal, Skeleton, toast } from '../ui';
+import { errorText, invalidateLoad, rupees, useLoad, useSectionState } from '../lib';
+import { ErrorBox, Modal, Skeleton, toast } from '../ui';
 
 const STATUS_TABS = ['ALL', 'ACTIVE', 'SCHEDULED', 'PAUSED', 'INACTIVE', 'EXPIRED', 'EXHAUSTED', 'ARCHIVED'] as const;
 const CATEGORIES = ['Hatchback', 'Sedan', 'SUV', 'Luxury'] as const;
@@ -49,43 +49,42 @@ export function Coupons({ user }: { user: User }) {
   const canManage = user.role === 'ADMIN' || user.permissions.includes('pricing:manage');
   const canReports = user.role === 'ADMIN' || user.permissions.includes('reports:view');
 
-  const [items, setItems] = useState<Coupon[]>([]);
-  const [analytics, setAnalytics] = useState<CouponAnalyticsReport | null>(null);
-  const [redemptions, setRedemptions] = useState<CouponRedemptionRow[]>([]);
-  const [fleet, setFleet] = useState<FleetUnit[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [statusTab, setStatusTab] = useState<(typeof STATUS_TABS)[number]>('ALL');
-  const [q, setQ] = useState('');
+  const [statusTab, setStatusTab] = useSectionState<(typeof STATUS_TABS)[number]>('coupons:tab', 'ALL');
+  const [q, setQ] = useSectionState('coupons:q', '');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Coupon | null>(null);
   const [form, setForm] = useState<CouponWriteBody>(emptyForm());
   const [vehFilter, setVehFilter] = useState('');
   const [saving, setSaving] = useState(false);
-  const [selectedHistory, setSelectedHistory] = useState<string | null>(null);
+  const [selectedHistory, setSelectedHistory] = useSectionState<string | null>('coupons:history', null);
 
-  const loadAll = useCallback(async () => {
-    try {
-      const [cRes, fRes, rRes] = await Promise.all([
-        get<{ items: Coupon[] }>(`/v1/staff/coupons${statusTab === 'ARCHIVED' ? '?status=ARCHIVED' : ''}`),
-        get<FleetUnit[]>('/v1/staff/fleet'),
-        get<{ items: CouponRedemptionRow[] }>(`/v1/staff/coupons/redemptions${selectedHistory ? `?couponId=${selectedHistory}` : ''}`),
-      ]);
-      setItems(cRes.items ?? []);
-      setFleet(fRes ?? []);
-      setRedemptions(rRes.items ?? []);
-      if (canReports) {
-        setAnalytics(await get<CouponAnalyticsReport>('/v1/staff/coupons/analytics'));
-      }
-    } catch (e) {
-      toast(errorText(e), 'bad');
-    } finally {
-      setLoading(false);
-    }
-  }, [statusTab, selectedHistory, canReports]);
+  const couponsKey = statusTab === 'ARCHIVED' ? 'coupons:ARCHIVED' : 'coupons:active';
+  const couponsLoad = useLoad<{ items: Coupon[] }>(
+    couponsKey,
+    () => get(`/v1/staff/coupons${statusTab === 'ARCHIVED' ? '?status=ARCHIVED' : ''}`),
+  );
+  const fleetLoad = useLoad<FleetUnit[]>('fleet', () => get('/v1/staff/fleet'));
+  const redemptionsLoad = useLoad<{ items: CouponRedemptionRow[] }>(
+    `coupons:redemptions:${selectedHistory ?? 'all'}`,
+    () => get(`/v1/staff/coupons/redemptions${selectedHistory ? `?couponId=${selectedHistory}` : ''}`),
+  );
+  const analyticsLoad = useLoad<CouponAnalyticsReport>(
+    canReports ? 'coupons:analytics' : null,
+    () => get('/v1/staff/coupons/analytics'),
+  );
 
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+  const loadAll = useCallback(() => {
+    invalidateLoad('coupons');
+    couponsLoad.reload();
+    redemptionsLoad.reload();
+    if (canReports) analyticsLoad.reload();
+  }, [couponsLoad, redemptionsLoad, analyticsLoad, canReports]);
+
+  const items = couponsLoad.data?.items ?? [];
+  const fleet = fleetLoad.data ?? [];
+  const redemptions = redemptionsLoad.data?.items ?? [];
+  const analytics = analyticsLoad.data ?? null;
+  const loading = !couponsLoad.data && couponsLoad.loading;
 
   const uniqueModels = useMemo(() => {
     const map = new Map<string, { vehicleId: string; name: string; category: string; regs: string[] }>();
@@ -168,7 +167,7 @@ export function Coupons({ user }: { user: User }) {
       else await post('/v1/staff/coupons', payload);
       toast(editing ? 'Coupon updated.' : 'Coupon created.');
       setModalOpen(false);
-      await loadAll();
+      loadAll();
     } catch (err) {
       toast(errorText(err), 'bad');
     } finally {
@@ -180,7 +179,7 @@ export function Coupons({ user }: { user: User }) {
     try {
       await post(`/v1/staff/coupons/${c.id}/status`, { status: next });
       toast(`${c.code} set to ${next}.`);
-      await loadAll();
+      loadAll();
     } catch (err) {
       toast(errorText(err), 'bad');
     }
@@ -191,11 +190,19 @@ export function Coupons({ user }: { user: User }) {
     try {
       await del(`/v1/staff/coupons/${c.id}`);
       toast(`${c.code} archived.`);
-      await loadAll();
+      loadAll();
     } catch (err) {
       toast(errorText(err), 'bad');
     }
   };
+
+  if (couponsLoad.error && !couponsLoad.data) {
+    return (
+      <div className="page">
+        <ErrorBox error={couponsLoad.error} onRetry={loadAll} />
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -209,6 +216,7 @@ export function Coupons({ user }: { user: User }) {
 
   return (
     <div className="page">
+      {couponsLoad.error ? <ErrorBox error={couponsLoad.error} onRetry={loadAll} /> : null}
       <div className="page-head row spread" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div className="row gap-xs"><Tag size={18} className="gold-text" /><h1>Marketing · Coupons &amp; Discounts</h1></div>

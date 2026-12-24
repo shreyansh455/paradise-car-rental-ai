@@ -1059,7 +1059,7 @@ export function Tracking({ user, unitParam }: { user: User; unitParam?: string }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [picker, full, mode, selectedId, close]);
   // A click outside the map types closes them.
   useEffect(() => {
     if (!picker) return;

@@ -38,11 +38,14 @@ const LearningCenter = lazy(() => load.learning().then((m) => ({ default: m.Lear
 const AssistantPage = lazy(() => load.assistant().then((m) => ({ default: m.AssistantPage })));
 const AssistantLauncher = lazy(() => load.assistant().then((m) => ({ default: m.AssistantLauncher })));
 function prefetchConsole() {
-  // The map page (MapLibre, ~300 kB) is not prefetched: it loads only when Live is opened.
+  // Warm only high-frequency console modules and shared endpoints after initial Dashboard paint settles (skip heavy Tracking/MapLibre & rare admin tools).
   const all = () => {
-    Object.entries(load).forEach(([k, l]) => k !== 'tracking' && void l().catch(() => undefined));
-    // The Fleet and Service pages' data, and the car photos (large, from other sites), so the first visit opens without
-    // a skeleton or a decoding hitch mid-transition (BUG-062).
+    void load.fleet().catch(() => undefined);
+    void load.bookings().catch(() => undefined);
+    void load.services().catch(() => undefined);
+    void load.analytics().catch(() => undefined);
+    void load.refunds().catch(() => undefined);
+    void load.coupons().catch(() => undefined);
     void warmLoad<FleetUnit[]>('fleet', () => get('/v1/staff/fleet')).then((units) => {
       // Only pre-decode the first 6 visible thumbnails so login does not saturate mobile bandwidth/CPU.
       for (const u of (units ?? []).slice(0, 6)) {
@@ -55,10 +58,10 @@ function prefetchConsole() {
       }
     });
     void warmLoad('svc-page', () => get('/v1/staff/services'));
+    void warmLoad('b:IN_REVIEW::', () => get('/v1/staff/bookings?status=IN_REVIEW&limit=50'));
   };
-  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-  if (idle) idle(all, { timeout: 2000 });
-  else window.setTimeout(all, 800);
+  // Defer background prefetch past initial Dashboard analytics/services paint so chunks and fleet preloads never contend with login.
+  window.setTimeout(all, 1500);
 }
 
 /** While a page's code arrives (normally prefetched already): the page's shape, not a blank. */
@@ -155,16 +158,20 @@ function ConnectionBadge() {
   );
 }
 
-function Console({ user, notice, theme, toggleTheme, route }: { user: User | null; notice?: string; theme: Theme; toggleTheme: () => void; route: string }) {
-  const staff = Boolean(user && user.role !== 'CUSTOMER' && !user.mustChangePassword);
-  // Refunds waiting for approval (D-037): stays live via Socket.IO + fallback polling across every route.
-  const seesRefunds = staff && Boolean(user && (user.role === 'ADMIN' || user.permissions.includes('payments:refund') || user.permissions.includes('bookings:manage')));
+/** Isolated subscription so sidebar badge updates never re-render the active console page. */
+function RefundsBadge({ user }: { user: User }) {
+  const seesRefunds = user.role === 'ADMIN' || user.permissions.includes('payments:refund') || user.permissions.includes('bookings:manage');
   const waiting = useLoad<{ items: StaffRefundRequest[] }>(
     seesRefunds ? 'refunds-waiting' : null,
     () => get('/v1/staff/refund-requests?status=PENDING'),
     { events: ['refund:requested', 'refund:approved', 'refund:rejected', 'refund:updated', 'booking:cancelled'], pollMs: 20_000 },
   );
-  const waitingRefunds = waiting.data?.items.length ?? 0;
+  const count = waiting.data?.items.length ?? 0;
+  return count ? <span className="nav-badge num">{count}</span> : null;
+}
+
+function Console({ user, notice, theme, toggleTheme, route }: { user: User | null; notice?: string; theme: Theme; toggleTheme: () => void; route: string }) {
+  const staff = Boolean(user && user.role !== 'CUSTOMER' && !user.mustChangePassword);
   useEffect(() => {
     if (staff) prefetchConsole();
   }, [staff]);
@@ -236,7 +243,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
               {activeNav === n.path ? <span className="nav-pill" aria-hidden /> : null}
               <n.icon size={19} />
               <span>{n.label}</span>
-              {n.path === '/refunds' && waitingRefunds ? <span className="nav-badge num">{waitingRefunds}</span> : null}
+              {n.path === '/refunds' ? <RefundsBadge user={user} /> : null}
             </a>
           ))}
         </nav>
@@ -283,7 +290,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         </div>
       </header>
 
-      <main className="main" key={section ?? 'home'}>
+      <main className="main">
         <Suspense fallback={<PageLoading />}>{page}</Suspense>
       </main>
 

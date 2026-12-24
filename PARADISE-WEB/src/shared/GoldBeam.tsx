@@ -1,16 +1,38 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BorderBeam, type BorderBeamProps } from 'border-beam';
 
-/** The page theme as set on <html data-theme> by the website and the web admin; follows the toggle live. */
+const readPageTheme = (): 'dark' | 'light' =>
+  typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+
+let cachedTheme: 'dark' | 'light' = readPageTheme();
+const themeListeners = new Set<() => void>();
+let themeObserver: MutationObserver | null = null;
+
+function subscribePageTheme(cb: () => void) {
+  themeListeners.add(cb);
+  if (typeof document !== 'undefined' && !themeObserver) {
+    cachedTheme = readPageTheme();
+    themeObserver = new MutationObserver(() => {
+      const next = readPageTheme();
+      if (next !== cachedTheme) {
+        cachedTheme = next;
+        themeListeners.forEach((fn) => fn());
+      }
+    });
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+  return () => {
+    themeListeners.delete(cb);
+    if (themeListeners.size === 0 && themeObserver) {
+      themeObserver.disconnect();
+      themeObserver = null;
+    }
+  };
+}
+
+/** Single shared observer for `<html data-theme>` across all GoldBeam instances. */
 function usePageTheme(): 'dark' | 'light' {
-  const read = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
-  const [theme, setTheme] = useState<'dark' | 'light'>(read);
-  useEffect(() => {
-    const observer = new MutationObserver(() => setTheme(read()));
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => observer.disconnect();
-  }, []);
-  return theme;
+  return useSyncExternalStore(subscribePageTheme, () => cachedTheme, () => 'dark');
 }
 
 /**

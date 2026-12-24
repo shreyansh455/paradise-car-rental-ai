@@ -1,9 +1,8 @@
-import { GoldBeam } from '../../shared/GoldBeam';
-import { useMemo, useState } from 'react';
+import { memo, useMemo } from 'react';
 import { Search } from 'lucide-react';
 import type { FleetUnit, FleetUnitState, User } from '../../../../shared/api-types';
 import { get } from '../api';
-import { cityName, km, navigate, rupeesShort, STATE, useLoad } from '../lib';
+import { cityName, km, navigate, rupeesShort, STATE, useLoad, useSectionState } from '../lib';
 import { Card, CarThumb, Empty, ErrorBox, Input, Pill, ServiceBar, Skeleton } from '../ui';
 
 const FILTERS: { key: 'all' | FleetUnitState | 'SERVICE' | 'ALERTS'; label: string }[] = [
@@ -17,7 +16,7 @@ const FILTERS: { key: 'all' | FleetUnitState | 'SERVICE' | 'ALERTS'; label: stri
   { key: 'RETIRED', label: 'Inactive' },
 ];
 
-export function FleetCard({ u }: { u: FleetUnit }) {
+export const FleetCard = memo(function FleetCard({ u }: { u: FleetUnit }) {
   const st = STATE[u.state];
   const line =
     u.state === 'ON_RENT' || u.state === 'OVERDUE'
@@ -28,8 +27,7 @@ export function FleetCard({ u }: { u: FleetUnit }) {
           ? `Next: ${u.nextBooking.customerName} · ${new Date(u.nextBooking.pickupAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
           : 'No upcoming booking';
   return (
-    <GoldBeam hover className="beam-fill fx-lift">
-    <Card className={`fleet-card ${u.state === 'OVERDUE' ? 'card-alert' : ''}`} onClick={() => navigate(`/car/${u.unitId}`)}>
+    <Card className={`fleet-card fleet-hover fx-lift ${u.state === 'OVERDUE' ? 'card-alert' : ''}`} onClick={() => navigate(`/car/${u.unitId}`)}>
       <div className="fleet-media">
         <CarThumb src={u.imageUrl} alt={u.name} className="thumb-hero" />
         <div className="fleet-pill">
@@ -84,19 +82,35 @@ export function FleetCard({ u }: { u: FleetUnit }) {
         {u.status === 'ACTIVE' ? <ServiceBar u={u} /> : null}
       </div>
     </Card>
-    </GoldBeam>
   );
-}
+});
 
 export function Fleet({ user: _user }: { user: User }) {
   const fleet = useLoad<FleetUnit[]>('fleet', () => get('/v1/staff/fleet'));
-  const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('all');
+  const [q, setQ] = useSectionState('fleet:q', '');
+  const [filter, setFilter] = useSectionState<(typeof FILTERS)[number]['key']>('fleet:filter', 'all');
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: 0, AVAILABLE: 0, BOOKED: 0, ON_RENT: 0, MAINTENANCE: 0, SERVICE: 0, ALERTS: 0, RETIRED: 0 };
+    for (const u of fleet.data ?? []) {
+      if (u.status === 'ACTIVE') {
+        c.all++;
+        if (u.serviceAlert !== 'OK') c.SERVICE++;
+        if ((u.expiryAlerts ?? []).length > 0) c.ALERTS++;
+      }
+      if (u.state === 'ON_RENT' || u.state === 'OVERDUE') c.ON_RENT++;
+      else if (u.state in c) c[u.state]++;
+    }
+    return c;
+  }, [fleet.data]);
+
   const list = useMemo(() => {
-    const term = q.trim().toLowerCase().replace(/\s/g, '');
+    const term = q.trim().toLowerCase().replace(/[\s\-]/g, '');
     return (fleet.data ?? []).filter((u) => {
-      const hay = `${u.name}${u.brand}${u.variant ?? ''}${u.registrationNumber ?? ''}${u.fleetCode ?? ''}${u.nickname ?? ''}${u.vin ?? ''}${u.chassisNumber ?? ''}${u.engineNumber ?? ''}${u.color ?? ''}${u.homeCity ?? ''}${u.unitId}${u.vehicleId}`.toLowerCase().replace(/[\s\-]/g, '');
-      if (term && !hay.includes(term.replace(/[\s\-]/g, ''))) return false;
+      if (term) {
+        const hay = `${u.name}${u.brand}${u.variant ?? ''}${u.registrationNumber ?? ''}${u.fleetCode ?? ''}${u.nickname ?? ''}${u.vin ?? ''}${u.chassisNumber ?? ''}${u.engineNumber ?? ''}${u.color ?? ''}${u.homeCity ?? ''}${u.unitId}${u.vehicleId}`.toLowerCase().replace(/[\s\-]/g, '');
+        if (!hay.includes(term)) return false;
+      }
       if (filter === 'all') return u.status === 'ACTIVE';
       if (filter === 'SERVICE') return u.status === 'ACTIVE' && u.serviceAlert !== 'OK';
       if (filter === 'ALERTS') return u.status === 'ACTIVE' && (u.expiryAlerts ?? []).length > 0;
@@ -104,8 +118,6 @@ export function Fleet({ user: _user }: { user: User }) {
       return u.state === filter;
     });
   }, [fleet.data, q, filter]);
-  const count = (k: (typeof FILTERS)[number]['key']) =>
-    (fleet.data ?? []).filter((u) => (k === 'all' ? u.status === 'ACTIVE' : k === 'SERVICE' ? u.status === 'ACTIVE' && u.serviceAlert !== 'OK' : k === 'ALERTS' ? u.status === 'ACTIVE' && (u.expiryAlerts ?? []).length > 0 : k === 'ON_RENT' ? u.state === 'ON_RENT' || u.state === 'OVERDUE' : u.state === k)).length;
 
   return (
     <div className="page">
@@ -123,7 +135,7 @@ export function Fleet({ user: _user }: { user: User }) {
         {FILTERS.map((f) => (
           <button key={f.key} className={`chip ${filter === f.key ? 'on' : ''}`} onClick={() => setFilter(f.key)}>
             {f.label}
-            {fleet.data ? <span className="chip-n">{count(f.key)}</span> : null}
+            {fleet.data ? <span className="chip-n">{counts[f.key] ?? 0}</span> : null}
           </button>
         ))}
       </div>
@@ -136,11 +148,14 @@ export function Fleet({ user: _user }: { user: User }) {
           ))}
         </div>
       ) : list.length ? (
-        <div className="fleet-grid">
-          {list.map((u) => (
-            <FleetCard key={u.unitId} u={u} />
-          ))}
-        </div>
+        <>
+          {fleet.error ? <ErrorBox error={fleet.error} onRetry={fleet.reload} /> : null}
+          <div className="fleet-grid">
+            {list.map((u) => (
+              <FleetCard key={u.unitId} u={u} />
+            ))}
+          </div>
+        </>
       ) : (
         <Card>
           <Empty title="No cars here" body={filter === 'SERVICE' ? 'Every car is well within its service interval.' : 'Try another filter or search.'} />

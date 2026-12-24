@@ -16,7 +16,7 @@ import { cancellationPreview, createBookingWithHold, lockBooking, netPaid, reque
 import { approveRefund, listRefundRequests, rejectRefund } from '../refunds/service.ts';
 import { toBookings } from '../bookings/view.ts';
 import { customerSchema } from '../bookings/routes.ts';
-import { currentDocuments, MAX_DOCUMENT_BYTES, sniffImage, storeDocument, toDocument, type DocumentRow } from '../documents/service.ts';
+import { currentDocumentsForUsers, MAX_DOCUMENT_BYTES, sniffImage, storeDocument, toDocument, type DocumentRow } from '../documents/service.ts';
 import { priceTrip } from '../pricing/service.ts';
 import { recordOfflinePayment } from '../payments/service.ts';
 import { announceRefundRequest, notify } from '../notifications/service.ts';
@@ -70,50 +70,64 @@ export const staffRouter = Router();
 const idParam = z.uuid('Booking not found.');
 
 async function toStaffBookings(rows: BookingRow[]): Promise<StaffBooking[]> {
+  if (!rows.length) return [];
   const settings = await getSettings();
   const base = await toBookings(pool, rows, settings);
   const ids = rows.map((r) => r.id);
-  const [units, photos, readings, people] = await Promise.all([
-    query<{ id: string; registration_number: string | null; odometer_km: number }>(pool, 'SELECT id, registration_number, odometer_km FROM vehicle_units WHERE id = ANY($1)', [rows.map((r) => r.unit_id)]),
+  const unitIds = [...new Set(rows.map((r) => r.unit_id))];
+  const userIds = rows.map((r) => r.user_id);
+  const staffIds = [...new Set(rows.flatMap((r) => [r.handed_over_by, r.returned_by]).filter((x): x is string => Boolean(x)))];
+  const [units, photos, readings, people, docsByUser] = await Promise.all([
+    query<{ id: string; registration_number: string | null; odometer_km: number }>(pool, 'SELECT id, registration_number, odometer_km FROM vehicle_units WHERE id = ANY($1)', [unitIds]),
     query<{ id: string; booking_id: string; stage: 'PICKUP' | 'RETURN'; created_at: Date }>(pool, 'SELECT id, booking_id, stage, created_at FROM booking_photos WHERE booking_id = ANY($1) ORDER BY created_at', [ids]),
     rows.length === 1 ? odometerHistory(pool, { bookingId: rows[0]!.id }) : Promise.resolve([]),
-    query<{ id: string; name: string | null }>(pool, 'SELECT id, name FROM users WHERE id = ANY($1)', [rows.flatMap((r) => [r.handed_over_by, r.returned_by]).filter(Boolean)]),
+    staffIds.length ? query<{ id: string; name: string | null }>(pool, 'SELECT id, name FROM users WHERE id = ANY($1)', [staffIds]) : Promise.resolve([]),
+    currentDocumentsForUsers(pool, userIds),
   ]);
-  const nameOf = (id: string | null) => (id ? (people.find((p) => p.id === id)?.name ?? 'Staff') : null);
-  return Promise.all(
-    base.map(async (b, i) => {
-      const row = rows[i]!;
-      const docs = (await currentDocuments(pool, row.user_id)).map((d) => ({ ...toDocument(d), filePath: `/v1/staff/documents/${d.id}/file` }));
-      const unit = units.find((u) => u.id === row.unit_id);
-      return {
-        ...b,
-        userId: row.user_id,
-        unitId: row.unit_id,
-        unitRegistration: unit?.registration_number ?? null,
-        documents: docs,
-        handover: {
-          odometerOutKm: row.odometer_out_km,
-          odometerInKm: row.odometer_in_km,
-          kmDriven: row.odometer_in_km !== null && row.odometer_out_km !== null ? row.odometer_in_km - row.odometer_out_km : null,
-          drivenBy: row.driven_by,
-          scheduledPickupAt: row.pickup_at.toISOString(),
-          actualHandoverAt: row.handed_over_at?.toISOString() ?? null,
-          handoverCompletedBy: nameOf(row.handed_over_by),
-          handoverStatus: row.handed_over_at ? 'COMPLETED' : 'PENDING',
-          fuelLevelOut: row.fuel_level_out ?? null,
-          handoverChecklist: row.handover_checklist ?? {},
-          handoverNotes: row.handover_notes ?? null,
-          handedOverAt: row.handed_over_at?.toISOString() ?? null,
-          returnedAt: row.returned_at?.toISOString() ?? null,
-          handedOverBy: nameOf(row.handed_over_by),
-          returnedBy: nameOf(row.returned_by),
-          unitOdometerKm: unit?.odometer_km ?? 0,
-          photos: photos.filter((p) => p.booking_id === row.id).map((p) => ({ id: p.id, stage: p.stage, filePath: `/v1/staff/booking-photos/${p.id}/file`, createdAt: p.created_at.toISOString() })),
-          readings,
-        },
-      };
-    }),
-  );
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  const nameById = new Map(people.map((p) => [p.id, p.name ?? 'Staff']));
+  const photosByBooking = new Map<string, { id: string; stage: 'PICKUP' | 'RETURN'; filePath: string; createdAt: string }[]>();
+  for (const p of photos) {
+    let list = photosByBooking.get(p.booking_id);
+    if (!list) {
+      list = [];
+      photosByBooking.set(p.booking_id, list);
+    }
+    list.push({ id: p.id, stage: p.stage, filePath: `/v1/staff/booking-photos/${p.id}/file`, createdAt: p.created_at.toISOString() });
+  }
+  const nameOf = (id: string | null) => (id ? (nameById.get(id) ?? 'Staff') : null);
+  return base.map((b, i) => {
+    const row = rows[i]!;
+    const docs = (docsByUser.get(row.user_id) ?? []).map((d) => ({ ...toDocument(d), filePath: `/v1/staff/documents/${d.id}/file` }));
+    const unit = unitById.get(row.unit_id);
+    return {
+      ...b,
+      userId: row.user_id,
+      unitId: row.unit_id,
+      unitRegistration: unit?.registration_number ?? null,
+      documents: docs,
+      handover: {
+        odometerOutKm: row.odometer_out_km,
+        odometerInKm: row.odometer_in_km,
+        kmDriven: row.odometer_in_km !== null && row.odometer_out_km !== null ? row.odometer_in_km - row.odometer_out_km : null,
+        drivenBy: row.driven_by,
+        scheduledPickupAt: row.pickup_at.toISOString(),
+        actualHandoverAt: row.handed_over_at?.toISOString() ?? null,
+        handoverCompletedBy: nameOf(row.handed_over_by),
+        handoverStatus: row.handed_over_at ? 'COMPLETED' : 'PENDING',
+        fuelLevelOut: row.fuel_level_out ?? null,
+        handoverChecklist: row.handover_checklist ?? {},
+        handoverNotes: row.handover_notes ?? null,
+        handedOverAt: row.handed_over_at?.toISOString() ?? null,
+        returnedAt: row.returned_at?.toISOString() ?? null,
+        handedOverBy: nameOf(row.handed_over_by),
+        returnedBy: nameOf(row.returned_by),
+        unitOdometerKm: unit?.odometer_km ?? 0,
+        photos: photosByBooking.get(row.id) ?? [],
+        readings,
+      },
+    };
+  });
 }
 
 // ---------------------------------------------------------------- staff coupons & discounts
