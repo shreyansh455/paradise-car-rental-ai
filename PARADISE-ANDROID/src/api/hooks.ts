@@ -4,6 +4,7 @@ import { useRealtimeState } from './realtime';
 import { useSession } from '@/auth/session';
 import type {
   AdminAssistantResponse,
+  AdminBadges,
   AnalyticsGranularity,
   AnalyticsReport,
   BookingPhoto,
@@ -311,6 +312,16 @@ export const useAssistant = () => useMutation({ mutationFn: (messages: Assistant
 
 // ---------------------------------------------------------------- staff
 
+/** Server-side aggregate pending counts for Admin Bookings & Refunds badges (strictly RBAC-gated). */
+export const useAdminBadges = (enabled = true) =>
+  useQuery({
+    queryKey: ['admin-badges'],
+    enabled,
+    refetchInterval: smartPollInterval(20_000),
+    refetchIntervalInBackground: false,
+    queryFn: () => api.get<AdminBadges>('/v1/staff/badges'),
+  });
+
 export function useStaffBookings(status: string | undefined, q?: string, city?: string) {
   return useInfiniteQuery({
     queryKey: ['staff-bookings', status, q, city],
@@ -341,6 +352,7 @@ export function useMarkRefundProcessed() {
   return useMutation({
     mutationFn: (refundId: string) => api.post<void>(`/v1/staff/refunds/${refundId}/mark-processed`, {}),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['admin-badges'] });
       void qc.invalidateQueries({ queryKey: ['refund-requests'] });
       void qc.invalidateQueries({ queryKey: ['staff-booking'] });
       void qc.invalidateQueries({ queryKey: ['analytics'] });
@@ -355,6 +367,7 @@ export function useRefundDecision() {
     mutationFn: (d: { id: string; approve: boolean; amountPaise?: number; note?: string }) =>
       api.post<void>(`/v1/staff/refund-requests/${d.id}/${d.approve ? 'approve' : 'reject'}`, d.approve ? { amountPaise: d.amountPaise, note: d.note || undefined } : { note: d.note }),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['admin-badges'] });
       void qc.invalidateQueries({ queryKey: ['refund-requests'] });
       void qc.invalidateQueries({ queryKey: ['staff-booking'] });
       void qc.invalidateQueries({ queryKey: ['analytics'] });
@@ -382,6 +395,7 @@ export function useStaffAction(id: string) {
     mutationFn: ({ action, body }: { action: 'approve' | 'reject' | 'start' | 'complete' | 'cancel'; body?: unknown }) => api.post<StaffBooking>(`/v1/staff/bookings/${id}/${action}`, body ?? {}),
     onSuccess: (b) => {
       qc.setQueryData(['staff-booking', id], b);
+      void qc.invalidateQueries({ queryKey: ['admin-badges'] });
       void qc.invalidateQueries({ queryKey: ['staff-bookings'] });
       void qc.invalidateQueries({ queryKey: ['fleet'] });
       void qc.invalidateQueries({ queryKey: ['unit', b.unitId] });
@@ -737,7 +751,7 @@ export function useAssistantProposal() {
   const qc = useQueryClient();
   return {
     confirm: useMutation({
-      mutationFn: ({ id, language }: { id: string; language: AdminAssistantResponse['language'] }) => api.post<AdminAssistantResponse>(`/v1/staff/assistant/proposals/${id}/confirm`, { language }),
+      mutationFn: ({ id, language }: { id: string; language: AdminAssistantResponse['language'] }) => api.post<AdminAssistantResponse>(`/v1/staff/assistant/proposals/${id}/confirm`, { language, approvalChannel: 'ui_tap' }),
       onSuccess: (r) => {
         if (r.intent === 'EXECUTED') invalidateFleetData(qc);
       },

@@ -168,7 +168,11 @@ bookingsRouter.post('/', async (req, res) => {
     link: `/booking/${booking.id}`,
   });
   await notifyStaff('bookings:review', { type: 'STAFF_REVIEW_NEEDED', title: 'New booking to review', body: `${booking.reference}: ${booking.customer_name}, pickup ${formatIst(booking.pickup_at)}.`, link: `/staff/booking/${booking.id}` });
-  for (const e of expired) await notify(e.user_id, { type: 'BOOKING_EXPIRED', title: 'Booking request expired', body: `${e.reference} has expired and the car was released.`, link: `/booking/${e.id}` });
+  for (const e of expired) {
+    emitRealtime('booking:updated', { bookingId: e.id, reference: e.reference, status: 'EXPIRED', cityCode: e.pickup_city, vehicleId: e.vehicle_id, unitId: e.unit_id }, { userId: e.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+    emitRealtime('inventory:updated', { vehicleId: e.vehicle_id, unitId: e.unit_id, cityCode: e.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
+    await notify(e.user_id, { type: 'BOOKING_EXPIRED', title: 'Booking request expired', body: `${e.reference} has expired and the car was released.`, link: `/booking/${e.id}` });
+  }
 
   res.status(201).json((await toBookings(pool, [booking], settings))[0]);
 });

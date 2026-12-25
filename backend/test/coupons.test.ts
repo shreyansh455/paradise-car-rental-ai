@@ -217,11 +217,16 @@ describe('Smart Coupon Engine — Concurrency, Lifecycle, Refunds & Analytics', 
 
 describe('Paradise Intelligence — Hinglish Voice & Text Coupon Control', () => {
   test('creates, verifies, lists, updates and toggles coupons through confirmation flow', async () => {
-    // 1. All cars 10% coupon with auto-generated code
+    const tapConfirm = (id: string) =>
+      api.post(`/v1/staff/assistant/proposals/${id}/confirm`, { language: 'hinglish', approvalChannel: 'ui_tap' }, { token: admin.token });
+
+    // 1. All cars 10% coupon with auto-generated code (CRITICAL: voice "Haan" cannot bypass UI tap)
     const prop1 = await api.post('/v1/staff/assistant', { message: 'Saari cars mein 10 percent ka coupon bana do.' }, { token: admin.token });
     assert.equal(prop1.status, 200);
     assert.equal(prop1.body.intent, 'PROPOSAL', JSON.stringify(prop1.body));
-    const ok1 = await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
+    const voiceBlocked = await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
+    assert.equal(voiceBlocked.body.intent, 'PROPOSAL', JSON.stringify(voiceBlocked.body));
+    const ok1 = await tapConfirm(prop1.body.proposal.id);
     assert.equal(ok1.body.intent, 'EXECUTED', JSON.stringify(ok1.body));
     assert.equal(ok1.body.verified, true);
     assert.match(ok1.body.reply, /activate ho gaya hai/i);
@@ -230,7 +235,7 @@ describe('Paradise Intelligence — Hinglish Voice & Text Coupon Control', () =>
     const prop2 = await api.post('/v1/staff/assistant', { message: 'Ek coupon banao PARADISE500 naam se, 500 rupaye off.' }, { token: admin.token });
     assert.equal(prop2.body.intent, 'PROPOSAL');
     assert.match(prop2.body.reply, /PARADISE500/);
-    const ok2 = await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
+    const ok2 = await tapConfirm(prop2.body.proposal.id);
     assert.equal(ok2.body.intent, 'EXECUTED');
 
     // 3. List active coupons
@@ -241,16 +246,16 @@ describe('Paradise Intelligence — Hinglish Voice & Text Coupon Control', () =>
     // 4. Max uses per customer & max discount cap
     const lim = await api.post('/v1/staff/assistant', { message: 'Ek customer maximum 2 baar coupon use kar sake.' }, { token: admin.token });
     assert.equal(lim.body.intent, 'PROPOSAL');
-    await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
+    await tapConfirm(lim.body.proposal.id);
 
     const cap = await api.post('/v1/staff/assistant', { message: 'Coupon ki maximum discount limit 1000 rupaye rakho.' }, { token: admin.token });
     assert.equal(cap.body.intent, 'PROPOSAL');
-    await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
+    await tapConfirm(cap.body.proposal.id);
 
     // 5. Deactivate & reactivate PARADISE500
     const off = await api.post('/v1/staff/assistant', { message: 'PARADISE500 ko band kar do.' }, { token: admin.token });
     assert.equal(off.body.intent, 'PROPOSAL');
-    await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
+    await tapConfirm(off.body.proposal.id);
     const rowOff = (await h.db.pool.query(`SELECT status, max_uses_per_customer, max_discount_paise FROM coupons WHERE code = 'PARADISE500'`)).rows[0];
     assert.equal(rowOff.status, 'INACTIVE');
     assert.equal(rowOff.max_uses_per_customer, 2);
@@ -258,7 +263,7 @@ describe('Paradise Intelligence — Hinglish Voice & Text Coupon Control', () =>
 
     const on = await api.post('/v1/staff/assistant', { message: 'Is coupon ko dobara activate karo.' }, { token: admin.token });
     assert.equal(on.body.intent, 'PROPOSAL');
-    await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
+    await tapConfirm(on.body.proposal.id);
     const rowOn = (await h.db.pool.query(`SELECT status FROM coupons WHERE code = 'PARADISE500'`)).rows[0];
     assert.equal(rowOn.status, 'ACTIVE');
 
@@ -267,7 +272,7 @@ describe('Paradise Intelligence — Hinglish Voice & Text Coupon Control', () =>
     assert.equal(spec.body.intent, 'PROPOSAL');
     assert.match(spec.body.reply, /Creta/i);
     assert.match(spec.body.reply, /Scorpio/i);
-    await api.post('/v1/staff/assistant', { message: 'Haan' }, { token: admin.token });
+    await tapConfirm(spec.body.proposal.id);
   });
 });
 

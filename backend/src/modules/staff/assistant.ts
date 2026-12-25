@@ -224,9 +224,15 @@ const carName = (u: { name: string; registrationNumber: string | null }) => (u.r
 // ---------------------------------------------------------------- answering
 
 /** Reply after the admin confirmed a proposal (button or "haan / yes"). */
-export async function confirmReply(auth: AuthContext, proposalId: string, lang: Lang, ip: string): Promise<AdminAssistantResponse> {
+export async function confirmReply(
+  auth: AuthContext,
+  proposalId: string,
+  lang: Lang,
+  ip: string,
+  approvalChannel: 'ui_tap' | 'voice_confirm' = 'ui_tap',
+): Promise<AdminAssistantResponse> {
   try {
-    const result = await executeProposalDetailed(auth, proposalId, ip);
+    const result = await executeProposalDetailed(auth, proposalId, ip, { approvalChannel });
     const done = result.actions;
     const createdCoupon = done.find((a) => a.kind === 'CREATE_COUPON');
     const toggledCoupon = done.find((a) => a.kind === 'TOGGLE_COUPON');
@@ -255,6 +261,19 @@ export async function confirmReply(auth: AuthContext, proposalId: string, lang: 
     // Only our own, user-facing errors are shown; anything else (a database error) stays in the log (security review).
     if (!(err instanceof AppError)) log.error('assistant confirm failed', { err: err instanceof Error ? err.message : String(err) });
     const message = err instanceof AppError ? err.message : 'Something went wrong. Nothing was changed.';
+    if (err instanceof AppError && err.code === 'UI_CONFIRMATION_REQUIRED') {
+      return {
+        intent: 'PROPOSAL',
+        language: lang,
+        reply: message,
+        speech: L(lang, {
+          en: 'Please tap Confirm on screen to apply this change.',
+          hi: 'कृपया इस बदलाव के लिए स्क्रीन पर कन्फर्म बटन दबाएँ।',
+          hinglish: 'Is change ke liye screen par Confirm button tap karein.',
+        }),
+        suggestions: SUGGESTIONS[lang],
+      };
+    }
     return { intent: 'CANCELLED', language: lang, reply: message, speech: L(lang, { en: 'Nothing was changed.', hi: 'कुछ नहीं बदला।', hinglish: 'Kuch nahi badla.' }), suggestions: SUGGESTIONS[lang] };
   }
 }
@@ -373,8 +392,8 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
     (/^\s*(?:aur\s+)?weekend\s+ka\s+₹?\s*\d{2,7}/i.test(input.message.trim()));
 
   if (pending && decision === 'confirm' && !isPriceMergeOrCorrection) {
-    const res = await confirmReply(auth, pending.id, lang, ip);
-    await saveSessionContext(db, auth.userId, { lastIntent: res.intent }, { pendingProposalId: null, clearDraft: true });
+    const res = await confirmReply(auth, pending.id, lang, ip, 'voice_confirm');
+    await saveSessionContext(db, auth.userId, { lastIntent: res.intent }, res.intent === 'PROPOSAL' ? { pendingProposalId: pending.id } : { pendingProposalId: null, clearDraft: true });
     if (res.intent === 'EXECUTED' && conv.activeEntities.unitId) {
       await upsertMemory(db, auth.userId, {
         category: 'topic',
@@ -391,6 +410,145 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
     await cancelProposal(db, auth, pending.id);
     await saveSessionContext(db, auth.userId, { lastIntent: 'CANCELLED' }, { pendingProposalId: null, clearDraft: true });
     return finish({ intent: 'CANCELLED', language: lang, reply: L(lang, { en: 'Cancelled. Nothing was changed.', hi: 'रद्द कर दिया। कुछ नहीं बदला।', hinglish: 'Cancel kar diya. Kuch nahi badla.' }), speech: L(lang, { en: 'Cancelled.', hi: 'रद्द।', hinglish: 'Cancel kar diya.' }), suggestions: SUGGESTIONS[lang] });
+  }
+
+  // 1.0 Booking & refund proposal commands by reference (Hinglish / Hindi / English) — always require Confirm UI tap.
+  const refMatch = input.message.match(/\b((?:PCR|PRD)-?[A-Z0-9-]{4,24})\b/i);
+  if (refMatch) {
+    const ref = refMatch[1]!.toUpperCase();
+    const wantsRefund = /\b(refund|paise\s+wapas|रिफंड)\b/i.test(tLow);
+    const wantsApprove = /\b(approve|confirm|accept|pass|manzoor|मंजूर|अप्रूव)\b/i.test(tLow);
+    const wantsReject = /\b(reject|deny|decline|mana|रिजेक्ट|रद्द)\b/i.test(tLow);
+
+    if (wantsRefund && (wantsApprove || wantsReject)) {
+      if (auth.role !== 'ADMIN') {
+        return finish({
+          intent: 'WRITE_REFUSED',
+          language: lang,
+          reply: L(lang, {
+            en: 'Only an Admin can approve or reject refund requests (D-037).',
+            hi: 'सिर्फ़ एडमिन ही रिफंड अप्रूव या रिजेक्ट कर सकता है।',
+            hinglish: 'Sirf Admin hi refund approve ya reject kar sakta hai (D-037).',
+          }),
+          speech: L(lang, { en: 'Only an admin can decide refunds.', hi: 'सिर्फ़ एडमिन रिफंड तय कर सकता है।', hinglish: 'Sirf admin refund decide kar sakta hai.' }),
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      const rfRow = await one<{ id: string; reference: string; suggested_paise: number }>(
+        db,
+        `SELECT r.id, b.reference, r.suggested_paise
+           FROM refund_requests r JOIN bookings b ON b.id = r.booking_id
+          WHERE upper(b.reference) = $1 AND r.status = 'PENDING'
+          ORDER BY r.created_at DESC LIMIT 1`,
+        [ref],
+      );
+      if (!rfRow) {
+        return finish({
+          intent: 'ANSWER',
+          language: lang,
+          reply: L(lang, {
+            en: `No pending refund request found for booking ${ref}.`,
+            hi: `बुकिंग ${ref} के लिए कोई पेंडिंग रिफंड नहीं मिला।`,
+            hinglish: `Booking ${ref} ke liye koi pending refund request nahi mili.`,
+          }),
+          speech: `Booking ${ref} ka pending refund nahi mila.`,
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      const amtMatch = input.message.match(/₹\s*(\d{2,7})|\b(\d{2,7})\s*(?:rs|rupee|rupaye|rupye|रुपये)?\b/i);
+      const parsedRupees = amtMatch ? Number(amtMatch[1] ?? amtMatch[2]) : null;
+      const reasonMatch = input.message.match(/(?:reason|kyunki|wajah|note)\s*[:=-]?\s*(.+)$/i);
+      const action: PlannedAction = wantsApprove
+        ? {
+            kind: 'APPROVE_REFUND',
+            refundRequestId: rfRow.id,
+            reference: rfRow.reference,
+            amountPaise: parsedRupees && parsedRupees > 0 ? parsedRupees * 100 : Number(rfRow.suggested_paise),
+            note: reasonMatch?.[1]?.trim().slice(0, 200),
+          }
+        : {
+            kind: 'REJECT_REFUND',
+            refundRequestId: rfRow.id,
+            reference: rfRow.reference,
+            note: reasonMatch?.[1]?.trim().slice(0, 200) || 'Rejected per policy',
+          };
+      const proposal = await saveProposal(db, auth, input.message, [action]);
+      await saveSessionContext(db, auth.userId, { lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+      const actLabel = proposal.actions[0]!.after;
+      return finish({
+        intent: 'PROPOSAL',
+        requestCategory: 'FLEET_OPERATION',
+        riskLevel: 'CRITICAL',
+        language: lang,
+        proposal,
+        reply: L(lang, {
+          en: `Ready to ${wantsApprove ? 'approve' : 'reject'} refund for ${rfRow.reference} (${actLabel}). Because this moves money, please tap Confirm on screen.`,
+          hi: `${rfRow.reference} का रिफंड (${actLabel}) तैयार है। कृपया स्क्रीन पर कन्फर्म बटन दबाएँ।`,
+          hinglish: `${rfRow.reference} ka refund (${actLabel}) ready hai. Money action hai, isliye screen par Confirm button tap karein.`,
+        }),
+        speech: `Please tap Confirm on screen for refund ${rfRow.reference}.`,
+        suggestions: SUGGESTIONS[lang],
+      });
+    }
+
+    if (!wantsRefund && (wantsApprove || wantsReject)) {
+      const bRow = await one<{ id: string; reference: string; status: string }>(
+        db,
+        `SELECT id, reference, status FROM bookings WHERE upper(reference) = $1 LIMIT 1`,
+        [ref],
+      );
+      if (!bRow) {
+        return finish({
+          intent: 'ANSWER',
+          language: lang,
+          reply: L(lang, {
+            en: `No booking found with reference ${ref}.`,
+            hi: `बुकिंग ${ref} नहीं मिली।`,
+            hinglish: `Booking ${ref} nahi mili.`,
+          }),
+          speech: `Booking ${ref} nahi mili.`,
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      if (wantsApprove && bRow.status !== 'IN_REVIEW') {
+        return finish({
+          intent: 'ANSWER',
+          language: lang,
+          reply: `Booking ${bRow.reference} abhi ${bRow.status} status mein hai; sirf IN_REVIEW booking approve ho sakti hai.`,
+          speech: `Booking ${bRow.reference} review mein nahi hai.`,
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      if (wantsReject && bRow.status !== 'IN_REVIEW' && bRow.status !== 'APPROVED') {
+        return finish({
+          intent: 'ANSWER',
+          language: lang,
+          reply: `Booking ${bRow.reference} abhi ${bRow.status} status mein hai; sirf unpaid booking reject ho sakti hai.`,
+          speech: `Booking ${bRow.reference} reject nahi ho sakti.`,
+          suggestions: SUGGESTIONS[lang],
+        });
+      }
+      const reasonMatch = input.message.match(/(?:reason|kyunki|wajah|note)\s*[:=-]?\s*(.+)$/i);
+      const action: PlannedAction = wantsApprove
+        ? { kind: 'APPROVE_BOOKING', bookingId: bRow.id, reference: bRow.reference, note: reasonMatch?.[1]?.trim().slice(0, 200) }
+        : { kind: 'REJECT_BOOKING', bookingId: bRow.id, reference: bRow.reference, reason: reasonMatch?.[1]?.trim().slice(0, 200) || 'Documents need verification' };
+      const proposal = await saveProposal(db, auth, input.message, [action]);
+      await saveSessionContext(db, auth.userId, { lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
+      return finish({
+        intent: 'PROPOSAL',
+        requestCategory: 'FLEET_OPERATION',
+        riskLevel: 'HIGH',
+        language: lang,
+        proposal,
+        reply: L(lang, {
+          en: `Ready to ${wantsApprove ? 'approve' : 'reject'} booking ${bRow.reference}. Please tap Confirm on screen.`,
+          hi: `बुकिंग ${bRow.reference} को ${wantsApprove ? 'अप्रूव' : 'रिजेक्ट'} करने के लिए स्क्रीन पर कन्फर्म बटन दबाएँ।`,
+          hinglish: `Booking ${bRow.reference} ko ${wantsApprove ? 'approve' : 'reject'} karne ke liye ready hoon. Screen par Confirm button tap karein.`,
+        }),
+        speech: `Please tap Confirm on screen for booking ${bRow.reference}.`,
+        suggestions: SUGGESTIONS[lang],
+      });
+    }
   }
 
   // 1a. Live Application Capability Discovery ("App mein kya supported hai?", "WhatsApp integration connected hai?")
@@ -1328,7 +1486,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
           return a;
         });
         const firstAct = oldActions[0]!;
-        const firstLabel = 'car' in firstAct ? firstAct.car : 'code' in firstAct ? firstAct.code : firstAct.label;
+        const firstLabel = 'car' in firstAct ? firstAct.car : 'code' in firstAct ? firstAct.code : 'label' in firstAct ? firstAct.label : 'docLabel' in firstAct ? firstAct.docLabel : firstAct.reference;
         summaryMsg = `Theek hai, ${firstLabel} ka ${firstAct.kind === 'SET_DEPOSIT' ? 'deposit' : firstAct.kind === 'UPDATE_SETTING' ? 'setting' : 'rent'} ${rs(nextPaise)} karna hai. Confirm dabaiye ya "haan" boliye.`;
       } else if (refs.weekendOnly) {
         const wk = parseNaturalDateRange('this weekend')!;
@@ -1597,7 +1755,7 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
     const firstCar = plan.actions[0]!;
     const unitIdRef = 'unitId' in firstCar ? firstCar.unitId : undefined;
     const vehicleIdRef = 'vehicleId' in firstCar ? firstCar.vehicleId : undefined;
-    const firstCarLabel = 'car' in firstCar ? firstCar.car : 'code' in firstCar ? firstCar.code : firstCar.label;
+    const firstCarLabel = 'car' in firstCar ? firstCar.car : 'code' in firstCar ? firstCar.code : 'label' in firstCar ? firstCar.label : 'docLabel' in firstCar ? firstCar.docLabel : firstCar.reference;
     await saveSessionContext(db, auth.userId, { ...(unitIdRef ? { lastUnitIds: [unitIdRef] } : {}), ...(vehicleIdRef ? { lastVehicleIds: [vehicleIdRef] } : {}), lastCarLabel: firstCarLabel, lastIntent: 'PROPOSAL' }, { pendingProposalId: proposal.id });
     if (unitIdRef) {
       await updateConversationContext(db, auth.userId, conv.id, { unitId: unitIdRef, vehicleId: vehicleIdRef ?? undefined, carLabel: firstCarLabel, lastTopic: 'pricing' });

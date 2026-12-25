@@ -63,8 +63,10 @@ describe('Hinglish Conversational Memory Engine', () => {
     assert.match(r2.body.reply, /Creta/i);
     assert.match(r2.body.reply, /45,000/);
 
-    // 3. "Haan." confirms and verifies in real DB
-    const r3 = await api.post('/v1/staff/assistant', { message: 'Haan.', conversationId: convId }, { token: adminA.token });
+    // 3. "Haan." cannot bypass UI tap for HIGH risk odometer update; Confirm tap applies and verifies in real DB
+    const r3Voice = await api.post('/v1/staff/assistant', { message: 'Haan.', conversationId: convId }, { token: adminA.token });
+    assert.equal(r3Voice.body.intent, 'PROPOSAL', JSON.stringify(r3Voice.body));
+    const r3 = await api.post(`/v1/staff/assistant/proposals/${r2.body.proposal.id}/confirm`, { language: 'hinglish', approvalChannel: 'ui_tap' }, { token: adminA.token });
     assert.equal(r3.body.intent, 'EXECUTED', JSON.stringify(r3.body));
     assert.equal(r3.body.verified, true);
     const dbOdo = (await h.db.pool.query(`SELECT odometer_km FROM vehicle_units WHERE vehicle_id = 'creta-01'`)).rows[0].odometer_km;
@@ -97,8 +99,10 @@ describe('Hinglish Conversational Memory Engine', () => {
     assert.match(r4.body.reply, /2,200/);
     assert.match(r4.body.reply, /2,500/);
 
-    // Confirm and verify BOTH saved in live DB
-    const r5 = await api.post('/v1/staff/assistant', { message: 'Haan.', conversationId: convId }, { token: adminA.token });
+    // Voice "Haan." cannot bypass UI tap on HIGH risk price update; Confirm tap applies BOTH
+    const r5Voice = await api.post('/v1/staff/assistant', { message: 'Haan.', conversationId: convId }, { token: adminA.token });
+    assert.equal(r5Voice.body.intent, 'PROPOSAL', JSON.stringify(r5Voice.body));
+    const r5 = await api.post(`/v1/staff/assistant/proposals/${r3.body.proposal.id}/confirm`, { language: 'hinglish', approvalChannel: 'ui_tap' }, { token: adminA.token });
     assert.equal(r5.body.intent, 'EXECUTED', JSON.stringify(r5.body));
     const row = (await h.db.pool.query(`SELECT base_price_paise, weekend_price_paise FROM vehicles WHERE id = 'swift-01'`)).rows[0];
     assert.equal(row.base_price_paise, 220000);

@@ -1,6 +1,6 @@
 # Current status
 
-> **Updated:** 22 Dec 2026, 20:00 IST. **Automatic OTA App Updates (T-97, `OTA-01..04`)**, **Document Viewer & Flexible Handover (T-96)**, and **Cross-Platform Real-Time Sync Fix (BUG-073, T-95)** implemented and verified locally (uncommitted on `main`). `expo-updates@58.0.24` + `eas.json` + safe background updater + Super Admin App Updates screen + `021_app_updates.sql` ready; live OTA delivery waits on `npx eas-cli login && npx eas-cli init` + one bootstrap APK rebuild. Live hosted Render API (`https://paradise-api-d9st.onrender.com` on Supabase) currently runs commit `733b7ff` (`001`–`019`).
+> **Updated:** 25 Dec 2026, 16:15 IST. **Phase 6 complete (local E2E validation + WEB-03 verified clean).** Local `paradise_dev` backed up (`/tmp/paradise_dev_backup_pre024.sql`, 6.7 MB) and migrated through **`024_assistant_proposal_hardening.sql`** (existing `assistant_proposals` rows preserved). **99/99** backend tests passed across 15 suites on `paradise_test`, backend `typecheck` **0 errors**, Web production build clean with **0 secrets** (`WEB-03` verified), Android `tsc` + Jest **8/8 suites (35/35)**. Production Supabase (`001`–`019`), Render, and Git remain untouched pending owner approval.
 
 ## Right now
 

@@ -168,6 +168,7 @@ interface CacheEntry {
 const DEFAULT_STALE_MS = 30_000;
 const loadCache = new Map<string, CacheEntry>();
 const inFlightLoads = new Map<string, Promise<unknown>>();
+const revalidateListeners = new Map<string, Set<() => void>>();
 onSession((u) => {
   if (!u) {
     loadCache.clear();
@@ -181,6 +182,12 @@ export function invalidateLoad(prefixOrKey: string) {
   for (const k of loadCache.keys()) {
     if (k === prefixOrKey || k.startsWith(prefixOrKey)) loadCache.delete(k);
   }
+}
+
+/** Invalidates a key and triggers active `useLoad` subscribers to refetch immediately. */
+export function refreshLoad(key: string) {
+  loadCache.delete(key);
+  revalidateListeners.get(key)?.forEach((fn) => fn());
 }
 
 function fetchShared<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
@@ -241,6 +248,20 @@ export function useLoad<T>(key: string | null, fetcher: () => Promise<T>, opts?:
     forcedKeyRef.current = keyRef.current;
     setForceTick((t) => t + 1);
   }, []);
+
+  useEffect(() => {
+    if (!key) return;
+    let set = revalidateListeners.get(key);
+    if (!set) {
+      set = new Set();
+      revalidateListeners.set(key, set);
+    }
+    set.add(reload);
+    return () => {
+      set.delete(reload);
+      if (set.size === 0) revalidateListeners.delete(key);
+    };
+  }, [key, reload]);
   const setData = useCallback(
     (d: T) => {
       if (key) loadCache.set(key, { data: d, fetchedAt: Date.now() });

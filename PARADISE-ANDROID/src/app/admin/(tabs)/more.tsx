@@ -1,7 +1,8 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { Alert, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { useRefundRequests } from '@/api/hooks';
+import { useAdminBadges } from '@/api/hooks';
 import { useSession } from '@/auth/session';
 import { Screen } from '@/components/Screen';
 import { Card, Divider, ListRow, Pill } from '@/components/Surface';
@@ -9,15 +10,15 @@ import { Text } from '@/components/Text';
 import { initials, prettyPhone } from '@/lib/format';
 import { enter } from '@/lib/motion';
 import { useTheme } from '@/theme/ThemeProvider';
-import { space } from '@/theme/tokens';
+import { font, space } from '@/theme/tokens';
 
 export default function AdminMore() {
   const c = useTheme();
   const user = useSession((s) => s.user);
   const signOut = useSession((s) => s.signOut);
-  // Refund approvals (D-037): admins and staff with the refund permission.
+  // Refund approvals (D-037): admins and staff with payments:refund permission.
   const seesRefunds = user?.role === 'ADMIN' || Boolean(user?.permissions.includes('payments:refund'));
-  const waiting = useRefundRequests('PENDING', seesRefunds).data?.items.length ?? 0;
+  const waiting = useAdminBadges(seesRefunds).data?.pendingRefunds ?? 0;
 
   const confirmSignOut = () =>
     Alert.alert('Sign out?', 'You will need your staff ID and password to sign back in.', [
@@ -57,8 +58,18 @@ export default function AdminMore() {
             <>
               <ListRow
                 icon="return-down-back-outline"
-                title={waiting ? `Refunds · ${waiting} waiting` : 'Refunds'}
-                subtitle={user?.role === 'ADMIN' ? 'Approve each refund and choose the amount' : 'Refunds waiting for an admin'}
+                title="Refunds"
+                subtitle={waiting ? `${waiting} pending approval` : user?.role === 'ADMIN' ? 'Approve each refund and choose the amount' : 'Refunds waiting for an admin'}
+                trailing={
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                    {waiting > 0 ? (
+                      <View style={{ minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: c.danger, alignItems: 'center', justifyContent: 'center' }}>
+                        <Text style={{ color: '#ffffff', fontFamily: font.bold, fontSize: 11, lineHeight: 13 }}>{waiting > 99 ? '99+' : waiting}</Text>
+                      </View>
+                    ) : null}
+                    <Ionicons name="chevron-forward" size={18} color={c.textTertiary} />
+                  </View>
+                }
                 onPress={() => router.push('/admin/refunds')}
               />
               <Divider inset={64} />

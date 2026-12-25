@@ -25,7 +25,7 @@ import { EXPENSE_COLUMNS, listFleet, odometerHistory, revenueReport, serviceOver
 import { analytics } from './analytics.ts';
 import { logReading, refreshServiceDue } from './fleet-ops.ts';
 import { answer, confirmReply } from './assistant.ts';
-import { cancelProposal } from './assistant-actions.ts';
+import { cancelProposal, getProposalById, listProposals } from './assistant-actions.ts';
 import { listAuthorizedTools } from './intelligence/tool-registry.ts';
 import {
   createChangeRequest,
@@ -64,7 +64,7 @@ import {
 } from './intelligence/memory.ts';
 import { getPublicFieldRegistry } from './vehicle-registry.ts';
 import { getVehicleExpiryAlerts, getVehicleHistory, searchVehicles, undoVehicleChange, updateVehicleFields } from './vehicle-profile.ts';
-import type { AppUpdateRelease, Paginated, StaffBooking, StaffBookingDocument, VehicleExpiryKind, VehicleExpiryStatus } from '../../../../shared/api-types.ts';
+import type { AdminBadges, AppUpdateRelease, Paginated, StaffBooking, StaffBookingDocument, VehicleExpiryKind, VehicleExpiryStatus } from '../../../../shared/api-types.ts';
 
 export const staffRouter = Router();
 const idParam = z.uuid('Booking not found.');
@@ -132,6 +132,28 @@ async function toStaffBookings(rows: BookingRow[]): Promise<StaffBooking[]> {
 
 // ---------------------------------------------------------------- staff coupons & discounts
 staffRouter.use('/coupons', staffCouponsRouter);
+
+// GET /v1/staff/badges — lightweight RBAC-gated pending action counts for Admin navigation badges
+staffRouter.get('/badges', async (req, res) => {
+  const auth = requireAuth(req);
+  if (auth.role === 'CUSTOMER') throw new AppError(403, 'FORBIDDEN', 'You do not have permission to do that.');
+  const canBookings = hasPermission(auth, 'bookings:review');
+  const canRefunds = hasPermission(auth, 'payments:refund');
+  if (!canBookings && !canRefunds) {
+    res.json({ pendingBookings: null, pendingRefunds: null, generatedAt: new Date().toISOString() } satisfies AdminBadges);
+    return;
+  }
+  const row = await one<{ pending_bookings: number | null; pending_refunds: number | null }>(
+    pool,
+    `SELECT ${canBookings ? "(SELECT count(*)::int FROM bookings WHERE status = 'IN_REVIEW')" : 'NULL::int'} AS pending_bookings,
+            ${canRefunds ? "(SELECT count(*)::int FROM refund_requests WHERE status = 'PENDING')" : 'NULL::int'} AS pending_refunds`,
+  );
+  res.json({
+    pendingBookings: canBookings ? (row?.pending_bookings ?? 0) : null,
+    pendingRefunds: canRefunds ? (row?.pending_refunds ?? 0) : null,
+    generatedAt: new Date().toISOString(),
+  } satisfies AdminBadges);
+});
 
 // GET /v1/staff/bookings?status=IN_REVIEW&city=BHILAI&sort=newest
 staffRouter.get('/bookings', async (req, res) => {
@@ -1472,12 +1494,39 @@ staffRouter.patch('/assistant/preferences', async (req, res) => {
   res.json(await updatePreferences(pool, auth.userId, body));
 });
 
-// POST /v1/staff/assistant/proposals/:id/confirm  (applies the changes the assistant proposed; all or nothing)
-staffRouter.post('/assistant/proposals/:id/confirm', async (req, res) => {
-  const auth = requirePermission(req, 'vehicles:manage');
+// GET /v1/staff/assistant/proposals  (list pending or recent proposals for this admin)
+staffRouter.get('/assistant/proposals', async (req, res) => {
+  const auth = requireAuth(req);
+  const q = parse(
+    z.object({
+      status: z.enum(['PENDING', 'EXECUTED', 'CANCELLED', 'FAILED', 'EXPIRED']).optional(),
+      riskTier: z.enum(['LOW', 'HIGH', 'CRITICAL']).optional(),
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+    }),
+    req.query,
+  );
+  res.json({ items: await listProposals(pool, auth, q) });
+});
+
+// GET /v1/staff/assistant/proposals/:id  (single proposal with append-only event timeline)
+staffRouter.get('/assistant/proposals/:id', async (req, res) => {
+  const auth = requireAuth(req);
   const id = parse(z.uuid(), req.params.id);
-  const { language } = parse(z.object({ language: z.enum(['en', 'hi', 'hinglish']).default('en') }), req.body ?? {});
-  res.json(await confirmReply(auth, id, language, clientIp(req)));
+  res.json(await getProposalById(pool, auth, id));
+});
+
+// POST /v1/staff/assistant/proposals/:id/confirm  (applies the changes the assistant proposed; per-action RBAC enforced inside executeProposalDetailed)
+staffRouter.post('/assistant/proposals/:id/confirm', async (req, res) => {
+  const auth = requireAuth(req);
+  const id = parse(z.uuid(), req.params.id);
+  const { language, approvalChannel } = parse(
+    z.object({
+      language: z.enum(['en', 'hi', 'hinglish']).default('en'),
+      approvalChannel: z.enum(['ui_tap', 'voice_confirm']).default('ui_tap'),
+    }),
+    req.body ?? {},
+  );
+  res.json(await confirmReply(auth, id, language, clientIp(req), approvalChannel));
 });
 
 // POST /v1/staff/assistant/proposals/:id/cancel  (also accepts optional correctionText when admin taps "Galat hai")

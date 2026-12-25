@@ -1,6 +1,7 @@
 import { pool, query, tx } from './db/pool.ts';
 import { log } from './lib/logger.ts';
 import { formatIst } from './lib/format.ts';
+import { emitRealtime } from './lib/realtime.ts';
 import { expireLapsedBookings, type BookingRow } from './modules/bookings/service.ts';
 import { processRefunds } from './modules/payments/service.ts';
 import { notify, notifyStaff } from './modules/notifications/service.ts';
@@ -18,6 +19,8 @@ export async function runJobsOnce(): Promise<void> {
     // 1. Release cars whose review or payment window has lapsed.
     const expired = await tx((db) => expireLapsedBookings(db));
     for (const b of expired) {
+      emitRealtime('booking:updated', { bookingId: b.id, reference: b.reference, status: 'EXPIRED', cityCode: b.pickup_city, vehicleId: b.vehicle_id, unitId: b.unit_id }, { userId: b.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+      emitRealtime('inventory:updated', { vehicleId: b.vehicle_id, unitId: b.unit_id, cityCode: b.pickup_city }, { rooms: ['staff:fleet', 'staff:bookings'] });
       const wasReview = b.review_expires_at && (!b.payment_expires_at || b.payment_expires_at > new Date());
       await notify(b.user_id, {
         type: 'BOOKING_EXPIRED',

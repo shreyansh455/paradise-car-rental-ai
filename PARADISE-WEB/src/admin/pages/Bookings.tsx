@@ -2,7 +2,7 @@ import { memo, useEffect, useState, type FormEvent } from 'react';
 import { Camera, CarFront, Check, ImagePlus, KeyRound, Search, Undo2, X } from 'lucide-react';
 import type { BookingPhoto, BookingStatus, FuelLevel, HandoverChecklist, Paginated, StaffBooking, StaffBookingDocument, User } from '../../../../shared/api-types';
 import { ApiError, fileUrl, get, post, qs, upload } from '../api';
-import { BOOKING_STATUS, CITIES, dateIst, errorText, km, localInputNow, localInputToIso, navigate, rupees, toInt, toPaise, useLoad, useSectionState } from '../lib';
+import { BOOKING_STATUS, CITIES, dateIst, errorText, km, localInputNow, localInputToIso, navigate, refreshLoad, rupees, toInt, toPaise, useLoad, useSectionState } from '../lib';
 import { Button, Card, Empty, ErrorBox, Field, Input, Modal, Pill, Segmented, Skeleton, TextArea, toast } from '../ui';
 import { DocumentGallery } from '../components/DocumentViewer';
 
@@ -160,7 +160,7 @@ export function Bookings({ user, openId }: { user: User; openId?: string }) {
           <Empty title="No bookings here" body={filter === 'IN_REVIEW' ? 'Nothing is waiting for review.' : 'Try another filter.'} />
         </Card>
       )}
-      {openId ? <BookingDrawer id={openId} user={user} onClose={close} onChanged={list.reload} /> : null}
+      {openId ? <BookingDrawer id={openId} user={user} onClose={close} onChanged={() => { list.reload(); refreshLoad('admin-badges'); }} /> : null}
     </div>
   );
 }

@@ -1179,3 +1179,34 @@ Task / Files / Changes / Errors found and fixed / Tests and results / Pending / 
   - Docs: `PROJECT-DOCUMENTATION/guides/OTA_UPDATES.md`.
 - **Tests (T-97):** backend `typecheck` exit 0, `app-updates.test.ts` **1/1**; Android final verification running.
 - **Pending:** Owner runs `npx eas-cli login && npx eas-cli init`, sets `EAS_PROJECT_ID`, runs `expo prebuild --platform android`, builds/installs bootstrap APK, and tests live staging → production OTA update + rollback on device. Commit/push awaits owner approval.
+
+
+### Update 16:10 (IST, 25 Dec 2026) · BACKEND + WEB + ANDROID · Paradise AI Admin Agent (Phases 1–5)
+- **Scope:** Audited existing assistant stack (Phase 1), hardened `assistant_proposals` with migration `024_assistant_proposal_hardening.sql` (Phase 2), added RBAC-gated booking/document/refund/void proposal actions through existing services (Phase 3), added Hinglish/Hindi/English reference commands + Web/Android risk-tier badges and explicit `ui_tap` confirmation (Phase 4), and completed pre-deployment hardening (Phase 5).
+- **Files created:** `backend/src/db/migrations/024_assistant_proposal_hardening.sql`, `backend/test/assistant-proposals.test.ts`, `backend/test/assistant-admin-ops.test.ts`.
+- **Files modified:** `shared/api-types.ts`, `backend/src/modules/staff/assistant-actions.ts`, `backend/src/modules/staff/assistant.ts`, `backend/src/modules/staff/routes.ts`, `backend/test/assistant-claude.test.ts`, `backend/test/admin-badges.test.ts` (fixed 3 pre-existing `unknown` TS errors on `webBk`), `PARADISE-WEB/src/admin/assistant/Assistant.tsx`, `PARADISE-ANDROID/src/api/hooks.ts`, `PARADISE-ANDROID/src/app/admin/assistant.tsx`, `PROJECT-DOCUMENTATION/CURRENT_STATUS.md`, `PROJECT-DOCUMENTATION/TASK_TRACKER.md`.
+- **Bugs caught & fixed:** (1) PostgreSQL `jsonb` reorders object keys, so `computePayloadHash()` now uses recursive sorted-key `canonicalJson()`. (2) Coarse `vehicles:manage` check in `executeProposalDetailed()` replaced by per-action `assertPermissionsForActions()`. (3) `WRITE_REFUSED` intent used instead of non-existent `REFUSED`. (4) Fixed 3 pre-existing TS errors in `backend/test/admin-badges.test.ts`.
+- **Verification (`paradise_test` PG, zero production DB changes):**
+  - `npm --prefix backend run typecheck`: **0 errors**.
+  - `assistant-proposals.test.ts`: **4/4 passed** (create, preview, `voice_confirm` blocked on `CRITICAL`, `ui_tap` executes, `LOW` allows `voice_confirm`, tamper hash, expiry, `STALE_ABORTED`, `REJECTED`, append-only trigger).
+  - `assistant-admin-ops.test.ts`: **4/4 passed** (RBAC non-ADMIN refused refund/void, `REVIEW_DOCUMENT`, `APPROVE_BOOKING`, `APPROVE_REFUND`, `VOID_SERVICE`, `VOID_EXPENSE`, Hinglish parsing).
+  - `assistant-claude.test.ts`: **7/7 passed**.
+  - `assistant-feedback.test.ts`: **3/3 passed**.
+  - `admin-badges.test.ts`: **2/2 passed**.
+  - `bookings.test.ts`: **18/18 passed** (without `DEMO_PAYMENTS=true`).
+  - `payments.test.ts`: **16/16 passed**.
+  - Web `vite build`: **passed** (`15.19s`). Android `tsc` + Jest: **8/8 suites, 35/35 tests passed**.
+- **Pending:** Owner approval before committing/pushing and before applying migration `024` to production Supabase (plus earlier pending `020`–`023` migrations). Live Claude test waits for `ANTHROPIC_API_KEY`.
+
+
+### Update 16:15 (IST, 25 Dec 2026) · BACKEND + WEB + ANDROID · Phase 6 Local E2E Validation & WEB-03 Verification
+- **WEB-03:** Verified `PARADISE-WEB/vite.config.ts` already contains zero `define` / API key injection; full grep scan across `PARADISE-WEB/` (excluding `node_modules`) and rebuilt `PARADISE-WEB/dist/` found **0 matches** for `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `AIza...`, `sk-ant-...`, or `generativelanguage.googleapis.com`.
+- **Local migration safety:** Verified `backend/.env` targets `localhost:5432/paradise_dev`. Backed up with `pg_dump` to `/tmp/paradise_dev_backup_pre024.sql` (`6.7M`). Confirmed `001`–`023` already applied; ran `npm run migrate` which applied `024_assistant_proposal_hardening.sql` only. Existing 5 `assistant_proposals` rows preserved; `assistant_proposal_events` created (`0` rows).
+- **Tests updated for hardened `ui_tap` policy:** Updated `backend/test/coupons.test.ts` and `backend/test/conversational-memory.test.ts` so `HIGH`/`CRITICAL` proposals explicitly verify conversational `"Haan"` (`voice_confirm`) is refused (`intent: 'PROPOSAL'`) before applying via `approvalChannel: 'ui_tap'`.
+- **Verification:**
+  - `npm --prefix backend run typecheck`: **0 errors**.
+  - **15 backend suites on `paradise_test`: 99/99 passed** (`assistant-proposals` 4/4, `assistant-claude` 7/7, `assistant-feedback` 3/3, `admin-badges` 2/2, `bookings` 18/18, `payments` 16/16, `handover-documents` 2/2, `coupons` 5/5, `realtime-sync` 2/2, `vehicle-profile` 8/8, `intelligence-eval` 7/7, `conversational-memory` 6/6, `intelligence-2` 8/8, `self-learning` 7/7, `assistant-admin-ops` 4/4).
+  - `npm --prefix PARADISE-WEB run build`: **passed** (`12.68s`).
+  - `npm --prefix PARADISE-ANDROID run typecheck && npm --prefix PARADISE-ANDROID test`: **passed** (`8/8 suites, 35/35 tests`).
+- **Untouched:** Production Supabase, Render, and Git (nothing committed or pushed).
+- **Not run interactively in this pass:** Live physical Android device mic/touch check and live Claude API (`ANTHROPIC_API_KEY` not configured locally).

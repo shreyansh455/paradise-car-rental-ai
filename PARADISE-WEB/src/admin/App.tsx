@@ -1,6 +1,6 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { BarChart3, Brain, CarFront, Gauge, LogOut, Moon, Radar, ReceiptText, Sparkles, Sun, Tag, Undo2, Wrench } from 'lucide-react';
-import type { FleetUnit, StaffRefundRequest, User } from '../../../shared/api-types';
+import type { AdminBadges, FleetUnit, User } from '../../../shared/api-types';
 import { get, onSession, restoreSession, signOut } from './api';
 import { navigate, useLoad, useRoute, warmLoad } from './lib';
 import { useRealtimeStatus } from './realtime';
@@ -158,16 +158,51 @@ function ConnectionBadge() {
   );
 }
 
-/** Isolated subscription so sidebar badge updates never re-render the active console page. */
-function RefundsBadge({ user }: { user: User }) {
-  const seesRefunds = user.role === 'ADMIN' || user.permissions.includes('payments:refund') || user.permissions.includes('bookings:manage');
-  const waiting = useLoad<{ items: StaffRefundRequest[] }>(
-    seesRefunds ? 'refunds-waiting' : null,
-    () => get('/v1/staff/refund-requests?status=PENDING'),
-    { events: ['refund:requested', 'refund:approved', 'refund:rejected', 'refund:updated', 'booking:cancelled'], pollMs: 20_000 },
+const BADGE_EVENTS = [
+  'booking:created',
+  'booking:updated',
+  'booking:cancelled',
+  'refund:requested',
+  'refund:approved',
+  'refund:rejected',
+  'refund:updated',
+] as const;
+
+/** Isolated RBAC-gated live badge for pending bookings or refunds (99+ cap, hidden at zero). */
+function NavBadge({ user, kind, variant = 'sidebar' }: { user: User; kind: 'bookings' | 'refunds'; variant?: 'sidebar' | 'tab' }) {
+  const canBookings = user.role === 'ADMIN' || user.permissions.includes('bookings:review');
+  const canRefunds = user.role === 'ADMIN' || user.permissions.includes('payments:refund');
+  const allowed = kind === 'bookings' ? canBookings : canRefunds;
+  const badges = useLoad<AdminBadges>(
+    canBookings || canRefunds ? 'admin-badges' : null,
+    () => get('/v1/staff/badges'),
+    { events: BADGE_EVENTS, pollMs: 20_000, staleTimeMs: 10_000 },
   );
-  const count = waiting.data?.items.length ?? 0;
-  return count ? <span className="nav-badge num">{count}</span> : null;
+  const rawCount = kind === 'bookings' ? badges.data?.pendingBookings : badges.data?.pendingRefunds;
+  const count = allowed && typeof rawCount === 'number' && rawCount > 0 ? rawCount : 0;
+  const prevRef = useRef<number | undefined>(undefined);
+  const [fresh, setFresh] = useState(false);
+
+  useEffect(() => {
+    if (prevRef.current !== undefined && count > prevRef.current) {
+      setFresh(true);
+      const t = window.setTimeout(() => setFresh(false), 1800);
+      prevRef.current = count;
+      return () => window.clearTimeout(t);
+    }
+    prevRef.current = count;
+  }, [count]);
+
+  if (!count) return null;
+  const label = count > 99 ? '99+' : String(count);
+  return (
+    <span
+      className={`${variant === 'tab' ? 'tab-badge' : 'nav-badge'} num${fresh ? ' is-fresh' : ''}`}
+      aria-label={`${count} ${kind === 'bookings' ? 'pending bookings' : 'pending refunds'}`}
+    >
+      {label}
+    </span>
+  );
 }
 
 function Console({ user, notice, theme, toggleTheme, route }: { user: User | null; notice?: string; theme: Theme; toggleTheme: () => void; route: string }) {
@@ -243,7 +278,8 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
               {activeNav === n.path ? <span className="nav-pill" aria-hidden /> : null}
               <n.icon size={19} />
               <span>{n.label}</span>
-              {n.path === '/refunds' ? <RefundsBadge user={user} /> : null}
+              {n.path === '/bookings' ? <NavBadge user={user} kind="bookings" /> : null}
+              {n.path === '/refunds' ? <NavBadge user={user} kind="refunds" /> : null}
             </a>
           ))}
         </nav>
@@ -311,6 +347,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
           >
             <n.icon size={20} />
             <span>{n.label}</span>
+            {n.path === '/bookings' ? <NavBadge user={user} kind="bookings" variant="tab" /> : null}
           </a>
         ))}
       </nav>

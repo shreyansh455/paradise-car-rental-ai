@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useSharedValue } from 'react-native-reanimated';
-import { useAnalytics, useFleet, useStaffBookings } from '@/api/hooks';
+import { useAdminBadges, useAnalytics, useFleet, useStaffBookings } from '@/api/hooks';
 import { useSession } from '@/auth/session';
 import { AssistantOrb } from '@/components/AssistantOrb';
 import { ErrorState, Skeleton } from '@/components/Feedback';
@@ -94,6 +94,9 @@ export default function AdminToday() {
   const c = useTheme();
   const user = useSession((s) => s.user);
   const canSeeMoney = user?.role === 'ADMIN' || Boolean(user?.permissions?.includes('reports:view'));
+  const canBookings = user?.role === 'ADMIN' || Boolean(user?.permissions?.includes('bookings:review'));
+  const canRefunds = user?.role === 'ADMIN' || Boolean(user?.permissions?.includes('payments:refund'));
+  const badges = useAdminBadges(canBookings || canRefunds);
   const fleet = useFleet();
   const review = useStaffBookings('IN_REVIEW');
   const month = useAnalytics({ ...presetRange('month') }, canSeeMoney);
@@ -109,9 +112,9 @@ export default function AdminToday() {
   const service = units.filter((u) => u.serviceAlert !== 'OK').sort((a, b) => a.kmToService - b.kmToService);
   const pickups = units.filter((u) => u.nextBooking && istDateKey(new Date(u.nextBooking.pickupAt)) === today);
   const returns = onTrip.filter((u) => u.current && istDateKey(new Date(u.current.to)) <= today && u.state !== 'OVERDUE');
-  const toReview = review.data?.pages[0]?.items.length ?? 0;
+  const toReview = (canBookings ? badges.data?.pendingBookings : null) ?? review.data?.pages[0]?.items.length ?? 0;
   const t = month.data?.totals;
-  const refresh = () => void Promise.all([fleet.refetch(), review.refetch(), canSeeMoney ? month.refetch() : null, canSeeMoney ? trend.refetch() : null]);
+  const refresh = () => void Promise.all([fleet.refetch(), review.refetch(), badges.refetch(), canSeeMoney ? month.refetch() : null, canSeeMoney ? trend.refetch() : null]);
 
   return (
     <Screen backdrop="shared" inTabs refreshing={fleet.isRefetching || month.isRefetching} onRefresh={refresh}>

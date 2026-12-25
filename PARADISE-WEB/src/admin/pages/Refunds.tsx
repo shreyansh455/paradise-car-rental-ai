@@ -2,7 +2,7 @@ import { memo, useState } from 'react';
 import { Check, IndianRupee, ReceiptText, Undo2, X } from 'lucide-react';
 import type { StaffRefundRequest, User } from '../../../../shared/api-types';
 import { get, post, qs } from '../api';
-import { CITIES, dateIst, errorText, navigate, rupees, useLoad, useSectionState } from '../lib';
+import { CITIES, dateIst, errorText, navigate, refreshLoad, rupees, useLoad, useSectionState } from '../lib';
 import { Button, Card, Empty, ErrorBox, Field, Input, Pill, Segmented, Skeleton, TextArea, toast } from '../ui';
 
 /*
@@ -217,7 +217,7 @@ export function Refunds({ user }: { user: User }) {
       ) : (
         <div className="refund-list">
           {items.map((r) => (
-            <RequestCard key={r.id} r={r} canDecide={canDecide} canMarkProcessed={canMarkProcessed} onDone={data.reload} />
+            <RequestCard key={r.id} r={r} canDecide={canDecide} canMarkProcessed={canMarkProcessed} onDone={() => { data.reload(); refreshLoad('admin-badges'); refreshLoad('refunds-waiting'); }} />
           ))}
         </div>
       )}

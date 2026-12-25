@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Tabs } from 'expo-router';
-import { useEffect, useLayoutEffect, useState, type ComponentProps } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
@@ -55,7 +55,11 @@ export function setTabBarHidden(barId: string, hidden: boolean) {
 export function TabBarBridge({ barId, ...props }: TabBarProps & { barId: string }) {
   // Publish only when something the bar shows changed (active tab, tabs, titles, badges). Publishing on every
   // navigator render re-rendered the floating bar during screen updates and caused visible stutter.
-  const signature = `${props.state.index}|${props.state.routes.map((r) => `${r.key}:${String(props.descriptors[r.key]?.options.title)}:${String(props.descriptors[r.key]?.options.tabBarBadge ?? '')}:${isHiddenTab(props.descriptors[r.key]?.options)}`).join(',')}`;
+  const signature = `${props.state.index}|${props.state.routes.map((r) => {
+    const opts = props.descriptors[r.key]?.options;
+    const bg = (opts?.tabBarBadgeStyle as { backgroundColor?: string } | undefined)?.backgroundColor ?? '';
+    return `${r.key}:${String(opts?.title)}:${String(opts?.tabBarBadge ?? '')}:${bg}:${isHiddenTab(opts)}`;
+  }).join(',')}`;
   useLayoutEffect(() => {
     useTabBarState.setState((s) => ({ bars: { ...s.bars, [barId]: props } }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `props` is intentionally captured only when the signature changes
@@ -68,6 +72,8 @@ function TabItem({
   icon,
   focused,
   badge,
+  badgeColor,
+  badgeTextColor,
   onPress,
   onLongPress,
 }: {
@@ -75,6 +81,8 @@ function TabItem({
   icon: [IconName, IconName];
   focused: boolean;
   badge?: number | string;
+  badgeColor?: string;
+  badgeTextColor?: string;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -83,11 +91,20 @@ function TabItem({
   // the icon lifts a little. Pressing squeezes the icon; becoming active gives it a small spring "pop".
   const on = useSharedValue(focused ? 1 : 0);
   const press = useSharedValue(1);
+  const badgeScale = useSharedValue(1);
+  const prevBadge = useRef<number | string | undefined>(undefined);
   useEffect(() => {
     on.set(withTiming(focused ? 1 : 0, { duration: 240, easing: easeOut }));
     if (focused) press.set(withSequence(withSpring(1.14, spring.pop), withSpring(1, spring.snappy)));
   }, [focused, on, press]);
+  useEffect(() => {
+    if (badge && prevBadge.current !== undefined && String(badge) !== String(prevBadge.current)) {
+      badgeScale.set(withSequence(withSpring(1.24, spring.pop), withSpring(1, spring.snappy)));
+    }
+    prevBadge.current = badge;
+  }, [badge, badgeScale]);
   const iconWrap = useAnimatedStyle(() => ({ transform: [{ translateY: -2.5 * on.value }, { scale: press.value }] }));
+  const badgeAnim = useAnimatedStyle(() => ({ transform: [{ scale: badgeScale.value }] }));
   const outline = useAnimatedStyle(() => ({ opacity: 1 - on.value }));
   const filled = useAnimatedStyle(() => ({ opacity: on.value }));
   const labelIdle = useAnimatedStyle(() => ({ opacity: 1 - on.value }));
@@ -114,9 +131,9 @@ function TabItem({
           <Ionicons name={icon[0]} size={23} color={c.accentText} />
         </Animated.View>
         {badge ? (
-          <View style={[styles.badge, { backgroundColor: c.accent, borderColor: c.bg }]}>
-            <Text style={{ color: c.onAccent, fontFamily: font.bold, fontSize: 10, lineHeight: 12 }}>{badge}</Text>
-          </View>
+          <Animated.View style={[styles.badge, badgeAnim, { backgroundColor: badgeColor ?? c.accent, borderColor: c.bg }]}>
+            <Text style={{ color: badgeTextColor ?? c.onAccent, fontFamily: font.bold, fontSize: 10, lineHeight: 12 }}>{badge}</Text>
+          </Animated.View>
         ) : null}
       </Animated.View>
       <View style={styles.labelBox}>
@@ -230,6 +247,7 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
               const { options } = descriptors[route.key]!;
               const focused = route.key === activeKey;
               const label = typeof options.title === 'string' ? options.title : route.name;
+              const badgeStyle = options.tabBarBadgeStyle as { backgroundColor?: string; color?: string } | undefined;
               return (
                 <TabItem
                   key={route.key}
@@ -237,6 +255,8 @@ export function FloatingTabBar({ target, barId, icons = TAB_ICONS }: { target: G
                   icon={icons[route.name] ?? ['ellipse', 'ellipse-outline']}
                   focused={focused}
                   badge={options.tabBarBadge}
+                  badgeColor={badgeStyle?.backgroundColor}
+                  badgeTextColor={badgeStyle?.color}
                   onPress={() => {
                     const event = emitter.emit({
                       type: 'tabPress',

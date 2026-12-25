@@ -10,7 +10,22 @@ import { FIELD_BY_KEY, formatFieldValue, INDIAN_REG_PATTERN, normalizeRegistrati
 import { recordFieldChanges, searchVehicles, updateVehicleFields } from './vehicle-profile.ts';
 import { expireStaleProposals, recordProposalFeedback } from './intelligence/feedback.ts';
 import { couponBodySchema, createCoupon, updateCoupon } from '../coupons/service.ts';
-import type { AssistantActionKind, AssistantProposal, AssistantProposalAction, ExpenseCategory, ServiceType } from '../../../../shared/api-types.ts';
+import { lockBooking, transition } from '../bookings/service.ts';
+import { approveRefund, rejectRefund } from '../refunds/service.ts';
+import { emitRealtime } from '../../lib/realtime.ts';
+import { notify } from '../notifications/service.ts';
+import type {
+  AssistantActionKind,
+  AssistantProposal,
+  AssistantProposalAction,
+  AssistantProposalEvent,
+  AssistantProposalRecord,
+  ExpenseCategory,
+  ProposalApprovalChannel,
+  ProposalEventType,
+  ProposalRiskTier,
+  ServiceType,
+} from '../../../../shared/api-types.ts';
 
 /**
  * Admin assistant: changes by voice or text ("Thar Roxx ka price 500 kam kardo aur Swift ka deposit 3000 kar do").
@@ -125,6 +140,51 @@ export type PlannedAction =
       code: string;
       fromStatus: 'ACTIVE' | 'PAUSED' | 'INACTIVE';
       toStatus: 'ACTIVE' | 'PAUSED' | 'INACTIVE';
+    }
+  | {
+      kind: 'REVIEW_DOCUMENT';
+      documentId: string;
+      docLabel: string;
+      decision: 'APPROVE' | 'REUPLOAD' | 'REJECT';
+      fromStatus: string;
+      reason?: string;
+    }
+  | {
+      kind: 'APPROVE_BOOKING';
+      bookingId: string;
+      reference: string;
+      note?: string;
+    }
+  | {
+      kind: 'REJECT_BOOKING';
+      bookingId: string;
+      reference: string;
+      reason: string;
+    }
+  | {
+      kind: 'APPROVE_REFUND';
+      refundRequestId: string;
+      reference: string;
+      amountPaise: number;
+      note?: string;
+    }
+  | {
+      kind: 'REJECT_REFUND';
+      refundRequestId: string;
+      reference: string;
+      note: string;
+    }
+  | {
+      kind: 'VOID_SERVICE';
+      serviceId: string;
+      car: string;
+      reason: string;
+    }
+  | {
+      kind: 'VOID_EXPENSE';
+      expenseId: string;
+      car: string;
+      reason: string;
     };
 
 export interface NewVehicle {
@@ -691,6 +751,62 @@ export function describe(a: PlannedAction): AssistantProposalAction {
         before: a.fromStatus,
         after: a.toStatus,
       };
+    case 'REVIEW_DOCUMENT':
+      return {
+        kind: a.kind,
+        car: a.docLabel,
+        label: 'Document review',
+        before: a.fromStatus,
+        after: a.decision === 'APPROVE' ? 'VERIFIED' : a.decision === 'REUPLOAD' ? `REUPLOAD (${a.reason || 'clearer photo'})` : `REJECTED (${a.reason || ''})`,
+      };
+    case 'APPROVE_BOOKING':
+      return {
+        kind: a.kind,
+        car: `Booking ${a.reference}`,
+        label: 'Approve booking',
+        before: 'IN_REVIEW',
+        after: 'APPROVED',
+      };
+    case 'REJECT_BOOKING':
+      return {
+        kind: a.kind,
+        car: `Booking ${a.reference}`,
+        label: 'Reject booking',
+        before: 'IN_REVIEW / APPROVED',
+        after: `REJECTED (${a.reason})`,
+      };
+    case 'APPROVE_REFUND':
+      return {
+        kind: a.kind,
+        car: `Refund ${a.reference}`,
+        label: 'Approve refund',
+        before: 'PENDING',
+        after: `APPROVED ${formatRupees(a.amountPaise)}`,
+      };
+    case 'REJECT_REFUND':
+      return {
+        kind: a.kind,
+        car: `Refund ${a.reference}`,
+        label: 'Reject refund',
+        before: 'PENDING',
+        after: `REJECTED (${a.note})`,
+      };
+    case 'VOID_SERVICE':
+      return {
+        kind: a.kind,
+        car: a.car,
+        label: 'Void service record',
+        before: 'ACTIVE',
+        after: `VOIDED (${a.reason})`,
+      };
+    case 'VOID_EXPENSE':
+      return {
+        kind: a.kind,
+        car: a.car,
+        label: 'Void expense record',
+        before: 'ACTIVE',
+        after: `VOIDED (${a.reason})`,
+      };
   }
 }
 
@@ -723,23 +839,279 @@ export const UNIT_FIELDS: Record<string, { column: string; label: string; show: 
   notes: { column: 'notes', label: 'Notes', show: 'text' },
 };
 
-export async function saveProposal(db: Db, auth: AuthContext, message: string, actions: PlannedAction[]): Promise<AssistantProposal> {
-  const needsPricingOnly = actions.length > 0 && actions.every((a) => a.kind === 'UPDATE_SETTING' || a.kind === 'CREATE_TEMP_PRICING' || a.kind === 'CREATE_COUPON' || a.kind === 'UPDATE_COUPON' || a.kind === 'TOGGLE_COUPON');
-  if (needsPricingOnly) {
-    if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
-      throw new AppError(403, 'FORBIDDEN', 'Changing app settings or pricing requires the pricing:manage permission.');
-    }
-  } else if (!hasPermission(auth, 'vehicles:manage')) {
-    throw new AppError(403, 'FORBIDDEN', 'Changing cars needs the vehicles permission. Ask an admin.');
+const CRITICAL_ACTIONS = new Set<AssistantActionKind>([
+  'SET_PRICE',
+  'SET_DEPOSIT',
+  'CORRECT_ODOMETER',
+  'CREATE_TEMP_PRICING',
+  'UPDATE_SETTING',
+  'CREATE_COUPON',
+  'UPDATE_COUPON',
+  'TOGGLE_COUPON',
+  'APPROVE_REFUND',
+  'REJECT_REFUND',
+]);
+const HIGH_ACTIONS = new Set<AssistantActionKind>([
+  'ADD_VEHICLE',
+  'SET_STATUS',
+  'SET_REGISTRATION',
+  'UPDATE_VEHICLE_FIELDS',
+  'APPROVE_BOOKING',
+  'REJECT_BOOKING',
+  'VOID_SERVICE',
+  'VOID_EXPENSE',
+]);
+
+export function classifyProposalRisk(actions: PlannedAction[]): ProposalRiskTier {
+  let rank = 0; // 0=LOW, 1=HIGH, 2=CRITICAL
+  for (const a of actions) {
+    if (CRITICAL_ACTIONS.has(a.kind)) return 'CRITICAL';
+    if (HIGH_ACTIONS.has(a.kind)) rank = Math.max(rank, 1);
   }
+  return rank === 1 ? 'HIGH' : 'LOW';
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    const keys = Object.keys(obj)
+      .filter((k) => obj[k] !== undefined)
+      .sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function computePayloadHash(actions: PlannedAction[]): string {
+  return crypto.createHash('sha256').update(canonicalJson(actions)).digest('hex');
+}
+
+export async function recordProposalEvent(
+  db: Db,
+  proposalId: string,
+  actorId: string | null,
+  eventType: ProposalEventType,
+  meta: Record<string, unknown> = {},
+): Promise<void> {
+  await db.query(
+    `INSERT INTO assistant_proposal_events (proposal_id, actor_id, event_type, meta) VALUES ($1, $2, $3, $4)`,
+    [proposalId, actorId, eventType, JSON.stringify(meta)],
+  );
+}
+
+function assertPermissionsForActions(auth: AuthContext, actions: PlannedAction[]): void {
+  for (const a of actions) {
+    if (a.kind === 'APPROVE_REFUND' || a.kind === 'REJECT_REFUND') {
+      if (auth.role !== 'ADMIN') {
+        throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can approve or reject refund requests (D-037).');
+      }
+      continue;
+    }
+    if (a.kind === 'VOID_SERVICE' || a.kind === 'VOID_EXPENSE') {
+      if (auth.role !== 'ADMIN') {
+        throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can void service or expense entries.');
+      }
+      continue;
+    }
+    if (a.kind === 'REVIEW_DOCUMENT') {
+      if (!hasPermission(auth, 'documents:view')) {
+        throw new AppError(403, 'FORBIDDEN', 'Reviewing customer documents requires documents:view permission.');
+      }
+      continue;
+    }
+    if (a.kind === 'APPROVE_BOOKING') {
+      if (!hasPermission(auth, 'bookings:review') || !hasPermission(auth, 'documents:view')) {
+        throw new AppError(403, 'FORBIDDEN', 'Approving bookings requires bookings:review and documents:view permissions.');
+      }
+      continue;
+    }
+    if (a.kind === 'REJECT_BOOKING') {
+      if (!hasPermission(auth, 'bookings:review')) {
+        throw new AppError(403, 'FORBIDDEN', 'Rejecting bookings requires bookings:review permission.');
+      }
+      continue;
+    }
+    if (a.kind === 'UPDATE_SETTING' || a.kind === 'CREATE_TEMP_PRICING' || a.kind === 'CREATE_COUPON' || a.kind === 'UPDATE_COUPON' || a.kind === 'TOGGLE_COUPON') {
+      if (!hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
+        throw new AppError(403, 'FORBIDDEN', 'Changing app settings or pricing requires the pricing:manage permission.');
+      }
+      continue;
+    }
+    if (!hasPermission(auth, 'vehicles:manage')) {
+      throw new AppError(403, 'FORBIDDEN', 'Changing cars needs the vehicles permission. Ask an admin.');
+    }
+  }
+}
+
+export async function saveProposal(db: Db, auth: AuthContext, message: string, actions: PlannedAction[]): Promise<AssistantProposal> {
+  assertPermissionsForActions(auth, actions);
+  const riskTier = classifyProposalRisk(actions);
+  const requiresUiTap = riskTier !== 'LOW';
+  const payloadHash = computePayloadHash(actions);
+
   // A new request replaces any earlier one still waiting.
-  await db.query(`UPDATE assistant_proposals SET decided_at = now(), outcome = 'CANCELLED' WHERE user_id = $1 AND decided_at IS NULL`, [auth.userId]);
+  const replaced = await query<{ id: string }>(
+    db,
+    `UPDATE assistant_proposals SET decided_at = now(), outcome = 'CANCELLED' WHERE user_id = $1 AND decided_at IS NULL RETURNING id`,
+    [auth.userId],
+  );
+  for (const r of replaced) {
+    await recordProposalEvent(db, r.id, auth.userId, 'REJECTED', { reason: 'replaced_by_new_proposal' });
+  }
   const row = await one<{ id: string; expires_at: Date }>(
     db,
-    `INSERT INTO assistant_proposals (user_id, message, actions, expires_at) VALUES ($1, $2, $3, now() + make_interval(mins => $4)) RETURNING id, expires_at`,
-    [auth.userId, message.slice(0, 500), JSON.stringify(actions), PROPOSAL_MINUTES],
+    `INSERT INTO assistant_proposals (user_id, message, actions, expires_at, risk_tier, payload_hash, requires_ui_tap)
+     VALUES ($1, $2, $3, now() + make_interval(mins => $4), $5, $6, $7)
+     RETURNING id, expires_at`,
+    [auth.userId, message.slice(0, 500), JSON.stringify(actions), PROPOSAL_MINUTES, riskTier, payloadHash, requiresUiTap],
   );
-  return { id: row!.id, actions: actions.map(describe), expiresAt: row!.expires_at.toISOString() };
+  await recordProposalEvent(db, row!.id, auth.userId, 'CREATED', { riskTier, requiresUiTap, actionCount: actions.length });
+  return {
+    id: row!.id,
+    actions: actions.map(describe),
+    expiresAt: row!.expires_at.toISOString(),
+    riskTier,
+    payloadHash,
+    requiresUiTap,
+  };
+}
+
+export async function listProposals(
+  db: Db,
+  auth: AuthContext,
+  opts: { status?: 'PENDING' | 'EXECUTED' | 'CANCELLED' | 'FAILED' | 'EXPIRED'; riskTier?: ProposalRiskTier; limit?: number } = {},
+): Promise<AssistantProposalRecord[]> {
+  const limit = Math.max(1, Math.min(opts.limit ?? 25, 100));
+  const conds: string[] = ['user_id = $1'];
+  const params: unknown[] = [auth.userId];
+  if (opts.riskTier) {
+    params.push(opts.riskTier);
+    conds.push(`risk_tier = $${params.length}`);
+  }
+  if (opts.status === 'PENDING') {
+    conds.push('decided_at IS NULL AND expires_at > now()');
+  } else if (opts.status === 'EXPIRED') {
+    conds.push(`((decided_at IS NULL AND expires_at <= now()) OR (outcome = 'FAILED' AND result->>'code' = 'EXPIRED'))`);
+  } else if (opts.status) {
+    params.push(opts.status);
+    conds.push(`outcome = $${params.length}`);
+  }
+  params.push(limit);
+  const rows = await query<{
+    id: string;
+    message: string;
+    actions: PlannedAction[];
+    created_at: Date;
+    expires_at: Date;
+    decided_at: Date | null;
+    outcome: 'EXECUTED' | 'CANCELLED' | 'FAILED' | null;
+    risk_tier: ProposalRiskTier;
+    payload_hash: string | null;
+    requires_ui_tap: boolean;
+    approved_by: string | null;
+    approved_at: Date | null;
+    approval_channel: ProposalApprovalChannel | null;
+    execution_error: string | null;
+    result: { code?: string } | null;
+  }>(
+    db,
+    `SELECT id, message, actions, created_at, expires_at, decided_at, outcome, risk_tier, payload_hash, requires_ui_tap,
+            approved_by, approved_at, approval_channel, execution_error, result
+       FROM assistant_proposals
+      WHERE ${conds.join(' AND ')}
+      ORDER BY created_at DESC
+      LIMIT $${params.length}`,
+    params,
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    message: r.message,
+    actions: (Array.isArray(r.actions) ? r.actions : []).map(describe),
+    createdAt: r.created_at.toISOString(),
+    expiresAt: r.expires_at.toISOString(),
+    decidedAt: r.decided_at ? r.decided_at.toISOString() : null,
+    outcome: r.outcome,
+    status: r.outcome ?? (r.expires_at.getTime() <= Date.now() ? 'EXPIRED' : 'PENDING'),
+    riskTier: r.risk_tier,
+    payloadHash: r.payload_hash ?? undefined,
+    requiresUiTap: r.requires_ui_tap,
+    approvedBy: r.approved_by,
+    approvedAt: r.approved_at ? r.approved_at.toISOString() : null,
+    approvalChannel: r.approval_channel,
+    executionError: r.execution_error,
+  }));
+}
+
+export async function getProposalById(db: Db, auth: AuthContext, id: string): Promise<AssistantProposalRecord> {
+  const row = await one<{
+    id: string;
+    user_id: string;
+    message: string;
+    actions: PlannedAction[];
+    created_at: Date;
+    expires_at: Date;
+    decided_at: Date | null;
+    outcome: 'EXECUTED' | 'CANCELLED' | 'FAILED' | null;
+    risk_tier: ProposalRiskTier;
+    payload_hash: string | null;
+    requires_ui_tap: boolean;
+    approved_by: string | null;
+    approved_at: Date | null;
+    approval_channel: ProposalApprovalChannel | null;
+    execution_error: string | null;
+  }>(
+    db,
+    `SELECT id, user_id, message, actions, created_at, expires_at, decided_at, outcome, risk_tier, payload_hash, requires_ui_tap,
+            approved_by, approved_at, approval_channel, execution_error
+       FROM assistant_proposals
+      WHERE id = $1`,
+    [id],
+  );
+  if (!row || (row.user_id !== auth.userId && auth.role !== 'ADMIN')) {
+    throw new AppError(404, 'NOT_FOUND', 'That request was not found.');
+  }
+  const eventRows = await query<{
+    id: string;
+    proposal_id: string;
+    actor_id: string | null;
+    event_type: ProposalEventType;
+    meta: Record<string, unknown>;
+    created_at: Date;
+  }>(
+    db,
+    `SELECT id, proposal_id, actor_id, event_type, meta, created_at
+       FROM assistant_proposal_events
+      WHERE proposal_id = $1
+      ORDER BY created_at ASC, id ASC`,
+    [id],
+  );
+  const events: AssistantProposalEvent[] = eventRows.map((e) => ({
+    id: Number(e.id),
+    proposalId: e.proposal_id,
+    actorId: e.actor_id,
+    eventType: e.event_type,
+    meta: e.meta ?? {},
+    createdAt: e.created_at.toISOString(),
+  }));
+  return {
+    id: row.id,
+    message: row.message,
+    actions: (Array.isArray(row.actions) ? row.actions : []).map(describe),
+    createdAt: row.created_at.toISOString(),
+    expiresAt: row.expires_at.toISOString(),
+    decidedAt: row.decided_at ? row.decided_at.toISOString() : null,
+    outcome: row.outcome,
+    status: row.outcome ?? (row.expires_at.getTime() <= Date.now() ? 'EXPIRED' : 'PENDING'),
+    riskTier: row.risk_tier,
+    payloadHash: row.payload_hash ?? undefined,
+    requiresUiTap: row.requires_ui_tap,
+    approvedBy: row.approved_by,
+    approvedAt: row.approved_at ? row.approved_at.toISOString() : null,
+    approvalChannel: row.approval_channel,
+    executionError: row.execution_error,
+    events,
+  };
 }
 
 export async function pendingProposal(db: Db, userId: string): Promise<{ id: string } | undefined> {
@@ -754,6 +1126,7 @@ export async function cancelProposal(db: Db, auth: AuthContext, id: string, corr
     [id, auth.userId],
   );
   if (!row) return false;
+  await recordProposalEvent(db, row.id, auth.userId, 'REJECTED', { hasCorrection: Boolean(correctionText) });
   await recordProposalFeedback(db, {
     proposalId: row.id,
     adminId: auth.userId,
@@ -770,21 +1143,53 @@ export async function cancelProposal(db: Db, auth: AuthContext, id: string, corr
 const changed = (what: string) => new AppError(409, 'CHANGED_SINCE', `${what} changed after the assistant read it. Nothing was applied; please ask again.`);
 
 /** Applies a confirmed proposal: all changes in one transaction, or none, with post-write verification. */
-export async function executeProposalDetailed(auth: AuthContext, id: string, ip: string): Promise<{ actions: AssistantProposalAction[]; verified: boolean; operationId: string }> {
-  if (!hasPermission(auth, 'vehicles:manage') && !hasPermission(auth, 'pricing:manage') && auth.role !== 'ADMIN') {
-    throw new AppError(403, 'FORBIDDEN', 'You do not have permission to apply these changes.');
-  }
+export async function executeProposalDetailed(
+  auth: AuthContext,
+  id: string,
+  ip: string,
+  opts: { approvalChannel?: ProposalApprovalChannel } = {},
+): Promise<{ actions: AssistantProposalAction[]; verified: boolean; operationId: string }> {
+  const approvalChannel: ProposalApprovalChannel = opts.approvalChannel ?? 'ui_tap';
   try {
     return await tx(async (db) => {
-      const p = await one<{ actions: PlannedAction[]; expires_at: Date; decided_at: Date | null; user_id: string; message: string }>(db, 'SELECT actions, expires_at, decided_at, user_id, message FROM assistant_proposals WHERE id = $1 FOR UPDATE', [id]);
+      const p = await one<{
+        actions: PlannedAction[];
+        expires_at: Date;
+        decided_at: Date | null;
+        user_id: string;
+        message: string;
+        risk_tier: ProposalRiskTier;
+        payload_hash: string | null;
+        requires_ui_tap: boolean;
+      }>(
+        db,
+        `SELECT actions, expires_at, decided_at, user_id, message, risk_tier, payload_hash, requires_ui_tap
+           FROM assistant_proposals WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
       if (!p || p.user_id !== auth.userId) throw new AppError(404, 'NOT_FOUND', 'That request was not found.');
       if (p.decided_at) throw new AppError(409, 'ALREADY_DECIDED', 'That request was already confirmed or cancelled.');
       if (p.expires_at.getTime() < Date.now()) {
         throw new AppError(410, 'EXPIRED', 'That request expired. Please ask again.');
       }
+      assertPermissionsForActions(auth, p.actions);
+      if (p.payload_hash) {
+        const currentHash = computePayloadHash(p.actions);
+        if (currentHash !== p.payload_hash) {
+          throw new AppError(409, 'PAYLOAD_HASH_MISMATCH', 'This proposal payload failed integrity verification and was blocked. Please ask again.');
+        }
+      }
+      if (p.requires_ui_tap && approvalChannel !== 'ui_tap') {
+        throw new AppError(
+          403,
+          'UI_CONFIRMATION_REQUIRED',
+          `This ${p.risk_tier} risk change requires tapping the Confirm button in the screen preview. Nothing was changed.`,
+        );
+      }
       const actor = { userId: auth.userId, role: auth.role };
-      const via = { via: 'assistant', proposalId: id };
+      const via = { via: 'assistant', proposalId: id, riskTier: p.risk_tier, approvalChannel };
       let operationId: string = crypto.randomUUID();
+      const refundActions: Extract<PlannedAction, { kind: 'APPROVE_REFUND' | 'REJECT_REFUND' }>[] = [];
       for (const a of p.actions) {
         switch (a.kind) {
           case 'SET_PRICE':
@@ -1095,9 +1500,119 @@ export async function executeProposalDetailed(auth: AuthContext, id: string, ip:
             }
             break;
           }
+          case 'REVIEW_DOCUMENT': {
+            if (!hasPermission(auth, 'documents:view')) {
+              throw new AppError(403, 'FORBIDDEN', 'Reviewing documents requires documents:view permission.');
+            }
+            const doc = await one<{ id: string; user_id: string; type: string; status: string }>(
+              db,
+              `SELECT id, user_id, type, status FROM documents WHERE id = $1 AND status IN ('PENDING', 'VERIFIED', 'REJECTED') FOR UPDATE`,
+              [a.documentId],
+            );
+            if (!doc) throw new AppError(404, 'NOT_FOUND', 'Document not found.');
+            if (a.decision === 'REJECT' && (!a.reason || a.reason.trim().length < 3)) {
+              throw new AppError(400, 'REASON_REQUIRED', 'Enter a rejection reason for the customer.');
+            }
+            const nextStatus = a.decision === 'APPROVE' ? 'VERIFIED' : 'REJECTED';
+            const nextReason =
+              a.decision === 'APPROVE'
+                ? null
+                : a.decision === 'REUPLOAD'
+                  ? `REUPLOAD_REQUIRED: ${a.reason?.trim() || 'Please upload a clearer photo of this document.'}`
+                  : a.reason!.trim();
+            await db.query(
+              `UPDATE documents SET status = $2, rejection_reason = $3, reviewed_by = $4, reviewed_at = now() WHERE id = $1`,
+              [a.documentId, nextStatus, nextReason, auth.userId],
+            );
+            const act = a.decision === 'APPROVE' ? 'document.approved' : a.decision === 'REUPLOAD' ? 'document.reupload_requested' : 'document.rejected';
+            await audit(db, { actor, action: act, entityType: 'document', entityId: a.documentId, before: { status: doc.status }, after: { status: nextStatus, reason: nextReason, customer: doc.user_id, type: doc.type, ...via }, ip });
+            break;
+          }
+          case 'APPROVE_BOOKING': {
+            if (!hasPermission(auth, 'bookings:review') || !hasPermission(auth, 'documents:view')) {
+              throw new AppError(403, 'FORBIDDEN', 'Approving bookings requires bookings:review and documents:view permissions.');
+            }
+            const b = await lockBooking(db, a.bookingId);
+            if (!b) throw new AppError(404, 'NOT_FOUND', 'Booking not found.');
+            if (b.status !== 'IN_REVIEW') throw new AppError(409, 'INVALID_STATUS', 'Only bookings waiting for review can be approved.');
+            if (!b.review_expires_at || b.review_expires_at.getTime() <= Date.now()) {
+              throw new AppError(409, 'REVIEW_EXPIRED', 'The review window for this request has passed.');
+            }
+            const settings = await getSettings();
+            await db.query(`UPDATE documents SET status = 'VERIFIED', reviewed_by = $2, reviewed_at = now() WHERE user_id = $1 AND status = 'PENDING'`, [b.user_id, auth.userId]);
+            const now = Date.now();
+            const paymentExpiresAt = new Date(Math.max(now + 15 * 60_000, Math.min(now + settings.paymentWindowMinutes * 60_000, b.pickup_at.getTime())));
+            const updated = await transition(db, b, 'APPROVED', actor, a.note ?? 'Documents verified (via assistant).', { reviewed_by: auth.userId, reviewed_at: new Date(), payment_expires_at: paymentExpiresAt }, ip);
+            emitRealtime('booking:updated', { bookingId: updated.id, reference: updated.reference, status: updated.status, cityCode: updated.pickup_city, vehicleId: updated.vehicle_id, unitId: updated.unit_id }, { userId: updated.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+            await notify(updated.user_id, {
+              type: 'BOOKING_APPROVED',
+              title: 'Approved: complete your payment',
+              body: `${updated.reference} is approved. Pay ${formatRupees(updated.total_paise)} to confirm.`,
+              link: `/booking/${updated.id}`,
+            });
+            break;
+          }
+          case 'REJECT_BOOKING': {
+            if (!hasPermission(auth, 'bookings:review')) {
+              throw new AppError(403, 'FORBIDDEN', 'Rejecting bookings requires bookings:review permission.');
+            }
+            const b = await lockBooking(db, a.bookingId);
+            if (!b) throw new AppError(404, 'NOT_FOUND', 'Booking not found.');
+            if (b.status !== 'IN_REVIEW' && b.status !== 'APPROVED') {
+              throw new AppError(409, 'INVALID_STATUS', 'Only unpaid bookings can be rejected.');
+            }
+            const updated = await transition(db, b, 'REJECTED', actor, a.reason, { rejection_reason: a.reason, reviewed_by: auth.userId, reviewed_at: new Date() }, ip);
+            emitRealtime('booking:updated', { bookingId: updated.id, reference: updated.reference, status: updated.status, cityCode: updated.pickup_city, vehicleId: updated.vehicle_id, unitId: updated.unit_id }, { userId: updated.user_id, rooms: ['staff:bookings', 'staff:fleet', 'staff:admin'] });
+            break;
+          }
+          case 'VOID_SERVICE': {
+            if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can void a service entry.');
+            const s = await one<{ unit_id: string; voided_at: Date | null }>(db, 'SELECT unit_id, voided_at FROM unit_services WHERE id = $1 FOR UPDATE', [a.serviceId]);
+            if (!s) throw new AppError(404, 'NOT_FOUND', 'Service entry not found.');
+            if (s.voided_at) throw new AppError(409, 'ALREADY_VOIDED', 'This service entry is already voided.');
+            await db.query('UPDATE unit_services SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1', [a.serviceId, auth.userId, a.reason]);
+            await refreshServiceDue(db, s.unit_id);
+            await audit(db, { actor, action: 'unit.service_voided', entityType: 'unit', entityId: s.unit_id, after: { serviceId: a.serviceId, reason: a.reason, ...via }, ip });
+            break;
+          }
+          case 'VOID_EXPENSE': {
+            if (auth.role !== 'ADMIN') throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can void an expense entry.');
+            const e = await one<{ unit_id: string; voided_at: Date | null }>(db, 'SELECT unit_id, voided_at FROM vehicle_expenses WHERE id = $1 FOR UPDATE', [a.expenseId]);
+            if (!e) throw new AppError(404, 'NOT_FOUND', 'Expense entry not found.');
+            if (e.voided_at) throw new AppError(409, 'ALREADY_VOIDED', 'This expense entry is already voided.');
+            await db.query('UPDATE vehicle_expenses SET voided_at = now(), voided_by = $2, void_reason = $3 WHERE id = $1', [a.expenseId, auth.userId, a.reason]);
+            await audit(db, { actor, action: 'unit.expense_voided', entityType: 'unit', entityId: e.unit_id, after: { expenseId: a.expenseId, reason: a.reason, ...via }, ip });
+            break;
+          }
+          case 'APPROVE_REFUND':
+          case 'REJECT_REFUND': {
+            if (auth.role !== 'ADMIN') {
+              throw new AppError(403, 'ADMIN_ONLY', 'Only an admin can approve or reject refund requests (D-037).');
+            }
+            refundActions.push(a);
+            break;
+          }
         }
       }
-      await db.query(`UPDATE assistant_proposals SET decided_at = now(), outcome = 'EXECUTED', result = $2 WHERE id = $1`, [id, JSON.stringify({ verified: true, operationId })]);
+      for (const ra of refundActions) {
+        if (ra.kind === 'APPROVE_REFUND') {
+          await approveRefund(auth, ra.refundRequestId, ra.amountPaise, ra.note ?? null, ip);
+        } else {
+          await rejectRefund(auth, ra.refundRequestId, ra.note, ip);
+        }
+      }
+      await db.query(
+        `UPDATE assistant_proposals
+            SET decided_at = now(), outcome = 'EXECUTED', result = $2,
+                approved_by = $3, approved_at = now(), approval_channel = $4, execution_error = NULL
+          WHERE id = $1`,
+        [id, JSON.stringify({ verified: true, operationId }), auth.userId, approvalChannel],
+      );
+      await recordProposalEvent(db, id, auth.userId, 'CONFIRMED', {
+        operationId,
+        approvalChannel,
+        riskTier: p.risk_tier,
+      });
       await recordProposalFeedback(db, {
         proposalId: id,
         adminId: auth.userId,
@@ -1107,21 +1622,29 @@ export async function executeProposalDetailed(auth: AuthContext, id: string, ip:
       });
       await db.query(
         `INSERT INTO assistant_operations (id, user_id, proposal_id, status, risk_level, summary, results)
-         VALUES ($1, $2, $3, 'EXECUTED', 'CRITICAL', $4, $5)
+         VALUES ($1, $2, $3, 'EXECUTED', $4, $5, $6)
          ON CONFLICT (id) DO NOTHING`,
-        [operationId, auth.userId, id, `${p.actions.length} confirmed action(s)`, JSON.stringify(p.actions.map(describe))],
+        [operationId, auth.userId, id, p.risk_tier, `${p.actions.length} confirmed action(s)`, JSON.stringify(p.actions.map(describe))],
       );
       return { actions: p.actions.map(describe), verified: true, operationId };
     });
   } catch (err) {
     // Record the failure / expiry (outside the rolled-back transaction) so the same request cannot be retried by accident.
-    if (err instanceof AppError && !['NOT_FOUND', 'ALREADY_DECIDED', 'FORBIDDEN'].includes(err.code)) {
+    if (err instanceof AppError && !['NOT_FOUND', 'ALREADY_DECIDED', 'FORBIDDEN', 'UI_CONFIRMATION_REQUIRED'].includes(err.code)) {
       const { pool } = await import('../../db/pool.ts');
       const expiredRow = await one<{ id: string; user_id: string; message: string; actions: PlannedAction[] }>(
         pool,
-        `UPDATE assistant_proposals SET decided_at = now(), outcome = 'FAILED', result = $2 WHERE id = $1 AND decided_at IS NULL RETURNING id, user_id, message, actions`,
-        [id, JSON.stringify({ code: err.code, message: err.message })],
+        `UPDATE assistant_proposals
+            SET decided_at = now(), outcome = 'FAILED', execution_error = $3, result = $2
+          WHERE id = $1 AND decided_at IS NULL
+          RETURNING id, user_id, message, actions`,
+        [id, JSON.stringify({ code: err.code, message: err.message }), err.message],
       );
+      if (expiredRow) {
+        const eventType: ProposalEventType =
+          err.code === 'EXPIRED' ? 'EXPIRED' : err.code === 'CHANGED_SINCE' ? 'STALE_ABORTED' : 'FAILED';
+        await recordProposalEvent(pool, expiredRow.id, auth.userId, eventType, { code: err.code });
+      }
       if (err.code === 'EXPIRED' && expiredRow) {
         await recordProposalFeedback(pool, {
           proposalId: expiredRow.id,

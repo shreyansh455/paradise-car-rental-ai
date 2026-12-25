@@ -35,6 +35,7 @@ const EVENTS: RealtimeEvent[] = [
 
 function invalidateFor(event: RealtimeEvent | '__sync') {
   if (event === '__sync') {
+    void queryClient.invalidateQueries({ queryKey: ['admin-badges'] });
     void queryClient.invalidateQueries({ queryKey: ['staff-bookings'] });
     void queryClient.invalidateQueries({ queryKey: ['staff-booking'] });
     void queryClient.invalidateQueries({ queryKey: ['refund-requests'] });
@@ -49,6 +50,7 @@ function invalidateFor(event: RealtimeEvent | '__sync') {
     case 'booking:created':
     case 'booking:updated':
     case 'booking:cancelled':
+      void queryClient.invalidateQueries({ queryKey: ['admin-badges'] });
       void queryClient.invalidateQueries({ queryKey: ['staff-bookings'] });
       void queryClient.invalidateQueries({ queryKey: ['staff-booking'] });
       void queryClient.invalidateQueries({ queryKey: ['bookings'] });
@@ -60,6 +62,7 @@ function invalidateFor(event: RealtimeEvent | '__sync') {
     case 'refund:updated':
     case 'refund:approved':
     case 'refund:rejected':
+      void queryClient.invalidateQueries({ queryKey: ['admin-badges'] });
       void queryClient.invalidateQueries({ queryKey: ['refund-requests'] });
       void queryClient.invalidateQueries({ queryKey: ['staff-booking'] });
       void queryClient.invalidateQueries({ queryKey: ['booking'] });

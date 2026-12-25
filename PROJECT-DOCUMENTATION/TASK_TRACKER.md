@@ -18,7 +18,7 @@ Last updated: 20 Dec 2026, session S-17 (addendum: COUPON-01..05, T-94).
 |---|---|---|---|
 | WEB-01 | Move website into `PARADISE-WEB/` without changing it | ✅ | Same bundle hash before and after; browser test 9/10, the failure being BUG-013, which already existed (TESTING_LOG T-05/T-06) |
 | WEB-02 | Connect website to the central API: sign-in (AUTH-02), cars, booking with documents, my bookings, test payment, cancel, notifications | ✅ | 22 Nov 2026, T-57 (e2e 41/41). Real Razorpay checkout on the website still to build |
-| WEB-03 | Remove the Gemini key from the browser bundle. `vite.config.ts` injects `GEMINI_API_KEY` into client code, and the old key must be revoked | ⬜ | **Security, high priority.** Do before the site is next deployed |
+| WEB-03 | Remove the Gemini key from the browser bundle. `vite.config.ts` injects `GEMINI_API_KEY` into client code, and the old key must be revoked | ✅ | Phase 6 (25 Dec 2026): `vite.config.ts` has no `define` of API keys; full grep across `PARADISE-WEB/` & `dist/` returned **0 secrets**. (Revoke any previously exposed old key in Google AI Studio manually if ever committed earlier) |
 | WEB-04 | Fix 39 px horizontal overflow at tablet width | ⬜ | BUG-013 |
 | WEB-05 | Fix mobile menu panel overlapping the header | ⬜ | BUG-014 |
 | WEB-06 | Replace hot-linked car photos; one returns 403 | ⬜ | BUG-015 |
@@ -177,3 +177,14 @@ Last updated: 20 Dec 2026, session S-17 (addendum: COUPON-01..05, T-94).
 | OTA-02 | Background `UpdateManagerHost` (`src/lib/updates.tsx`) with sensitive-flow guard, throttle & AsyncStorage metadata | 🟡 | Unit tests & typecheck in T-97; device testing waits for OTA-04 |
 | OTA-03 | Super Admin `App Updates` screen (`src/app/admin/updates.tsx`) + migration `021_app_updates.sql` + ADMIN-only `/v1/staff/app-updates` API + `OTA_UPDATES.md` guide | ✅ | T-97: `app-updates.test.ts` 1/1, `typecheck` exit 0 |
 | OTA-04 | Live EAS project link (`eas init`), bootstrap APK containing `expo-updates`, and physical device test of download, restart, rollback & offline | ⛔ | Needs owner Expo account login (`npx eas-cli login && npx eas-cli init`) |
+
+## PARADISE AI ADMIN AGENT (Phases 1–5)
+
+| ID | Task | Status | Evidence / blocker |
+|---|---|---|---|
+| AIAGENT-01 | Phase 1 read-only audit & implementation design (inventory, tool catalogue, lifecycle, voice, migration `024`) | ✅ | Delivered 25 Dec 2026; owner approved Phase 2 |
+| AIAGENT-02 | Phase 2 proposal hardening: migration `024_assistant_proposal_hardening.sql`, canonical SHA-256 `payload_hash`, `risk_tier`, `requires_ui_tap`, append-only `assistant_proposal_events`, `GET /assistant/proposals` & `/:id` | ✅ | `assistant-proposals.test.ts` **4/4**, `assistant-claude.test.ts` **7/7**, `assistant-feedback.test.ts` **3/3** |
+| AIAGENT-03 | Phase 3 RBAC-gated admin ops actions (`REVIEW_DOCUMENT`, `APPROVE_BOOKING`, `REJECT_BOOKING`, `APPROVE_REFUND`, `REJECT_REFUND`, `VOID_SERVICE`, `VOID_EXPENSE`) via existing business services | ✅ | `assistant-admin-ops.test.ts` **4/4** (non-ADMIN refund/void refused; D-037 enforced) |
+| AIAGENT-04 | Phase 4 Hinglish/Hindi/English booking & refund intent parsing + Web & Android risk-tier badges & explicit `approvalChannel: 'ui_tap'` | ✅ | `assistant-admin-ops.test.ts` **4/4**, Web `vite build` ✅, Android `tsc` + Jest **35/35** |
+| AIAGENT-05 | Phase 5 pre-deployment hardening: fixed 3 TS errors in `admin-badges.test.ts`, full typecheck (0 errors), regression suites, migration & security review | ✅ | `backend npm run typecheck` **0 errors**, **54/54** backend tests across 7 suites (`paradise_test`) |
+| AIAGENT-06 | Phase 6 local E2E validation + `WEB-03` verification + local `paradise_dev` backup & migration `024` | ✅ | Backup `/tmp/paradise_dev_backup_pre024.sql` (6.7 MB); `024` applied to local `paradise_dev` only; **99/99** backend tests (15 suites), Web build clean (0 secrets), Android `tsc` + Jest **35/35**. Production Supabase, Render & Git untouched |

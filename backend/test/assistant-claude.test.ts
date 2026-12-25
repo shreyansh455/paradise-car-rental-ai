@@ -214,7 +214,7 @@ describe('Paradise Assistant on Claude', () => {
     assert.equal(r2.body.intent, 'FLEET_STATUS');
   });
 
-  test('a "haan" confirms without asking Claude; a new request replaces an unconfirmed one', async () => {
+  test('a "haan" does not bypass UI tap on CRITICAL deposit changes; Confirm applies without asking Claude', async () => {
     let id = '';
     fake.turns.push(
       () => ({ content: [toolUse('get_fleet', {})] }),
@@ -229,8 +229,11 @@ describe('Paradise Assistant on Claude', () => {
     assert.equal(r.body.intent, 'PROPOSAL');
     const before = fake.requests.length;
     const yes = await ask('haan');
-    assert.equal(yes.body.intent, 'EXECUTED');
+    assert.equal(yes.body.intent, 'PROPOSAL');
+    assert.match(yes.body.reply, /Confirm button/i);
     assert.equal(fake.requests.length, before, 'no Claude call for a plain yes');
+    const tap = await api.post(`/v1/staff/assistant/proposals/${r.body.proposal.id}/confirm`, { language: 'hinglish', approvalChannel: 'ui_tap' }, { token: admin.token });
+    assert.equal(tap.body.intent, 'EXECUTED');
     assert.equal((await h.db.pool.query(`SELECT security_deposit_paise FROM vehicles WHERE id = $1`, [id])).rows[0].security_deposit_paise, 432100);
   });
 });

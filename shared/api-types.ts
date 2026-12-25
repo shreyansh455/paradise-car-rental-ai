@@ -471,6 +471,14 @@ export interface StaffRefundRequest extends RefundRequest {
   decidedBy: string | null;
 }
 
+export interface AdminBadges {
+  /** Number of unreviewed booking requests (`status = 'IN_REVIEW'`); null if the signed-in user lacks `bookings:review`. */
+  pendingBookings: number | null;
+  /** Number of refund approval requests awaiting Admin decision (`status = 'PENDING'`); null if user lacks `payments:refund`. */
+  pendingRefunds: number | null;
+  generatedAt: string;
+}
+
 export interface RefundDecisionBody {
   /** Approve: the amount in paise (1 up to refundablePaise). */
   amountPaise?: number;
@@ -1124,7 +1132,14 @@ export type AssistantActionKind =
   | 'UPDATE_SETTING'
   | 'CREATE_COUPON'
   | 'UPDATE_COUPON'
-  | 'TOGGLE_COUPON';
+  | 'TOGGLE_COUPON'
+  | 'REVIEW_DOCUMENT'
+  | 'APPROVE_BOOKING'
+  | 'REJECT_BOOKING'
+  | 'APPROVE_REFUND'
+  | 'REJECT_REFUND'
+  | 'VOID_SERVICE'
+  | 'VOID_EXPENSE';
 
 /** One change in a proposal, as shown to the admin before confirming. */
 export interface AssistantProposalAction {
@@ -1139,11 +1154,40 @@ export interface AssistantProposalAction {
   after: string;
 }
 
-/** Changes the assistant will make only after the admin confirms (button or "haan / yes / confirm"). */
+export type ProposalRiskTier = 'LOW' | 'HIGH' | 'CRITICAL';
+export type ProposalApprovalChannel = 'ui_tap' | 'voice_confirm';
+export type ProposalEventType = 'CREATED' | 'PREVIEWED' | 'CONFIRMED' | 'REJECTED' | 'EXPIRED' | 'FAILED' | 'STALE_ABORTED';
+
+export interface AssistantProposalEvent {
+  id: number;
+  proposalId: string;
+  actorId: string | null;
+  eventType: ProposalEventType;
+  meta: Record<string, unknown>;
+  createdAt: string;
+}
+
+/** Changes the assistant will make only after the admin confirms (UI tap required for HIGH/CRITICAL). */
 export interface AssistantProposal {
   id: string;
   actions: AssistantProposalAction[];
   expiresAt: string;
+  riskTier?: ProposalRiskTier;
+  payloadHash?: string;
+  requiresUiTap?: boolean;
+  approvedBy?: string | null;
+  approvedAt?: string | null;
+  approvalChannel?: ProposalApprovalChannel | null;
+  executionError?: string | null;
+}
+
+export interface AssistantProposalRecord extends AssistantProposal {
+  message: string;
+  createdAt: string;
+  decidedAt: string | null;
+  outcome: 'EXECUTED' | 'CANCELLED' | 'FAILED' | null;
+  status: 'PENDING' | 'EXECUTED' | 'CANCELLED' | 'FAILED' | 'EXPIRED';
+  events?: AssistantProposalEvent[];
 }
 
 export interface AdminAssistantRequest {

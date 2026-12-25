@@ -374,7 +374,7 @@ function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; uni
       try {
         const a =
           choice === 'confirm'
-            ? await post<AdminAssistantResponse>(`/v1/staff/assistant/proposals/${p.id}/confirm`, { language })
+            ? await post<AdminAssistantResponse>(`/v1/staff/assistant/proposals/${p.id}/confirm`, { language, approvalChannel: 'ui_tap' })
             : (await post(`/v1/staff/assistant/proposals/${p.id}/cancel`, correctionText ? { correctionText } : {}),
               { intent: 'CANCELLED', language, reply: correctionText ? 'Feedback note kar liya! Kuch nahi badla.' : language === 'hi' ? 'रद्द कर दिया। कुछ नहीं बदला।' : language === 'hinglish' ? 'Cancel kar diya. Kuch nahi badla.' : 'Cancelled. Nothing was changed.', speech: '', suggestions: [] } as AdminAssistantResponse);
         setTurns((t) => t.map((x, i) => (i === t.length - 1 ? { ...x, a } : x)));
@@ -676,6 +676,22 @@ function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; uni
                 ) : null}
                 {t.a.proposal ? (
                   <div className="proposal">
+                    {t.a.proposal.riskTier ? (
+                      <div className="row between" style={{ marginBottom: 4 }}>
+                        <span
+                          className="tiny strong"
+                          style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            background: t.a.proposal.riskTier === 'CRITICAL' ? 'rgba(220,38,38,0.18)' : t.a.proposal.riskTier === 'HIGH' ? 'rgba(245,158,11,0.18)' : 'rgba(16,185,129,0.16)',
+                            color: t.a.proposal.riskTier === 'CRITICAL' ? '#f87171' : t.a.proposal.riskTier === 'HIGH' ? '#fbbf24' : '#34d399',
+                          }}
+                        >
+                          {t.a.proposal.riskTier} RISK
+                        </span>
+                        {t.a.proposal.requiresUiTap ? <span className="tiny muted">Tap Confirm required</span> : null}
+                      </div>
+                    ) : null}
                     {t.a.proposal.actions.map((p, j) => (
                       <div key={j} className="proposal-item">
                         <div className="strong">{p.car}</div>

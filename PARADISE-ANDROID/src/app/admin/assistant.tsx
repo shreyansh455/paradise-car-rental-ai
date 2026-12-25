@@ -450,6 +450,24 @@ export default function AdminAssistant() {
               ) : null}
               {t.answer.proposal ? (
                 <View style={[styles.proposal, { borderColor: c.accent, backgroundColor: c.accentSoft }]}>
+                  {t.answer.proposal.riskTier ? (
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <Text
+                        variant="caption"
+                        weight="bold"
+                        style={{
+                          color: t.answer.proposal.riskTier === 'CRITICAL' ? c.danger : t.answer.proposal.riskTier === 'HIGH' ? '#fbbf24' : '#34d399',
+                        }}
+                      >
+                        {t.answer.proposal.riskTier} RISK
+                      </Text>
+                      {t.answer.proposal.requiresUiTap ? (
+                        <Text variant="caption" tone="secondary">
+                          Tap Confirm required
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
                   {t.answer.proposal.actions.map((a, i) => (
                     <View key={i} style={{ gap: 2 }}>
                       <Text variant="small" weight="bold">
