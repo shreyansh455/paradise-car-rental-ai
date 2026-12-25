@@ -201,10 +201,15 @@ export async function handleWebhook(eventId: string, body: { event: string; payl
       const r = body.payload.refund?.entity as { id: string; notes?: { refund_id?: string } } | undefined;
       if (r) {
         const nextStatus = body.event === 'refund.processed' ? 'PROCESSED' : 'FAILED';
+        const refundNoteId = typeof r.notes?.refund_id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r.notes.refund_id)
+          ? r.notes.refund_id
+          : null;
         const updated = await one<{ id: string; booking_id: string }>(
           pool,
-          `UPDATE refunds SET status = $1, provider_refund_id = COALESCE(provider_refund_id, $2), updated_at = now() WHERE provider_refund_id = $2 OR id::text = $3 RETURNING id, booking_id`,
-          [nextStatus, r.id, r.notes?.refund_id ?? ''],
+          refundNoteId
+            ? `UPDATE refunds SET status = $1, provider_refund_id = COALESCE(provider_refund_id, $2), updated_at = now() WHERE provider_refund_id = $2 OR id = $3::uuid RETURNING id, booking_id`
+            : `UPDATE refunds SET status = $1, provider_refund_id = COALESCE(provider_refund_id, $2), updated_at = now() WHERE provider_refund_id = $2 RETURNING id, booking_id`,
+          refundNoteId ? [nextStatus, r.id, refundNoteId] : [nextStatus, r.id],
         );
         if (updated) emitRealtime('refund:updated', { id: updated.id, bookingId: updated.booking_id, status: nextStatus }, { rooms: ['staff:refunds', 'staff:admin'] });
       }

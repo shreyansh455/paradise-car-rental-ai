@@ -208,7 +208,8 @@ meRouter.put('/wishlist/:vehicleId', async (req, res) => {
 });
 meRouter.delete('/wishlist/:vehicleId', async (req, res) => {
   const auth = requireAuth(req);
-  await pool.query('DELETE FROM wishlist WHERE user_id = $1 AND vehicle_id = $2', [auth.userId, String(req.params.vehicleId)]);
+  const vehicleId = parse(z.string().regex(/^[a-z0-9-]{2,64}$/), req.params.vehicleId);
+  await pool.query('DELETE FROM wishlist WHERE user_id = $1 AND vehicle_id = $2', [auth.userId, vehicleId]);
   res.status(204).end();
 });
 

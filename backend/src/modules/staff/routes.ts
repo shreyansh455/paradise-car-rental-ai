@@ -241,7 +241,7 @@ staffRouter.get('/documents/:id/file', async (req, res) => {
 
 // POST /v1/staff/documents/:id/review  (approve, reject with mandatory reason, or mark requiring re-upload)
 staffRouter.post('/documents/:id/review', async (req, res) => {
-  const auth = requirePermission(req, 'documents:view');
+  const auth = requirePermission(req, 'bookings:review');
   const id = parse(z.uuid(), req.params.id);
   const body = parse(
     z.object({

@@ -492,6 +492,21 @@ authRouter.post('/password/change', async (req, res) => {
   if (user.password_hash && !(await verifyPassword(body.currentPassword ?? '', user.password_hash))) {
     throw badRequest('INVALID_CREDENTIALS', 'Your current password is incorrect.', { currentPassword: 'Your current password is incorrect.' });
   }
+  if (!user.password_hash) {
+    // Defense-in-depth (M-01): passwordless accounts may only set a first password within 15 min of the
+    // original sign-in for this session family — rotating a refresh token never resets this window.
+    const sess = await one<{ created_at: Date | null }>(
+      pool,
+      `SELECT min(f.created_at) AS created_at
+         FROM sessions s
+         JOIN sessions f ON f.family_id = s.family_id AND f.user_id = s.user_id
+        WHERE s.id = $1 AND s.user_id = $2`,
+      [auth.sessionId, auth.userId],
+    );
+    if (!sess?.created_at || Date.now() - sess.created_at.getTime() > 15 * 60_000) {
+      throw new AppError(403, 'STEP_UP_REQUIRED', 'For your security, sign in again before setting a password.');
+    }
+  }
   if (user.password_hash && body.newPassword === body.currentPassword) {
     throw badRequest('PASSWORD_REUSED', 'Choose a new password that is different from the current one.', { newPassword: 'Choose a different password.' });
   }
