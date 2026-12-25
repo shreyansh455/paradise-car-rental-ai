@@ -34,9 +34,11 @@ import {
 import { applySttCorrections } from './intelligence/stt-vocabulary.ts';
 import { generateUniqueCouponCode, listCoupons } from '../coupons/service.ts';
 import { parseNaturalDate } from './vehicle-registry.ts';
+import { config } from '../../config.ts';
 import { getSettings } from '../../lib/settings.ts';
 import { undoVehicleChange } from './vehicle-profile.ts';
 import { claudeAnswer, type ChatTurn } from './assistant-claude.ts';
+import { geminiAnswerDetailed } from './assistant-gemini.ts';
 import type { AdminAssistantIntent, AdminAssistantResponse, FleetUnit } from '../../../../shared/api-types.ts';
 
 /**
@@ -66,6 +68,22 @@ const HINGLISH_WORDS = [
 ];
 
 const has = (text: string, words: (string | RegExp)[]) => words.some((w) => (typeof w === 'string' ? new RegExp(`(^|[^\\p{L}\\p{N}])${w}($|[^\\p{L}\\p{N}])`, 'u').test(text) : w.test(text)));
+
+export function resolveLanguage(
+  message: string,
+  previousLanguage: Lang | undefined,
+  preferredLanguage: Lang | undefined,
+): Lang {
+  const detected = detectLanguage(message);
+  if (detected === 'hi') return 'hi';
+  if (detected === 'hinglish') return 'hinglish';
+  // Short ambiguous follow-ups (e.g. "ok", "yes", "2500", "haan") preserve prior turn / admin preference.
+  const wordCount = (message.trim().match(/[a-zA-Z]+/g) ?? []).length;
+  if (wordCount < 3 && (previousLanguage || preferredLanguage)) {
+    return previousLanguage ?? preferredLanguage ?? 'hinglish';
+  }
+  return 'en';
+}
 
 export function detectLanguage(message: string): Lang {
   if (/[ऀ-ॿ]/.test(message)) return 'hi';
@@ -285,20 +303,12 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
   const correctedMessage = rawInput.channel === 'voice' ? applySttCorrections(rawInput.message) : rawInput.message;
   const input = correctedMessage !== rawInput.message ? { ...rawInput, message: correctedMessage } : rawInput;
   const prefs = await getPreferences(db, auth.userId);
-  const detectedLang = detectLanguage(input.message);
-  // Hinglish FIRST: explicit admin preference wins; Devanagari auto-switches to Hindi; default is always Hinglish.
-  const lang: Lang =
-    detectedLang === 'hi'
-      ? 'hi'
-      : prefs.preferredLanguage === 'en'
-        ? 'en'
-        : prefs.preferredLanguage === 'hi'
-          ? 'hi'
-          : 'hinglish';
+  const conv = await getOrCreateConversation(db, auth.userId, input.conversationId);
+  const previousLang = conv.activeEntities.lastLanguage as Lang | undefined;
+  const lang: Lang = resolveLanguage(input.message, previousLang, prefs.preferredLanguage);
   const requestCategory = classifyRequest(input.message);
 
   // Load/create persistent conversation strictly isolated to this admin account
-  const conv = await getOrCreateConversation(db, auth.userId, input.conversationId);
   await appendMessage(db, auth.userId, conv.id, 'user', input.message);
 
   // Helper to persist assistant reply, capture sanitized learning telemetry & attach conversationId + category
@@ -1739,9 +1749,31 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
     }
   }
 
-  // 5. Claude (D-039), when set up: reads with tools and prepares changes as a proposal. Falls through when it can't.
-  const ai = await claudeAnswer(db, auth, { ...input, unitId: ctxUnitId, conversationId: conv.id }, lang, ip);
-  if (ai) return finish(ai);
+  // 5. Gemini (primary free-tier provider via @google/genai). Never automatically switches to paid providers.
+  const gemResult = await geminiAnswerDetailed(db, auth, { ...input, unitId: ctxUnitId, conversationId: conv.id }, lang, ip);
+  if (gemResult.response) return finish(gemResult.response, { lastLanguage: lang });
+  const fallbackReason = gemResult.errorKind ?? 'unconfigured';
+  const fallbackNote =
+    gemResult.errorKind === 'quota' || gemResult.errorKind === 'timeout' || gemResult.errorKind === 'transient'
+      ? L(lang, {
+          en: '(AI model temporarily busy — showing live database result.) ',
+          hi: '(AI मॉडल अभी व्यस्त है — लाइव डेटाबेस परिणाम दिखाया जा रहा है।) ',
+          hinglish: '(AI model abhi busy hai — live database result dikhaya ja raha hai.) ',
+        })
+      : '';
+  const tagFallback = (r: AdminAssistantResponse): AdminAssistantResponse => ({
+    ...r,
+    provider: r.provider ?? 'rule-based',
+    isFallback: true,
+    fallbackReason,
+    reply: fallbackNote && !r.reply.startsWith(fallbackNote) ? `${fallbackNote}${r.reply}` : r.reply,
+  });
+
+  // 5b. Paid Claude/Anthropic fallback is completely disabled in ZERO_PAID_API mode (default).
+  if (!config.zeroPaidApi && config.claudeAssistant) {
+    const ai = await claudeAnswer(db, auth, { ...input, unitId: ctxUnitId, conversationId: conv.id }, lang, ip);
+    if (ai) return finish({ ...ai, provider: 'claude', isFallback: false }, { lastLanguage: lang });
+  }
 
   // 6. Rule-based: a change request becomes a proposal the admin must confirm; nothing is written here.
   const plan = await planChanges(db, normalizedMsg, lang, ctxUnitId);
@@ -1927,19 +1959,58 @@ export async function answer(db: Db, auth: AuthContext, rawInput: { message: str
   }
 
   // 7e. Branch-filtered available cars ("Durg branch ki saari available cars dikhao")
-  if (cityInQuery && /available|khali|खाली/i.test(tLow)) {
+  if (cityInQuery && /available|khali|खाली|उपलब्ध/i.test(tLow)) {
     const fleetAll = await listFleet(db, hasPermission(auth, 'reports:view'));
-    const free = fleetAll.filter((u) => u.state === 'AVAILABLE' && u.homeCity === cityInQuery);
-    return finish({
-      intent: 'AVAILABLE_CARS',
-      requestCategory: 'INFORMATION_REQUEST',
-      language: lang,
-      riskLevel: 'READ',
-      reply: free.length ? `${cityInQuery} branch mein abhi ${free.length} cars available hain.` : `${cityInQuery} branch mein abhi koi available car nahi hai.`,
-      speech: `${cityInQuery} mein ${free.length} cars available hain.`,
-      rows: free.map((u) => ({ title: carName(u), subtitle: `${u.homeCity ?? cityInQuery} · Available`, value: km(u.odometerKm), unitId: u.unitId })),
-      suggestions: SUGGESTIONS[lang],
-    }, { branch: cityInQuery, lastTopic: 'fleet' });
+    const targetCity = cityInQuery.toUpperCase();
+    const free = fleetAll.filter((u) => u.state === 'AVAILABLE' && u.homeCity?.toUpperCase() === targetCity);
+    const unassigned = fleetAll.filter((u) => u.state === 'AVAILABLE' && !u.homeCity).length;
+    if (free.length === 0 && unassigned > 0) {
+      const msg = L(lang, {
+        en: `${cityInQuery} branch availability cannot be verified right now because ${unassigned} available vehicles have no branch (home city) assigned in the database. Please assign branches in Fleet Management first.`,
+        hi: `${cityInQuery} ब्रांच की उपलब्धता अभी सत्यापित नहीं की जा सकती क्योंकि ${unassigned} उपलब्ध गाड़ियों की ब्रांच (home city) डेटाबेस में सेट नहीं है। कृपया पहले Fleet Management में ब्रांच असाइन करें।`,
+        hinglish: `${cityInQuery} branch ki availability abhi verify nahi ki ja sakti kyunki ${unassigned} available gaadiyon ki branch (home city) database mein assigned nahi hai. Pehle Fleet Management mein branch assign karein.`,
+      });
+      return finish(
+        tagFallback({
+          intent: 'AVAILABLE_CARS',
+          requestCategory: 'INFORMATION_REQUEST',
+          language: lang,
+          riskLevel: 'READ',
+          reply: msg,
+          speech: msg,
+          rows: [],
+          suggestions: SUGGESTIONS[lang],
+        }),
+        { branch: targetCity, lastTopic: 'fleet', lastLanguage: lang },
+      );
+    }
+    return finish(
+      tagFallback({
+        intent: 'AVAILABLE_CARS',
+        requestCategory: 'INFORMATION_REQUEST',
+        language: lang,
+        riskLevel: 'READ',
+        reply: free.length
+          ? L(lang, {
+              en: `${free.length} ${free.length === 1 ? 'car is' : 'cars are'} available in ${cityInQuery} branch right now.`,
+              hi: `${cityInQuery} ब्रांच में अभी ${free.length} गाड़ियाँ उपलब्ध हैं।`,
+              hinglish: `${cityInQuery} branch mein abhi ${free.length} cars available hain.`,
+            })
+          : L(lang, {
+              en: `No cars are currently available in ${cityInQuery} branch.`,
+              hi: `${cityInQuery} ब्रांच में अभी कोई गाड़ी उपलब्ध नहीं है।`,
+              hinglish: `${cityInQuery} branch mein abhi koi available car nahi hai.`,
+            }),
+        speech: L(lang, {
+          en: `${free.length} cars available in ${cityInQuery}.`,
+          hi: `${cityInQuery} में ${free.length} गाड़ियाँ उपलब्ध हैं।`,
+          hinglish: `${cityInQuery} mein ${free.length} cars available hain.`,
+        }),
+        rows: free.map((u) => ({ title: carName(u), subtitle: `${u.homeCity ?? cityInQuery} · Available`, value: km(u.odometerKm), unitId: u.unitId })),
+        suggestions: SUGGESTIONS[lang],
+      }),
+      { branch: targetCity, lastTopic: 'fleet', lastLanguage: lang },
+    );
   }
 
   // 7f. Single-car total profit ("Creta ka total profit calculate karo")

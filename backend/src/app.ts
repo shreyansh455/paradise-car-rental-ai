@@ -1,5 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
-import helmet from 'helmet';
+import helmet, { type HelmetOptions } from 'helmet';
 import { randomUUID } from 'node:crypto';
 import zlib from 'node:zlib';
 import multer from 'multer';
@@ -27,7 +27,13 @@ export function createApp() {
   app.disable('x-powered-by');
   if (config.TRUST_PROXY === 'true') app.set('trust proxy', 1);
 
-  app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], styleSrc: ["'unsafe-inline'"], imgSrc: ["'self'", 'data:'], frameAncestors: ["'none'"] } } }));
+  // Handle both ESM default export and CJS module namespace interop (e.g. Vercel's TS build).
+  const applyHelmet = (
+    typeof helmet === 'function'
+      ? helmet
+      : (helmet as unknown as { default: (options?: Readonly<HelmetOptions>) => express.RequestHandler }).default
+  ) as (options?: Readonly<HelmetOptions>) => express.RequestHandler;
+  app.use(applyHelmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], styleSrc: ["'unsafe-inline'"], imgSrc: ["'self'", 'data:'], frameAncestors: ["'none'"] } } }));
 
   // Lightweight zero-dependency gzip compression for JSON/text payloads >= 1 KB (cuts fleet/analytics payloads ~85%).
   app.use((req, res, next) => {

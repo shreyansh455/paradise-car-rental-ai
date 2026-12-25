@@ -96,8 +96,14 @@ const schema = z.object({
   /** Firebase service account JSON, either inline JSON or base64 of it. */
   FCM_SERVICE_ACCOUNT_JSON: optional,
 
+  /** When true (default), paid providers (e.g. Anthropic/OpenAI) are completely disabled. */
+  ZERO_PAID_API: z.enum(['true', 'false']).default('true'),
   GEMINI_API_KEY: optional,
   GEMINI_MODEL: z.string().default('gemini-3-flash-preview'),
+  /** Optional local Ollama fallback (disabled unless OLLAMA_ENABLED=true AND OLLAMA_BASE_URL is set). */
+  OLLAMA_ENABLED: z.enum(['true', 'false']).default('false'),
+  OLLAMA_BASE_URL: optional,
+  OLLAMA_MODEL: z.string().default('qwen2.5:3b'),
   /**
    * The admin Paradise Assistant on Claude (D-039): understands voice and text in English, Hindi and Hinglish, reads the
    * fleet and business figures with tools, and prepares fleet and inventory changes for one-tap confirmation. Without a
@@ -147,7 +153,12 @@ export type Config = z.infer<typeof schema> & {
   paymentsEnabled: boolean;
   /** Test checkout instead of Razorpay. Never in production, and off as soon as real keys are set. */
   demoPayments: boolean;
+  zeroPaidApi: boolean;
   assistantEnabled: boolean;
+  /** Admin assistant uses Gemini (primary when GEMINI_API_KEY set). */
+  geminiAdminEnabled: boolean;
+  /** Optional local Ollama fallback (only when explicitly enabled). */
+  ollamaEnabled: boolean;
   /** The admin assistant uses Claude (ANTHROPIC_API_KEY set). */
   claudeAssistant: boolean;
   googleClientIds: string[];
@@ -174,8 +185,11 @@ function load(): Config {
     isTest: env.NODE_ENV === 'test',
     paymentsEnabled: Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
     demoPayments: env.DEMO_PAYMENTS === 'true' && env.NODE_ENV !== 'production' && !(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET),
+    zeroPaidApi: env.ZERO_PAID_API !== 'false',
     assistantEnabled: Boolean(env.GEMINI_API_KEY),
-    claudeAssistant: Boolean(env.ANTHROPIC_API_KEY),
+    geminiAdminEnabled: Boolean(env.GEMINI_API_KEY),
+    ollamaEnabled: env.OLLAMA_ENABLED === 'true' && Boolean(env.OLLAMA_BASE_URL),
+    claudeAssistant: env.ZERO_PAID_API === 'false' && Boolean(env.ANTHROPIC_API_KEY),
     googleClientIds: [env.GOOGLE_WEB_CLIENT_ID, env.GOOGLE_ANDROID_CLIENT_ID, env.GOOGLE_IOS_CLIENT_ID].filter((v): v is string => Boolean(v)),
     googleSignInEnabled: Boolean(env.GOOGLE_WEB_CLIENT_ID || env.GOOGLE_ANDROID_CLIENT_ID || env.GOOGLE_IOS_CLIENT_ID),
     /**

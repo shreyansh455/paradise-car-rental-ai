@@ -1682,6 +1682,12 @@ export interface AdminAssistantResponse {
   riskLevel?: 'READ' | 'LOW' | 'MODERATE' | 'CRITICAL' | 'HIGH';
   /** Exact number of vehicles affected by a proposed multi-vehicle operation. */
   affectedCount?: number;
+  /** Internal provider that generated this reply (never disguises fallback as Gemini). */
+  provider?: 'gemini' | 'rule-based' | 'claude';
+  /** True when the primary model was unavailable and rule-based fallback answered. */
+  isFallback?: boolean;
+  /** Why fallback was used when isFallback is true. */
+  fallbackReason?: 'auth' | 'quota' | 'timeout' | 'transient' | 'fatal' | 'unconfigured';
   /** Per-action status for multi-intent commands so partial success/failure is reported honestly. */
   partialResults?: { label: string; status: 'EXECUTED' | 'PENDING_CONFIRMATION' | 'BLOCKED' | 'ANSWERED'; detail: string }[];
   suggestions: string[];

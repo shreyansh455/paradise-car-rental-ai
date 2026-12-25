@@ -1,6 +1,7 @@
 import { GoldBeam } from '../../shared/GoldBeam';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUp, History, Mic, MicOff, Plus, Search, Settings2, Sparkles, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowUp, History, Maximize2, Mic, MicOff, Plus, Search, Settings2, ShieldCheck, Sparkles, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ApprovalCenterPanel, BusinessPulseGrid, ProviderStatusPill, RichReply } from './CommandCenterWidgets';
 import type { AdminAssistantResponse, AppCapability, AssistantConversationDetail, AssistantConversationSummary, AssistantMemoryItem, AssistantPreferences, DevChangeRequest, SttVocabularyResponse } from '../../../../shared/api-types';
 import { del, get, patch, post, qs } from '../api';
 import { useBackToClose } from '../../shared/history';
@@ -139,7 +140,7 @@ function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; uni
   const [wrongOpen, setWrongOpen] = useState<Record<string, boolean>>({});
   const [wrongNote, setWrongNote] = useState<Record<string, string>>({});
   const [prefLang, setPrefLang] = useState<'hinglish' | 'en' | 'hi'>('hinglish');
-  const [panel, setPanel] = useState<null | 'settings' | 'history'>(null);
+  const [panel, setPanel] = useState<null | 'settings' | 'history' | 'approvals'>(null);
   const [memories, setMemories] = useState<AssistantMemoryItem[]>([]);
   const [changeRequests, setChangeRequests] = useState<DevChangeRequest[]>([]);
   const [capabilities, setCapabilities] = useState<AppCapability[]>([]);
@@ -504,6 +505,7 @@ function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; uni
         <div className="row gap-xs">
           <Sparkles size={16} className="gold-text" />
           <b>Paradise Assistant</b>
+          <ProviderStatusPill />
         </div>
         <div className="row gap-xs">
           <select
@@ -517,6 +519,9 @@ function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; uni
             <option value="en">English</option>
             <option value="hi">Hindi</option>
           </select>
+          <button className="icon-btn" onClick={() => setPanel((p) => (p === 'approvals' ? null : 'approvals'))} title="Approval Center" aria-label="Approval Center">
+            <ShieldCheck size={17} />
+          </button>
           <button className="icon-btn" onClick={openHistory} title="Chat history" aria-label="Chat history">
             <History size={17} />
           </button>
@@ -526,13 +531,29 @@ function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; uni
           <button className="icon-btn" onClick={() => void openSettings()} title="Settings, memory & changes" aria-label="Assistant settings">
             <Settings2 size={17} />
           </button>
-          <button className="icon-btn" onClick={() => setSpeak((s) => !s)} title={speak ? 'Mute spoken replies' : 'Speak replies'} aria-label={speak ? 'Mute spoken replies' : 'Speak replies'}>
-            {speak ? <Volume2 size={17} /> : <VolumeX size={17} />}
-          </button>
-          {onClose ? (
-            <button className="icon-btn" onClick={onClose} aria-label="Close assistant">
-              <X size={18} />
+          {state === 'speaking' ? (
+            <button
+              className="icon-btn"
+              onClick={() => { window.speechSynthesis?.cancel(); setState('idle'); }}
+              title="Stop voice playback"
+              aria-label="Stop voice playback"
+            >
+              <Square size={15} />
             </button>
+          ) : (
+            <button className="icon-btn" onClick={() => setSpeak((s) => !s)} title={speak ? 'Mute spoken replies' : 'Speak replies'} aria-label={speak ? 'Mute spoken replies' : 'Speak replies'}>
+              {speak ? <Volume2 size={17} /> : <VolumeX size={17} />}
+            </button>
+          )}
+          {onClose ? (
+            <>
+              <button className="icon-btn" onClick={() => { navigate('/assistant'); onClose(); }} title="Open full command center" aria-label="Open full assistant page">
+                <Maximize2 size={16} />
+              </button>
+              <button className="icon-btn" onClick={onClose} aria-label="Close assistant">
+                <X size={18} />
+              </button>
+            </>
           ) : null}
         </div>
       </div>
@@ -542,6 +563,7 @@ function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; uni
           <button className="icon-btn" onClick={() => setActiveContextLabel(null)} aria-label="Dismiss context label"><X size={13} /></button>
         </div>
       ) : null}
+      {panel === 'approvals' ? <ApprovalCenterPanel onClose={() => setPanel(null)} /> : null}
       {panel === 'history' ? (
         <div className="proposal asst-history">
           <div className="row spread">
@@ -644,7 +666,20 @@ function AssistantPanel({ userId, unitId, onClose, full }: { userId: string; uni
             <div className="bubble bubble-q">{t.q}</div>
             {t.a ? (
               <div className="bubble bubble-a glass">
-                <p>{t.a.reply}{t.a.verified ? <span className="pill pill-good" style={{ marginLeft: 8, fontSize: 10 }}>Verified</span> : null}{t.a.riskLevel && t.a.riskLevel !== 'READ' ? <span className={`pill pill-${t.a.riskLevel === 'HIGH' ? 'bad' : 'warn'}`} style={{ marginLeft: 6, fontSize: 10 }}>{t.a.riskLevel}</span> : null}</p>
+                <div>
+                  <RichReply text={t.a.reply} />
+                  {t.a.verified ? <span className="pill pill-good" style={{ marginLeft: 8, fontSize: 10 }}>Verified</span> : null}
+                  {t.a.riskLevel && t.a.riskLevel !== 'READ' ? <span className={`pill pill-${t.a.riskLevel === 'HIGH' ? 'bad' : 'warn'}`} style={{ marginLeft: 6, fontSize: 10 }}>{t.a.riskLevel}</span> : null}
+                </div>
+                {t.a.provider ? (
+                  <div className="muted tiny" style={{ marginTop: 4 }}>
+                    {t.a.isFallback
+                      ? `Live DB fallback (${t.a.fallbackReason ?? 'rule-based'})`
+                      : t.a.provider === 'gemini'
+                        ? 'Answered by Gemini'
+                        : t.a.provider}
+                  </div>
+                ) : null}
                 {t.a.partialResults?.length ? (
                   <div className="proposal" style={{ marginTop: 8 }}>
                     {t.a.partialResults.map((pr, k) => (
@@ -838,6 +873,7 @@ export function AssistantLauncher({ unitId, userId }: { unitId?: string; userId:
 export function AssistantPage({ userId }: { userId: string }) {
   return (
     <div className="page">
+      <BusinessPulseGrid />
       <AssistantPanel userId={userId} full />
     </div>
   );

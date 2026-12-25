@@ -177,8 +177,8 @@ export function CarProfile({ id, user }: { id: string; user: User }) {
       </Card>
 
       {(u.expiryAlerts ?? []).length ? (
-        <Card className="note-warn" style={{ padding: '12px 16px' }}>
-          <div className="row gap-xs wrap">
+        <Card className="note-warn">
+          <div className="row gap-xs wrap" style={{ padding: '12px 16px' }}>
             {(u.expiryAlerts ?? []).map((a) => (
               <Pill key={a.kind} tone={a.status === 'EXPIRED' ? 'bad' : 'warn'}>{a.detail}</Pill>
             ))}

@@ -22,6 +22,7 @@ export interface ActiveEntities {
   branch?: string;
   lastTopic?: 'odometer' | 'service' | 'pricing' | 'insurance' | 'puc' | 'booking' | 'payment' | 'revenue' | 'fleet' | 'coupon';
   lastIntent?: string;
+  lastLanguage?: 'en' | 'hi' | 'hinglish';
   lastCouponId?: string;
   lastCouponCode?: string;
 }

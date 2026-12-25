@@ -396,6 +396,15 @@ export default function AdminAssistant() {
           ) : (
             <Animated.View key={t.id} entering={t.animate ? FadeInDown.springify().damping(spring.gentle.damping) : undefined} style={[styles.reply, { backgroundColor: c.surface, borderColor: c.glassBorder }]}>
               <Text style={{ lineHeight: 22 }}>{t.answer.reply}</Text>
+              {t.answer.provider ? (
+                <Text variant="caption" tone={t.answer.isFallback ? 'warning' : 'tertiary'}>
+                  {t.answer.isFallback
+                    ? `Live DB fallback (${t.answer.fallbackReason ?? 'rule-based'})`
+                    : t.answer.provider === 'gemini'
+                      ? 'Answered by Gemini'
+                      : t.answer.provider}
+                </Text>
+              ) : null}
               {t.answer.period ? (
                 <Text variant="caption" tone="tertiary">
                   {t.answer.period.from === t.answer.period.to ? t.answer.period.from : `${t.answer.period.from} → ${t.answer.period.to}`}

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { config } from '../../config.ts';
 import { one, pool, query, tx, pgCode, PG_EXCLUSION_VIOLATION, type Db } from '../../db/pool.ts';
 import multer from 'multer';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.ts';
@@ -1211,6 +1212,21 @@ staffRouter.get('/analytics', async (req, res) => {
     req.query,
   );
   res.json(await analytics(pool, q));
+});
+
+// GET /v1/staff/assistant/provider-status  (secret-free status of active AI provider & ZERO_PAID_API mode)
+staffRouter.get('/assistant/provider-status', async (req, res) => {
+  requirePermission(req, 'bookings:review');
+  res.json({
+    mode: config.zeroPaidApi ? 'ZERO_PAID_API' : 'STANDARD',
+    primary: config.geminiAdminEnabled ? 'gemini' : 'rule-based',
+    geminiConfigured: config.geminiAdminEnabled,
+    geminiModel: config.GEMINI_MODEL,
+    ollamaEnabled: config.ollamaEnabled,
+    ollamaModel: config.ollamaEnabled ? config.OLLAMA_MODEL : null,
+    paidFallbackDisabled: config.zeroPaidApi,
+    paidProvidersActive: config.claudeAssistant,
+  });
 });
 
 // GET /v1/staff/assistant/tools  (lists business tools authorized for this admin/staff member)

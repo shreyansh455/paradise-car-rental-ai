@@ -238,6 +238,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
       case 'learning':
         return <LearningCenter user={user} />;
       case 'assistant':
+      case 'ai-assistant':
         return <AssistantPage userId={user.id} />;
       default:
         return <Dashboard user={user} />;
@@ -312,7 +313,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         <div className="row gap-xs">
           <ConnectionBadge />
           {/* Phones: the assistant lives here instead of floating over the page (BUG-056). */}
-          {section !== 'assistant' ? (
+          {section !== 'assistant' && section !== 'ai-assistant' ? (
             <button className="icon-btn top-orb" onClick={() => window.dispatchEvent(new Event('paradise:admin-assistant'))} aria-label="Open Paradise Assistant">
               <Sparkles size={17} />
             </button>
@@ -352,7 +353,7 @@ function Console({ user, notice, theme, toggleTheme, route }: { user: User | nul
         ))}
       </nav>
 
-      {section !== 'assistant' ? (
+      {section !== 'assistant' && section !== 'ai-assistant' ? (
         <Suspense fallback={null}>
           <AssistantLauncher unitId={unitId} userId={user.id} />
         </Suspense>
