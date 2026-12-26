@@ -14,9 +14,15 @@ function presetRange(p: Preset): { from: string; to: string } {
   const t = todayIst();
   const d = new Date(`${t}T00:00:00Z`);
   if (p === 'today') return { from: t, to: t };
-  if (p === 'week') return { from: addDays(t, -((d.getUTCDay() + 6) % 7)), to: t };
-  if (p === 'month') return { from: `${t.slice(0, 7)}-01`, to: t };
-  return { from: `${t.slice(0, 4)}-01-01`, to: t };
+  if (p === 'week') {
+    const start = addDays(t, -((d.getUTCDay() + 6) % 7));
+    return { from: start, to: addDays(start, 6) };
+  }
+  if (p === 'month') {
+    const [y, m] = t.split('-').map(Number);
+    return { from: `${t.slice(0, 7)}-01`, to: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10) };
+  }
+  return { from: `${t.slice(0, 4)}-01-01`, to: `${t.slice(0, 4)}-12-31` };
 }
 
 type SortKey = 'netPaise' | 'revenuePaise' | 'maintenancePaise' | 'otherExpensesPaise' | 'utilization' | 'maintenanceCostPerKmPaise' | 'kmDriven';
@@ -78,7 +84,7 @@ export function Analytics({ user }: { user: User }) {
                 <Input type="date" value={custom.from} max={custom.to} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} />
               </Field>
               <Field label="To">
-                <Input type="date" value={custom.to} min={custom.from} max={todayIst()} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} />
+                <Input type="date" value={custom.to} min={custom.from} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} />
               </Field>
             </>
           ) : null}

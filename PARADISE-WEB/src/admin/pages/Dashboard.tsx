@@ -13,19 +13,25 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
+function monthEndIso(today: string): string {
+  const [y, m] = today.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+
 export function Dashboard({ user }: { user: User }) {
   const today = todayIst();
   const monthStart = `${today.slice(0, 7)}-01`;
+  const monthEnd = monthEndIso(today);
   const yearAgo = `${addDays(monthStart, -330).slice(0, 7)}-01`;
   const money = canSeeMoney(user);
   const month = useLoad<AnalyticsReport>(
     money ? `m${today}` : null,
-    () => get(`/v1/staff/analytics${qs({ from: monthStart, to: today })}`),
+    () => get(`/v1/staff/analytics${qs({ from: monthStart, to: monthEnd })}`),
     { events: ['booking:created', 'booking:updated', 'booking:cancelled', 'payment:updated', 'refund:approved'], pollMs: 30_000 },
   );
   const year = useLoad<AnalyticsReport>(
     money ? `y${today}` : null,
-    () => get(`/v1/staff/analytics${qs({ from: yearAgo, to: today, granularity: 'month' })}`),
+    () => get(`/v1/staff/analytics${qs({ from: yearAgo, to: monthEnd, granularity: 'month' })}`),
     { events: ['payment:updated', 'refund:approved'], pollMs: 120_000 },
   );
   const services = useLoad<ServiceOverview>('svc-page', () => get('/v1/staff/services'), { events: ['inventory:updated'], pollMs: 60_000 });

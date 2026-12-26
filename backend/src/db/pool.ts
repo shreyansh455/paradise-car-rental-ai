@@ -11,7 +11,8 @@ pg.types.setTypeParser(1082, (v) => v);
 export const pool = new pg.Pool({
   connectionString: config.DATABASE_URL,
   ssl: databaseSsl(config.DATABASE_SSL === 'true', config.DATABASE_SSL_CA),
-  max: 15,
+  // Keep below Supabase free-tier Session Pooler limit (15) so concurrent requests & deploys never exhaust slots.
+  max: 8,
   idleTimeoutMillis: 30_000,
   statement_timeout: 15_000,
 });
